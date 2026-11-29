@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 interface ReviewRow {
   strengths: string[];
   improvements: string[];
+  ai_generated_comment: string | null;
   is_absent: boolean;
   profiles: { full_name: string } | null;
 }
@@ -17,6 +18,8 @@ interface ReviewRow {
 export async function generateZaloSummary(input: {
   sessionId: string;
   templateId: string;
+  /** GV tick ô "văn phong mới" — lời nhận xét theo mạch quan sát lớp học. */
+  narrativeStyle?: boolean;
 }): Promise<{ message?: string; error?: string }> {
   const supabase = await createClient();
   const {
@@ -29,7 +32,7 @@ export async function generateZaloSummary(input: {
   const { data: session } = await supabase
     .from("sessions")
     .select(
-      "class_id, title, content, session_number, is_periodic_test, is_project_period, classes(class_code)"
+      "class_id, title, content, review_context, session_number, is_periodic_test, is_project_period, classes(class_code)"
     )
     .eq("id", input.sessionId)
     .single();
@@ -37,8 +40,12 @@ export async function generateZaloSummary(input: {
     return { error: "Không tìm thấy buổi học." };
   }
 
-  const [{ data: template }, { data: reviewsData }, { data: enrollmentsData }] =
-    await Promise.all([
+  const [
+    { data: template },
+    { data: reviewsData },
+    { data: enrollmentsData },
+    { data: previousSession },
+  ] = await Promise.all([
       supabase
         .from("zalo_templates")
         .select("template_text")
@@ -47,13 +54,21 @@ export async function generateZaloSummary(input: {
       supabase
         .from("student_reviews")
         .select(
-          "strengths, improvements, is_absent, profiles!student_reviews_student_id_fkey(full_name)"
+          "strengths, improvements, ai_generated_comment, is_absent, profiles!student_reviews_student_id_fkey(full_name)"
         )
         .eq("session_id", input.sessionId),
       supabase
         .from("enrollments")
         .select("student_id")
         .eq("class_id", session.class_id),
+      // Nội dung buổi liền trước — căn cứ cho câu "liên hệ kiến thức cũ" ở
+      // văn phong mới, để AI không bịa "các em nhớ tốt kiến thức cũ".
+      supabase
+        .from("sessions")
+        .select("content")
+        .eq("class_id", session.class_id)
+        .eq("session_number", session.session_number - 1)
+        .maybeSingle(),
     ]);
 
   if (!template) {
@@ -62,9 +77,14 @@ export async function generateZaloSummary(input: {
 
   // Loại học viên vắng mặt khỏi tin tổng hợp — buổi này em không học nên
   // không có gì để báo phụ huynh (yêu cầu user 2026-07-27).
-  const reviews = ((reviewsData ?? []) as unknown as ReviewRow[]).filter(
-    (r) => !r.is_absent
-  );
+  const allReviews = (reviewsData ?? []) as unknown as ReviewRow[];
+  const reviews = allReviews.filter((r) => !r.is_absent);
+  // Em chưa được nhận xét thì không rõ có mặt hay vắng → không khẳng định
+  // chuyên cần (null), tránh AI khen "đi học đầy đủ" sai sự thật.
+  const absentCount =
+    allReviews.length >= (enrollmentsData ?? []).length
+      ? allReviews.length - reviews.length
+      : null;
   if (reviews.length === 0) {
     return {
       error:
@@ -106,8 +126,13 @@ export async function generateZaloSummary(input: {
           student_name: r.profiles?.full_name ?? "Học viên",
           strengths: r.strengths,
           improvements: r.improvements,
+          comment: r.ai_generated_comment,
         })),
         is_one_on_one: isOneOnOne,
+        narrative_style: Boolean(input.narrativeStyle),
+        absent_count: absentCount,
+        session_context: session.review_context ?? "",
+        previous_session_content: previousSession?.content ?? "",
       }
     );
     // Ghép vào mẫu bằng string replace THUẦN (không qua AI) — mẫu GV đã chọn
@@ -132,6 +157,7 @@ export async function generateSubstituteZaloSummary(input: {
   substituteClassId: string;
   sessionId: string;
   templateId: string;
+  narrativeStyle?: boolean;
 }): Promise<{ message?: string; error?: string }> {
   const supabase = await createClient();
   const {
@@ -177,9 +203,15 @@ export async function generateSubstituteZaloSummary(input: {
         student_name: student.full_name,
         strengths: rev.strengths,
         improvements: rev.improvements,
+        comment: rev.ai_generated_comment,
       };
     })
     .filter((r): r is NonNullable<typeof r> => r !== null);
+
+  const sessionReviews = cls.students.map((student) => session.reviews[student.id]);
+  const absentCount = sessionReviews.every(Boolean)
+    ? sessionReviews.filter((rev) => rev?.is_absent).length
+    : null;
 
   if (reviews.length === 0) {
     return {
@@ -213,6 +245,12 @@ export async function generateSubstituteZaloSummary(input: {
         session_format: sessionFormat,
         reviews,
         is_one_on_one: cls.students.length === 1,
+        narrative_style: Boolean(input.narrativeStyle),
+        absent_count: absentCount,
+        session_context: session.reviewContext ?? "",
+        previous_session_content:
+          cls.sessions.find((s) => s.sessionNumber === session.sessionNumber - 1)
+            ?.content ?? "",
       }
     );
     const message = template.template_text

@@ -11,6 +11,7 @@ from app.schemas import (
     GenerateGreetingResponse,
     GenerateReviewRequest,
     GenerateReviewResponse,
+    StudentReviewItem,
     StudentSummaryRequest,
     StudentSummaryResponse,
     SuggestSessionContentRequest,
@@ -498,12 +499,24 @@ def suggest_session_content(
     return SuggestSessionContentResponse(**data)
 
 
+# Cắt nhận xét từng em khi đưa vào tin Zalo — lớp đông 20+ em vẫn giữ prompt gọn.
+_MAX_ZALO_COMMENT_CHARS = 600
+
+
 @router.post("/generate-zalo-summary", response_model=ZaloSummaryResponse)
 def generate_zalo_summary(body: ZaloSummaryRequest) -> ZaloSummaryResponse:
+    def _review_line(r: StudentReviewItem) -> str:
+        line = (
+            f"- {r.student_name}: mạnh [{', '.join(r.strengths) or 'chưa ghi'}], "
+            f"cần cải thiện [{', '.join(r.improvements) or 'chưa ghi'}]"
+        )
+        # Văn phong cũ giữ nguyên dữ liệu đầu vào như trước.
+        if body.narrative_style and r.comment and r.comment.strip():
+            line += f"; nhận xét đã gửi: {r.comment.strip()[:_MAX_ZALO_COMMENT_CHARS]}"
+        return line
+
     reviews_text = "\n".join(
-        f"- {r.student_name}: mạnh [{', '.join(r.strengths) or 'chưa ghi'}], "
-        f"cần cải thiện [{', '.join(r.improvements) or 'chưa ghi'}]"
-        for r in body.reviews
+        _review_line(r) for r in body.reviews
     ) or "(chưa có nhận xét chi tiết)"
 
     prompt = prompts.build_zalo_summary_prompt(
@@ -513,6 +526,10 @@ def generate_zalo_summary(body: ZaloSummaryRequest) -> ZaloSummaryResponse:
         reviews_text=reviews_text,
         session_format=body.session_format,
         is_one_on_one=body.is_one_on_one,
+        narrative_style=body.narrative_style,
+        absent_count=body.absent_count,
+        session_context=body.session_context,
+        previous_session_content=body.previous_session_content,
     )
     data = generate_json(
         prompt,

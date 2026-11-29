@@ -1029,11 +1029,12 @@ export function SubstituteDetailClient({
                 courseName={substituteClass.courseName}
                 teacherName={teacherName}
                 templates={templates}
-                customGenerateSummary={(templateId) =>
+                customGenerateSummary={(templateId, narrativeStyle) =>
                   generateSubstituteZaloSummary({
                     substituteClassId: substituteClass.id,
                     sessionId: activeSession.id,
                     templateId,
+                    narrativeStyle,
                   })
                 }
               />

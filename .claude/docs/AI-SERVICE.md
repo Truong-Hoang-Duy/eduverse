@@ -56,6 +56,25 @@ như `{ten_lop}`, `{buoi}`, `{tom_tat}`, `{loi_nhan}`). GV copy dán vào nhóm
 Zalo. `{tom_tat}` có cấu trúc 2 phần cố định — xem AI-SERVICE.md phần "Nguyên
 tắc prompt" bên dưới.
 
+Hai field tùy chọn (thêm 2026-11-29):
+- `narrative_style: bool = false` — GV tick ô "Văn phong quan sát lớp học
+  (mới)" ở `ZaloPanel` (nhớ trong localStorage `eduverse_zalo_narrative_style`).
+  Khi bật, `loi_nhan` viết 4-5 câu theo mạch: nề nếp & thái độ → tương tác với
+  thầy → "Nhờ vậy" nắm được gì (năng lực + mức độ, không cú pháp vụn) → "Các
+  em cũng..." liên hệ kiến thức cũ; KHÔNG bắt buộc câu góp ý, cấm mở "Trong
+  buổi học..." và câu dặn "Thời gian tới...". Ví dụ mẫu của user:
+  `ZALO_NARRATIVE_STYLE_EXAMPLE` trong `prompts.py`. Tắt = văn phong cũ, giữ nguyên.
+- `absent_count: int | None` — số em vắng; `0` mới được khen "đi học đầy
+  đủ". Web gửi `null` khi còn em chưa được nhận xét (không rõ có mặt/vắng).
+- Căn cứ thêm, CHỈ đưa vào prompt khi `narrative_style` (văn phong cũ giữ
+  nguyên prompt): `reviews[].comment` (nhận xét đã lưu, cắt 600 ký tự),
+  `session_context` (`sessions.review_context`), `previous_session_content`
+  (nội dung buổi `n-1` — không có thì prompt CẤM bịa "nhớ tốt kiến thức cũ").
+- Prompt narrative dùng 3 ví dụ (mẫu của user + `ZALO_NARRATIVE_FEW_SHOTS`
+  khác môn/bối cảnh, kèm dữ liệu nguồn) để model học mẫu hình chứ không chép
+  câu; câu (2) đổi trọng tâm theo `session_format`; quy tắc số đông
+  ("các em" chỉ khi ≥ ~½ lớp, ít hơn → "nhiều em"/"một số em").
+
 ### POST /generate-student-summary — nhận xét TỔNG HỢP 1 học viên
 Input: `{student_name, class_code, course_name, reviews: [{session_number, session_title, strengths[], improvements[], comment?}]}`
 — toàn bộ nhận xét các buổi đã học của em đó trong lớp.

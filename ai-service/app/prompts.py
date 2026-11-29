@@ -598,6 +598,183 @@ def build_review_prompt(
     return "\n".join(parts)
 
 
+# Ví dụ văn phong user cung cấp 2026-11-29 cho chế độ narrative_style.
+ZALO_NARRATIVE_STYLE_EXAMPLE = (
+    "Lớp học ngoan, đi học đúng giờ và giữ tinh thần học tập nghiêm túc. "
+    "Các em tương tác tích cực với thầy, thường xuyên phát biểu và đặt câu hỏi "
+    "khi chưa rõ kiến thức. Nhờ vậy, các em nắm khá vững sự khác nhau giữa dữ "
+    "liệu định lượng và dữ liệu định tính, làm quen tốt với thư viện pandas, "
+    "biết sử dụng Jupyter Notebook và Google Colab để viết và chạy code. Các em "
+    "cũng nhớ tốt các kiến thức liên quan đến khóa học trước và hiểu được khái "
+    "niệm Series cùng cách thao tác cơ bản với nó."
+)
+
+# Thêm 2 ví dụ KHÁC môn/bối cảnh, cùng giọng văn: một ví dụ duy nhất khiến
+# model chép lại câu chữ ("Lớp học ngoan..." ở mọi tin); nhiều ví dụ đa dạng
+# giúp model học MẪU HÌNH thay vì học thuộc. Mỗi ví dụ kèm dữ liệu nguồn để
+# model thấy cách quy dữ liệu → câu văn.
+ZALO_NARRATIVE_FEW_SHOTS: tuple[tuple[str, str], ...] = (
+    (
+        "Buổi thường, có 1 em vắng; đa số tập trung, ít phát biểu nhưng hỏi khi "
+        "được gợi ý; nội dung: vòng lặp for, range; vài em gõ code chậm.",
+        "Các em vào lớp đúng giờ và giữ được sự tập trung trong suốt buổi học. "
+        "Lớp còn hơi trầm, nhưng khi được thầy gợi mở, nhiều em đã mạnh dạn hỏi "
+        "lại những chỗ chưa rõ. Nhờ đó, các em hiểu cách vòng lặp for lặp lại một "
+        "công việc, biết dùng range để điều khiển số lần lặp và tự viết được "
+        "chương trình in bảng cửu chương. Một số em gõ code còn chậm, chỉ cần "
+        "luyện thêm ở nhà là sẽ thao tác nhanh và chính xác hơn.",
+    ),
+    (
+        "Buổi làm sản phẩm, không ai vắng; hào hứng, chủ động hỏi khi gặp lỗi, "
+        "trao đổi với bạn; nội dung: biến tính điểm, hẹn giờ; buổi trước học "
+        "sự kiện và vòng lặp.",
+        "Lớp học sôi nổi, các em đi học đầy đủ và hào hứng làm sản phẩm. Khi gặp lỗi, các em chủ động hỏi thầy và trao đổi "
+        "với bạn bên cạnh để cùng tìm cách sửa. Nhờ vậy, phần lớn các em đã biết "
+        "dùng biến để tính điểm, cài đặt thời gian đếm ngược và cho trò chơi kết "
+        "thúc đúng lúc. Các em cũng vận dụng tốt phần sự kiện và vòng lặp đã học ở "
+        "buổi trước vào sản phẩm của mình.",
+    ),
+)
+
+
+def _zalo_attendance_rule(subject: str, absent_count: int | None) -> str:
+    if absent_count == 0:
+        return f"Buổi này KHÔNG có ai vắng — được phép ghi nhận {subject} đi học đầy đủ."
+    if absent_count is not None and absent_count > 0:
+        return (
+            f"Buổi này CÓ {absent_count} học viên vắng — TUYỆT ĐỐI KHÔNG viết "
+            "'đi học đầy đủ'/'đông đủ', và cũng không nhắc tên hay số em vắng."
+        )
+    return "Không có dữ liệu chuyên cần — KHÔNG nhắc chuyện đi học đầy đủ."
+
+
+# Câu (2) đổi trọng tâm theo hình thức buổi: buổi kiểm tra không có "phát
+# biểu", buổi SPCK/thuyết trình quan sát khác buổi lý thuyết.
+_ZALO_NARRATIVE_SLOT2_BY_FORMAT: dict[str, str] = {
+    "standard": (
+        "tương tác với thầy — phát biểu, đặt câu hỏi khi chưa rõ, trao đổi với bạn"
+    ),
+    "project_period": (
+        "cách làm việc với sản phẩm — chủ động hỏi thầy khi gặp lỗi, trao đổi/hỗ "
+        "trợ bạn, kiên trì tự sửa"
+    ),
+    "periodic_test": (
+        "thái độ làm bài — tự lập, đọc kỹ đề, bình tĩnh xử lý phần khó, sử dụng "
+        "thời gian hợp lý (KHÔNG viết 'phát biểu sôi nổi' vì đây là buổi kiểm tra)"
+    ),
+    "final_presentation": (
+        "phần trình bày — tự tin giới thiệu sản phẩm, trả lời câu hỏi của thầy và "
+        "các bạn, lắng nghe góp ý"
+    ),
+}
+
+
+def _build_zalo_narrative_instruction(
+    is_one_on_one: bool,
+    absent_count: int | None,
+    session_format: str = "standard",
+    has_previous_content: bool = False,
+) -> str:
+    """Hướng dẫn loi_nhan theo văn phong "quan sát lớp học" (narrative_style).
+
+    Rút từ phân tích đoạn mẫu của user (2026-11-29): mạch 4 nhịp
+    thái độ → tương tác → "Nhờ vậy" kết quả → "cũng" liên hệ; chủ ngữ tập thể
+    đứng đầu câu; câu kết quả liệt kê 3 vế năng lực + mức độ; rất ít từ nối."""
+    subject = "em" if is_one_on_one else "các em"
+    subject_cap = subject[0].upper() + subject[1:]
+    who = "em" if is_one_on_one else "lớp"
+    slot2 = _ZALO_NARRATIVE_SLOT2_BY_FORMAT.get(
+        session_format, _ZALO_NARRATIVE_SLOT2_BY_FORMAT["standard"]
+    )
+    if has_previous_content:
+        slot4 = (
+            f"liên hệ phần 'Nội dung buổi trước' bên dưới: {subject} nhớ/vận dụng lại "
+            "kiến thức đó ra sao (chỉ khi dữ liệu nhận xét không cho thấy điều ngược lại)"
+        )
+    else:
+        slot4 = (
+            "KHÔNG có dữ liệu buổi trước — TUYỆT ĐỐI KHÔNG bịa 'nhớ tốt kiến thức "
+            f"khóa/buổi trước'; thay vào đó nêu thêm một khái niệm {subject} hiểu được "
+            "cùng cách thao tác cơ bản với nó, hoặc một kỹ năng thực hành nổi bật trong buổi"
+        )
+    if is_one_on_one:
+        majority_rule = (
+            "Chỉ có 1 học viên — viết đúng về em này, gọi 'em' (không gọi tên)."
+        )
+        openings = (
+            "'Em ngoan, vào học đúng giờ và...', 'Em giữ nề nếp tốt...', "
+            "'Em tập trung theo dõi bài ngay từ đầu buổi...'"
+        )
+    else:
+        majority_rule = (
+            "QUY TẮC SỐ ĐÔNG: chỉ viết như đặc điểm chung của lớp ('các em...') khi "
+            "khoảng một nửa số em trở lên có biểu hiện đó trong dữ liệu; ít hơn thì "
+            "dùng 'nhiều em', 'phần lớn các em', 'một số em'. Không khẳng định 'cả lớp' "
+            "khi dữ liệu không cho thấy."
+        )
+        openings = (
+            "'Lớp học ngoan, ...', 'Các em vào lớp đúng giờ và...', 'Lớp học sôi nổi, "
+            "...', 'Các em giữ nề nếp tốt, ...', 'Không khí lớp nghiêm túc, ...'"
+        )
+
+    shots = "\n".join(
+        f"   • Dữ liệu: {data}\n     → \"{text}\"" for data, text in ZALO_NARRATIVE_FEW_SHOTS
+    )
+
+    return (
+        "2. loi_nhan — VĂN PHONG QUAN SÁT LỚP HỌC (giáo viên đã chọn kiểu viết mới; "
+        "phần này ƯU TIÊN HƠN hướng dẫn 'loi_nhan' ở mục hình thức buổi học phía trên "
+        "và hơn quy tắc bắt buộc góp ý chung):\n"
+        f"   Viết như thầy kể lại cho phụ huynh những gì mình QUAN SÁT được ở {who} "
+        "trong buổi — giọng ấm, mộc mạc, chắc chắn; một đoạn VĂN XUÔI liền mạch "
+        "4-5 CÂU HOÀN CHỈNH (khoảng 70-110 từ), mỗi câu kết thúc bằng dấu chấm, "
+        "KHÔNG xuống dòng, KHÔNG gạch đầu dòng/đánh số.\n"
+        "   A. MẠCH 4 NHỊP (giữ đúng thứ tự):\n"
+        f"   (1) NỀ NẾP & THÁI ĐỘ — câu NGẮN NHẤT đoạn (10-16 chữ), mộc mạc. Gợi ý mở "
+        f"(đổi cách mở cho hợp dữ liệu, KHÔNG luôn dùng 'Lớp học ngoan'): {openings}. "
+        f"{_zalo_attendance_rule(subject, absent_count)} Chỉ nói 'đúng giờ' khi dữ "
+        "liệu không ghi nhận em nào đi trễ.\n"
+        f"   (2) {slot2}. Dùng trạng từ tần suất/mức độ cụ thể ('thường xuyên', "
+        "'mạnh dạn', 'khi được gợi mở') thay cho tính từ chung chung. Nếu dữ liệu "
+        "cho thấy lớp trầm/ít tương tác, nói thật nhẹ nhàng (VD 'Lớp còn hơi trầm, "
+        "nhưng...').\n"
+        f"   (3) KẾT QUẢ — câu DÀI NHẤT, mở bằng 'Nhờ vậy,' hoặc 'Nhờ đó,' (nối nhân quả "
+        f"với câu 2). Liệt kê ĐÚNG 3 vế năng lực theo nhịp ba, vế sau dài hơn vế trước: "
+        "'nắm khá vững sự khác nhau giữa A và B, làm quen tốt với X, biết sử dụng Y để "
+        "làm Z'. Mỗi vế = động từ năng lực (nắm, hiểu, làm quen, biết, tự viết được, "
+        "phân biệt được) + mức độ vừa phải (khá vững, tốt, cơ bản) + tên khái niệm/công "
+        "cụ thật của buổi. KHÔNG nêu cú pháp/lệnh vụn (loc, iloc, print(), dấu ngoặc...), "
+        "không số liệu, không tên biến.\n"
+        f"   (4) MỞ RỘNG — mở bằng '{subject_cap} cũng ...': {slot4}.\n"
+        "   (Câu 5, tùy chọn) Chỉ khi dữ liệu cho thấy ĐA SỐ cùng vướng một điểm rõ rệt: "
+        "một câu góp ý ngắn, cụ thể, giọng động viên (VD 'Một số em gõ code còn chậm, "
+        "chỉ cần luyện thêm ở nhà là sẽ thao tác nhanh hơn.'). Không có thì bỏ qua.\n"
+        "   B. QUY TẮC CĂN CỨ:\n"
+        f"   - {majority_rule}\n"
+        "   - Mỗi nhận định ở câu (1), (2) phải có căn cứ trong nhãn điểm mạnh/cần cải "
+        "thiện hoặc phần 'nhận xét đã gửi' của học viên; câu (3) bám 'Nội dung buổi học'. "
+        "Thiếu dữ liệu thì viết ít mà đúng, KHÔNG bịa hành vi.\n"
+        "   C. GIỌNG VĂN:\n"
+        f"   - Mỗi câu mở bằng chủ ngữ là người ('Lớp...', '{subject_cap}...') hoặc từ nối "
+        "nhân quả — động từ chủ động, không danh từ hóa.\n"
+        "   - Từ nối TỐI THIỂU: chỉ 'Nhờ vậy/Nhờ đó', 'cũng', 'nhưng'; TRÁNH 'Bên cạnh "
+        "đó', 'Ngoài ra', 'Đồng thời', 'Tuy nhiên' (nghe như văn báo cáo).\n"
+        f"   - Xưng hô '{subject}' NHẤT QUÁN (KHÔNG lẫn 'em' và 'các em'); giáo viên CHỈ "
+        "là 'thầy' — TUYỆT ĐỐI KHÔNG 'cô', 'thầy cô', 'thầy/cô'. Không nêu tên học viên.\n"
+        "   - CẤM: mở bằng 'Trong buổi học...', 'Buổi học hôm nay...', 'Hôm nay...'; kể "
+        "lại nội dung kiểu 'các em đã được làm quen với...' (đã có ở tom_tat); câu dặn "
+        "'Thời gian tới, em hãy...'; khẩu hiệu chung chung ('cố gắng hơn nữa'); từ đại "
+        "ngôn ('tuyệt vời', 'xuất sắc'); emoji; câu cảm thán.\n"
+        "   D. VÍ DỤ (chỉ để học GIỌNG VĂN và CÁCH QUY DỮ LIỆU → CÂU — nội dung buổi thật "
+        "khác, TUYỆT ĐỐI KHÔNG chép câu chữ của ví dụ):\n"
+        f"   • Mẫu của giáo viên: \"{ZALO_NARRATIVE_STYLE_EXAMPLE}\"\n"
+        f"{shots}\n"
+        "   E. TỰ SOÁT trước khi trả về: đủ 4 nhịp đúng thứ tự? câu (1) ngắn nhất, câu (3) "
+        "dài nhất có 3 vế? mọi nhận định đều có căn cứ? xưng hô nhất quán? không trùng "
+        "câu mở với ví dụ? không cú pháp code?"
+    )
+
+
 def build_zalo_summary_prompt(
     class_code: str,
     session_title: str,
@@ -605,8 +782,17 @@ def build_zalo_summary_prompt(
     reviews_text: str,
     session_format: str = "standard",
     is_one_on_one: bool = False,
+    narrative_style: bool = False,
+    absent_count: int | None = None,
+    session_context: str = "",
+    previous_session_content: str = "",
 ) -> str:
-    """`is_one_on_one`: lớp chỉ có 1 học viên (dạy kèm 1-1) — khi đó nhận xét
+    """`narrative_style`: GV tick ô "văn phong mới" (yêu cầu user 2026-11-29) —
+    loi_nhan viết theo mạch quan sát lớp học: nề nếp/thái độ → tương tác →
+    "Nhờ vậy" kết quả tiếp thu → liên hệ kiến thức cũ. Tắt = văn phong cũ,
+    giữ NGUYÊN hành vi trước đó. `absent_count` chống bịa "đi học đầy đủ".
+
+    `is_one_on_one`: lớp chỉ có 1 học viên (dạy kèm 1-1) — khi đó nhận xét
     THIÊN VỀ RIÊNG em đó thay vì khái quát chung cả lớp (yêu cầu user
     2026-07-21). Lớp >1 người giữ nguyên hành vi cũ: nhận xét chung, không
     nêu tên — ĐỪNG đổi lại 2 quy tắc này khi is_one_on_one=False.
@@ -676,6 +862,38 @@ def build_zalo_summary_prompt(
             "- 'loi_nhan': Đánh giá chung về mức độ tiếp thu, sự tập trung và tinh thần thực hành của học sinh."
         )
 
+    if narrative_style:
+        loi_nhan_instruction = _build_zalo_narrative_instruction(
+            is_one_on_one=is_one_on_one,
+            absent_count=absent_count,
+            session_format=session_format,
+            has_previous_content=bool(previous_session_content.strip()),
+        )
+    else:
+        loi_nhan_instruction = (
+            "2. loi_nhan — " + general_comment_intro + "dạng một đoạn VĂN XUÔI "
+            "liền mạch gồm 2 đến 4 CÂU HOÀN CHỈNH, MỖI CÂU BẮT BUỘC KẾT THÚC BẰNG DẤU CHẤM (.), "
+            "ngắt câu rõ ràng (TUYỆT ĐỐI KHÔNG viết thành một câu dài lê thê chỉ toàn dùng dấu phẩy nối ý; "
+            "KHÔNG xuống dòng, KHÔNG gạch đầu dòng hay đánh số trong đoạn này). "
+            "Cấu trúc tự nhiên: câu đầu ghi nhận điểm tiếp thu/thực hành tốt của lớp; "
+            "câu tiếp theo nhắc nhở nhẹ nhàng điểm cần lưu ý/rèn luyện thêm; "
+            "câu cuối đưa ra lời dặn dò hoặc định hướng học tập. "
+            "Viết tự nhiên, gần gũi như thầy nhắn tin trực tiếp cho nhóm phụ huynh cuối buổi (tránh giọng báo cáo hành chính, tránh các cụm sượng như 'từng bước nắm bắt', 'sự chủ động nhất định', 'đạt hiệu quả cao'). "
+            "Khi xưng hô hoặc nhắc tới giáo viên, CHỈ dùng từ 'thầy' — TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'."
+        )
+
+    # Căn cứ thêm chỉ đưa vào ở văn phong mới — văn phong cũ giữ nguyên prompt.
+    narrative_context_lines: list[str] = []
+    if narrative_style:
+        if session_context.strip():
+            narrative_context_lines.append(
+                f"Ghi chú của thầy về buổi học: {session_context.strip()}"
+            )
+        if previous_session_content.strip():
+            narrative_context_lines.append(
+                f"Nội dung buổi trước: {previous_session_content.strip()}"
+            )
+
     return "\n".join(
         [
             SYSTEM_ROLE,
@@ -700,18 +918,11 @@ def build_zalo_summary_prompt(
             "- Vòng lặp for\n"
             "- Vòng lặp while\n"
             "- Câu lệnh break và continue",
-            "2. loi_nhan — " + general_comment_intro + "dạng một đoạn VĂN XUÔI "
-            "liền mạch gồm 2 đến 4 CÂU HOÀN CHỈNH, MỖI CÂU BẮT BUỘC KẾT THÚC BẰNG DẤU CHẤM (.), "
-            "ngắt câu rõ ràng (TUYỆT ĐỐI KHÔNG viết thành một câu dài lê thê chỉ toàn dùng dấu phẩy nối ý; "
-            "KHÔNG xuống dòng, KHÔNG gạch đầu dòng hay đánh số trong đoạn này). "
-            "Cấu trúc tự nhiên: câu đầu ghi nhận điểm tiếp thu/thực hành tốt của lớp; "
-            "câu tiếp theo nhắc nhở nhẹ nhàng điểm cần lưu ý/rèn luyện thêm; "
-            "câu cuối đưa ra lời dặn dò hoặc định hướng học tập. "
-            "Viết tự nhiên, gần gũi như thầy nhắn tin trực tiếp cho nhóm phụ huynh cuối buổi (tránh giọng báo cáo hành chính, tránh các cụm sượng như 'từng bước nắm bắt', 'sự chủ động nhất định', 'đạt hiệu quả cao'). "
-            "Khi xưng hô hoặc nhắc tới giáo viên, CHỈ dùng từ 'thầy' — TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'.",
+            loi_nhan_instruction,
             f"Lớp: {class_code}",
             f"Buổi học: {session_title}",
             f"Nội dung buổi học: {session_content}",
+            *narrative_context_lines,
             f"Nhận xét từng học viên:\n{reviews_text}",
             'Trả về JSON: {"tom_tat": "<danh sách kiến thức>", "loi_nhan": '
             '"<đoạn nhận xét chung>"}',
