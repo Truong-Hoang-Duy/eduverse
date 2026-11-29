@@ -185,3 +185,35 @@ describe("substitute-classes domain helpers", () => {
     expect(isGenericSessionTitle(2, "THU THẬP DỮ LIỆU")).toBe(false);
   });
 });
+
+describe("sanitizeSubstituteReviews makeup attendance", () => {
+  it("should keep makeup flag only for absent students", () => {
+    expect(
+      sanitizeSubstituteReviews({
+        a: { is_absent: true, is_makeup_done: true },
+        b: { is_absent: false, is_makeup_done: true, strengths: ["Tập trung"] },
+        c: { is_absent: true },
+      })
+    ).toEqual({
+      a: {
+        strengths: [],
+        improvements: [],
+        ai_generated_comment: null,
+        is_absent: true,
+        is_makeup_done: true,
+      },
+      b: {
+        strengths: ["Tập trung"],
+        improvements: [],
+        ai_generated_comment: null,
+        is_absent: false,
+      },
+      c: {
+        strengths: [],
+        improvements: [],
+        ai_generated_comment: null,
+        is_absent: true,
+      },
+    });
+  });
+});

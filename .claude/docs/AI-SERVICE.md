@@ -75,6 +75,13 @@ Hai field tùy chọn (thêm 2026-11-29):
   câu; câu (2) đổi trọng tâm theo `session_format`; quy tắc số đông
   ("các em" chỉ khi ≥ ~½ lớp, ít hơn → "nhiều em"/"một số em").
 
+### Chuyên cần trong `/generate-final-presentation-review` (checkpoint / cuối khóa)
+`prior_reviews[].is_makeup_done` (thêm 2026-11-29): vắng nhưng đã học bù.
+`summarize_attendance()` ở `routes/reviews.py` tách 2 loại vắng; dòng lịch sử
+buổi đó ghi `[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]` thay vì `[VẮNG HỌC]`. Prompt viết
+"em có xin phép nghỉ học và đã đi học bù đầy đủ", tiêu chí `thai_do_tai_lop`
+không trừ như vắng thường (score 4-5).
+
 ### POST /generate-student-summary — nhận xét TỔNG HỢP 1 học viên
 Input: `{student_name, class_code, course_name, reviews: [{session_number, session_title, strengths[], improvements[], comment?}]}`
 — toàn bộ nhận xét các buổi đã học của em đó trong lớp.

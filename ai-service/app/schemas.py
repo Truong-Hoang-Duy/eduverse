@@ -120,6 +120,9 @@ class SessionReviewItem(BaseModel):
     improvements: list[str] = []
     comment: str | None = None
     is_absent: bool = False
+    # Vắng nhưng đã học bù (xin phép nghỉ, học bù ngày khác) — chỉ có nghĩa
+    # khi is_absent; tổng kết phải ghi "có xin phép nghỉ và đã học bù đầy đủ".
+    is_makeup_done: bool = False
 
 
 class StudentSummaryRequest(AiRequest):

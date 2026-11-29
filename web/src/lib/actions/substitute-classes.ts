@@ -1333,6 +1333,7 @@ export async function saveSubstituteStudentReview(
   const sessionId = String(formData.get("session_id") ?? "");
   const studentId = String(formData.get("student_id") ?? "");
   const isAbsent = formData.get("is_absent") === "true";
+  const isMakeupDone = isAbsent && formData.get("is_makeup_done") === "true";
 
   if (!substituteClassId || !sessionId || !studentId) {
     return { error: "Thiếu thông tin buổi dạy thay / học viên." };
@@ -1356,6 +1357,7 @@ export async function saveSubstituteStudentReview(
     improvements,
     ai_generated_comment: aiComment || null,
     is_absent: isAbsent,
+    ...(isMakeupDone ? { is_makeup_done: true } : {}),
   };
   const nowIso = new Date().toISOString();
 
@@ -1394,7 +1396,7 @@ export async function saveSubstituteStudentReview(
         .eq("teacher_id", user.id);
 
       revalidateSubstitute(substituteClassId);
-      return { success: isAbsent ? "Đã đánh dấu vắng mặt." : "Đã lưu nhận xét." };
+      return { success: isMakeupDone ? "Đã đánh dấu vắng — đã học bù." : isAbsent ? "Đã đánh dấu vắng mặt." : "Đã lưu nhận xét." };
     }
 
     if (!isMissingSubstituteTableError(readErr)) {
@@ -1421,7 +1423,7 @@ export async function saveSubstituteStudentReview(
   if (res.error) return res;
 
   revalidateSubstitute(substituteClassId);
-  return { success: isAbsent ? "Đã đánh dấu vắng mặt." : "Đã lưu nhận xét." };
+  return { success: isMakeupDone ? "Đã đánh dấu vắng — đã học bù." : isAbsent ? "Đã đánh dấu vắng mặt." : "Đã lưu nhận xét." };
 }
 
 export interface CurriculumTemplateOption {

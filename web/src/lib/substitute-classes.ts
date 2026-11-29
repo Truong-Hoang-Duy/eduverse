@@ -32,6 +32,8 @@ export interface SubstituteReviewEntry {
   improvements: string[];
   ai_generated_comment: string | null;
   is_absent: boolean;
+  /** Vắng nhưng đã học bù — chỉ có nghĩa khi is_absent. */
+  is_makeup_done?: boolean;
 }
 
 export interface SubstituteSession {
@@ -196,6 +198,8 @@ export function sanitizeSubstituteReviews(
       improvements: isAbsent ? [] : improvements,
       ai_generated_comment: isAbsent ? null : comment,
       is_absent: isAbsent,
+      // Chỉ ghi khi true — giữ nguyên dạng JSON cũ cho các buổi không học bù.
+      ...(isAbsent && rec.is_makeup_done === true ? { is_makeup_done: true } : {}),
     };
   }
 

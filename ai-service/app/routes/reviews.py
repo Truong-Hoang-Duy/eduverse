@@ -11,6 +11,7 @@ from app.schemas import (
     GenerateGreetingResponse,
     GenerateReviewRequest,
     GenerateReviewResponse,
+    SessionReviewItem,
     StudentReviewItem,
     StudentSummaryRequest,
     StudentSummaryResponse,
@@ -219,6 +220,49 @@ def generate_student_summary(body: StudentSummaryRequest) -> StudentSummaryRespo
     return StudentSummaryResponse(**data)
 
 
+def _join_sessions(numbers: list[int]) -> str:
+    return ", ".join(str(n) for n in numbers)
+
+
+def summarize_attendance(prior_reviews: list[SessionReviewItem]) -> str:
+    """Dòng THỐNG KÊ CHUYÊN CẦN cho prompt tổng kết (checkpoint / cuối khóa).
+
+    Tách 2 loại vắng (yêu cầu user 2026-11-29): vắng có học bù được ghi nhận
+    là "xin phép nghỉ và đã học bù đầy đủ" — KHÔNG coi như đứt mạch kiến thức.
+    """
+    total = len(prior_reviews)
+    if total == 0:
+        return "Chưa có dữ liệu điểm danh các buổi trước."
+
+    made_up = [r.session_number for r in prior_reviews if r.is_absent and r.is_makeup_done]
+    missed = [
+        r.session_number for r in prior_reviews if r.is_absent and not r.is_makeup_done
+    ]
+
+    if not made_up and not missed:
+        return (
+            f"Đi học đầy đủ {total}/{total} buổi học trước "
+            "(100% chuyên cần, không nghỉ buổi nào). "
+            "Việc đi học chuyên cần, đúng giờ giúp em tiếp thu bài học liền mạch và đạt kết quả tốt."
+        )
+
+    parts: list[str] = []
+    if made_up:
+        parts.append(
+            f"Có xin phép nghỉ {len(made_up)}/{total} buổi (buổi {_join_sessions(made_up)}) "
+            "và ĐÃ ĐI HỌC BÙ ĐẦY ĐỦ các buổi đó — mạch kiến thức không bị đứt. "
+            "KHI NHẬN XÉT: viết tự nhiên ý 'em có xin phép nghỉ học và đã đi học bù đầy đủ', "
+            "ghi nhận tinh thần trách nhiệm; KHÔNG viết như vắng học thông thường, "
+            "KHÔNG nói kiến thức bị gián đoạn vì các buổi này."
+        )
+    if missed:
+        parts.append(
+            f"Vắng {len(missed)}/{total} buổi CHƯA học bù (buổi {_join_sessions(missed)}). "
+            "Việc vắng học này có thể làm gián đoạn kiến thức và ảnh hưởng đến kết quả của em."
+        )
+    return " ".join(parts)
+
+
 @router.post(
     "/generate-final-presentation-review",
     response_model=FinalPresentationReviewResponse,
@@ -226,23 +270,7 @@ def generate_student_summary(body: StudentSummaryRequest) -> StudentSummaryRespo
 def generate_final_presentation_review(
     body: FinalPresentationReviewRequest,
 ) -> FinalPresentationReviewResponse:
-    absent_sessions = [r.session_number for r in body.prior_reviews if r.is_absent]
-    total_prior = len(body.prior_reviews)
-    if total_prior > 0:
-        if absent_sessions:
-            attendance_summary = (
-                f"Có vắng {len(absent_sessions)}/{total_prior} buổi học trước "
-                f"(vắng buổi {', '.join(str(s) for s in absent_sessions)}). "
-                f"Việc vắng học này có thể làm gián đoạn kiến thức và ảnh hưởng đến kết quả của em."
-            )
-        else:
-            attendance_summary = (
-                f"Đi học đầy đủ {total_prior}/{total_prior} buổi học trước "
-                f"(100% chuyên cần, không nghỉ buổi nào). "
-                f"Việc đi học chuyên cần, đúng giờ giúp em tiếp thu bài học liền mạch và đạt kết quả tốt."
-            )
-    else:
-        attendance_summary = "Chưa có dữ liệu điểm danh các buổi trước."
+    attendance_summary = summarize_attendance(body.prior_reviews)
 
     reviews_lines = []
     for r in body.prior_reviews:
@@ -251,7 +279,9 @@ def generate_final_presentation_review(
             compact_content = " ".join(r.session_content.split())[:180]
             line += f" [Nội dung: {compact_content}]"
         line += ": "
-        if r.is_absent:
+        if r.is_absent and r.is_makeup_done:
+            line += "[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]; "
+        elif r.is_absent:
             line += "[VẮNG HỌC]; "
         line += (
             f"mạnh [{', '.join(r.strengths) or 'chưa ghi'}]; "
