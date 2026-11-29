@@ -76,6 +76,9 @@ class StudentReviewItem(BaseModel):
     student_name: str
     strengths: list[str] = []
     improvements: list[str] = []
+    # Nhận xét chi tiết đã lưu của em — chỉ đưa vào prompt khi narrative_style
+    # (dẫn chứng thật cho câu thái độ/tương tác, tránh viết chung chung).
+    comment: str | None = None
 
 
 class ZaloSummaryRequest(AiRequest):
@@ -86,6 +89,16 @@ class ZaloSummaryRequest(AiRequest):
     reviews: list[StudentReviewItem] = []
     # Lớp chỉ có 1 học viên (dạy kèm 1-1) — đổi cách nhận xét, xem prompts.py.
     is_one_on_one: bool = False
+    # Văn phong "quan sát lớp học" (thái độ → tương tác → kết quả tiếp thu)
+    # cho phần loi_nhan — GV bật bằng checkbox, mặc định giữ văn phong cũ.
+    narrative_style: bool = False
+    # Số học viên vắng buổi này — để AI chỉ khen "đi học đầy đủ" khi đúng là
+    # không ai vắng. None = không rõ (client cũ) → không được nhắc chuyên cần.
+    absent_count: int | None = None
+    # Hai nguồn căn cứ thêm cho narrative_style: ghi chú bối cảnh buổi của GV
+    # và nội dung buổi liền trước (căn cứ cho câu "liên hệ kiến thức cũ").
+    session_context: str = ""
+    previous_session_content: str = ""
 
 
 class ZaloSummaryResponse(BaseModel):
