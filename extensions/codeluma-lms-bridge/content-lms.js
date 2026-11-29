@@ -1790,6 +1790,61 @@
     }
   }
 
+  const AUTO_CLEAR_DELAY_MS = 4000;
+  let autoClearTimer = null;
+
+  function isQueueComplete(queue) {
+    // Bắt buộc extension đã tự điền ít nhất 1 em: nếu chỉ dựa vào nhận xét có
+    // sẵn trên LMS, hàng đợi vừa gửi sang sẽ bị xóa trước khi GV kịp điền.
+    return Boolean(
+      queue &&
+        Array.isArray(queue.students) &&
+        queue.students.length > 0 &&
+        Array.isArray(queue.filledKeys) &&
+        queue.filledKeys.length > 0 &&
+        queue.students.every((s) => isStudentFilled(s.studentName, queue))
+    );
+  }
+
+  function hasOpenDialog() {
+    return Boolean(document.querySelector('div.MuiDialog-paper[role="dialog"]'));
+  }
+
+  /**
+   * Khi đã điền đủ cả hàng đợi, tự xóa để lần sau không còn dữ liệu cũ. Chờ
+   * hộp thoại nhận xét cuối đóng lại (GV đã Save) — xóa sớm sẽ gỡ mất thanh
+   * công cụ "Điền lại" khi GV còn đang soát bài. Để pill "Xong hết" hiện vài
+   * giây rồi mới xóa.
+   */
+  function scheduleAutoClearIfComplete() {
+    if (!isQueueComplete(currentQueue) || hasOpenDialog()) {
+      if (autoClearTimer) {
+        clearTimeout(autoClearTimer);
+        autoClearTimer = null;
+      }
+      return;
+    }
+    if (autoClearTimer) return;
+
+    const completedVersion = currentQueue.updatedAt;
+    autoClearTimer = setTimeout(() => {
+      autoClearTimer = null;
+      if (
+        !isQueueComplete(currentQueue) ||
+        hasOpenDialog() ||
+        currentQueue.updatedAt !== completedVersion
+      ) {
+        return;
+      }
+      chrome.runtime.sendMessage({ type: "CODELUMA_CLEAR_QUEUE" }, () => {
+        if (chrome.runtime.lastError) return;
+        currentQueue = null;
+        scanPage();
+        document.querySelectorAll(`[${BAR_ATTR}]`).forEach((el) => el.remove());
+      });
+    }, AUTO_CLEAR_DELAY_MS);
+  }
+
   function scanPage() {
     isMutatingOwnDom = true;
     try {
@@ -1801,6 +1856,7 @@
     } finally {
       isMutatingOwnDom = false;
     }
+    scheduleAutoClearIfComplete();
   }
 
   async function scanPageWithProducts() {
