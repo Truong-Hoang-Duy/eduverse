@@ -21,6 +21,9 @@ import { SESSION_FORMATS, type SessionFormat } from "@/lib/session-format";
 import { zaloMarkupToHtml, zaloMarkupToPlainText } from "@/lib/zalo-format";
 import { findBestMatchingZaloTemplate } from "@/lib/zalo-template-matcher";
 
+// Nhớ lựa chọn văn phong giữa các buổi/lớp — GV thường dùng cố định một kiểu.
+const NARRATIVE_STYLE_STORAGE_KEY = "eduverse_zalo_narrative_style";
+
 export interface TemplateChoice {
   id: string;
   name: string;
@@ -45,7 +48,8 @@ export function ZaloPanel({
   templates: TemplateChoice[];
   /** Tùy chọn thay thế hàm tổng hợp mặc định (dùng cho buổi lớp dạy thay). */
   customGenerateSummary?: (
-    templateId: string
+    templateId: string,
+    narrativeStyle: boolean
   ) => Promise<{ message?: string; error?: string }>;
 }) {
   const bestTemplate = useMemo(
@@ -56,6 +60,7 @@ export function ZaloPanel({
   const [templateId, setTemplateId] = useState(
     () => bestTemplate?.id ?? templates[0]?.id ?? ""
   );
+  const [narrativeStyle, setNarrativeStyle] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -69,13 +74,25 @@ export function ZaloPanel({
     }
   }, [sessionId, sessionFormat, bestTemplate?.id]);
 
+  // Đọc sau khi mount (không đọc trong useState) để tránh lệch hydration SSR.
+  useEffect(() => {
+    setNarrativeStyle(
+      window.localStorage.getItem(NARRATIVE_STYLE_STORAGE_KEY) === "1"
+    );
+  }, []);
+
+  function handleNarrativeStyleChange(checked: boolean) {
+    setNarrativeStyle(checked);
+    window.localStorage.setItem(NARRATIVE_STYLE_STORAGE_KEY, checked ? "1" : "0");
+  }
+
   function handleGenerate() {
     setError("");
     setCopied(false);
     startGenerate(async () => {
       const res = customGenerateSummary
-        ? await customGenerateSummary(templateId)
-        : await generateZaloSummary({ sessionId, templateId });
+        ? await customGenerateSummary(templateId, narrativeStyle)
+        : await generateZaloSummary({ sessionId, templateId, narrativeStyle });
       if (res.error) {
         setError(res.error);
       } else {
@@ -168,6 +185,18 @@ export function ZaloPanel({
         <Button onClick={handleGenerate} disabled={pending || !templateId} size="sm">
           {pending ? "AI đang tổng hợp..." : "✨ Tạo tin nhắn Zalo"}
         </Button>
+        <label
+          className="flex h-8 items-center gap-2 text-sm"
+          title="Lời nhận xét kể theo mạch: nề nếp & thái độ → tương tác với thầy → nhờ vậy nắm được gì → liên hệ kiến thức cũ. Bỏ tick để dùng kiểu cũ."
+        >
+          <input
+            type="checkbox"
+            checked={narrativeStyle}
+            onChange={(e) => handleNarrativeStyleChange(e.target.checked)}
+            className="size-4 cursor-pointer rounded border-border accent-primary"
+          />
+          Văn phong quan sát lớp học (mới)
+        </label>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
