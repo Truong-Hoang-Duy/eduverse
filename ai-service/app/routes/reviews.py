@@ -39,6 +39,55 @@ _MID_SENTENCE_COMMON_NOUN_RE = re.compile(
 )
 
 
+# Section headings the two-part review prompts ask for. The model sometimes
+# emits them as bullets ("- Kết quả bài kiểm tra định kỳ:"), which merges the
+# headings into the bullet list — normalize them back into standalone lines.
+_SECTION_HEADING_RE = re.compile(
+    r"^[ \t]*(?:[-*•+][ \t]+|\d+[.)][ \t]*)?(?:\*\*)?[ \t]*"
+    r"(?P<heading>"
+    r"Quá trình học tập(?: các buổi vừa qua| suốt khóa)?|"
+    r"Kết quả (?:bài )?kiểm tra(?: định kỳ| cuối khóa)?|"
+    r"Sản phẩm cuối khóa và buổi thuyết trình"
+    r")[ \t]*(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(?P<rest>.*)$",
+    flags=re.IGNORECASE,
+)
+
+
+def format_review_sections(text: str) -> str:
+    """Đưa tiêu đề phần ('Quá trình học tập...', 'Kết quả bài kiểm tra...')
+    về dòng riêng, không gạch đầu dòng, và cách phần trước bằng 1 dòng trống.
+
+    Nội dung lỡ viết chung dòng với tiêu đề được tách thành gạch đầu dòng mới.
+    Văn bản không có tiêu đề phần nào được giữ nguyên.
+    """
+    if not text:
+        return text
+
+    lines = text.splitlines()
+    if not any(_SECTION_HEADING_RE.match(line) for line in lines):
+        return text
+
+    output: list[str] = []
+    for line in lines:
+        match = _SECTION_HEADING_RE.match(line)
+        if not match:
+            if line.strip() or (output and output[-1].strip()):
+                output.append(line.rstrip())
+            continue
+        heading = match.group("heading")
+        heading = heading[0].upper() + heading[1:]
+        if output and output[-1].strip():
+            output.append("")
+        output.append(f"{heading}:")
+        rest = match.group("rest").strip()
+        if rest:
+            output.append(rest if rest.startswith("- ") else f"- {rest}")
+
+    while output and not output[-1].strip():
+        output.pop()
+    return "\n".join(output)
+
+
 def polish_review_phrasing(text: str) -> str:
     """Lớp hậu kiểm nhẹ sửa lỗi diễn đạt dịch máy và lỗi viết hoa giữa câu.
 
@@ -120,7 +169,7 @@ def generate_review(body: GenerateReviewRequest) -> GenerateReviewResponse:
         provider=body.provider,
     )
     if isinstance(data, dict) and isinstance(data.get("comment"), str):
-        data["comment"] = polish_review_phrasing(data["comment"])
+        data["comment"] = format_review_sections(polish_review_phrasing(data["comment"]))
     return GenerateReviewResponse(**data)
 
 
@@ -337,7 +386,7 @@ def generate_final_presentation_review(
                 "future_direction": "",
             }
         if isinstance(data.get("comment"), str):
-            data["comment"] = polish_review_phrasing(data["comment"])
+            data["comment"] = format_review_sections(polish_review_phrasing(data["comment"]))
         dnl = data.get("dnl_evaluations")
         if isinstance(dnl, dict):
             for item in dnl.values():
