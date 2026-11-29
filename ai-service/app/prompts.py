@@ -453,7 +453,7 @@ def build_review_prompt(
             "TUYỆT ĐỐI KHÔNG tường thuật vụn vặt các con số cụ thể, tên xe, tên cột, câu 1 câu 2...; "
             "nếu KHÔNG có quan sát nào thì chỉ nhận xét ngắn gọn dựa trên những gì đã biết, "
             "đừng bịa thêm chi tiết cụ thể (điểm số, số câu đúng...).\n"
-            "Mỗi gạch đầu dòng bắt đầu bằng ký tự '- '. Không tự thêm lời chào. "
+            "Mỗi gạch đầu dòng bắt đầu bằng ký tự '- '. Tiêu đề mỗi phần ('Quá trình học tập:', 'Kết quả kiểm tra định kỳ:') viết trên 1 dòng riêng, KHÔNG có '- ' ở đầu và không đánh số; hai phần cách nhau 1 dòng trống. Không tự thêm lời chào. "
             "QUY TẮC XƯNG HÔ: Chỉ gọi học viên là 'em'; khi xưng hô hoặc nhắc tới giáo viên, CHỈ dùng từ 'thầy' — TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'."
         )
     else:
@@ -903,6 +903,7 @@ def build_final_presentation_review_prompt(
     if is_periodic_exam:
         comment_bullets = (
             "   CẤU TRÚC BẮT BUỘC (2 phần rõ ràng, mỗi ý là 1 gạch đầu dòng bắt đầu bằng '- ', mỗi ý 1-2 câu ngắn gọn, giàu thông tin riêng của em, không viết đoạn văn dài lê thê):\n"
+            "   ĐỊNH DẠNG TIÊU ĐỀ PHẦN: mỗi tiêu đề phần (dòng kết thúc bằng dấu ':' bên dưới) viết NGUYÊN VĂN trên 1 dòng riêng, TUYỆT ĐỐI KHÔNG thêm '- ' hay ký tự gạch đầu dòng trước tiêu đề, KHÔNG viết nội dung chung dòng với tiêu đề; các phần cách nhau đúng 1 dòng trống. Chỉ các ý nội dung bên dưới tiêu đề mới bắt đầu bằng '- '.\n"
             "   Quá trình học tập các buổi vừa qua:\n"
             "   - (2-3 gạch đầu dòng) Tổng hợp xuyên suốt từ TẤT CẢ các buổi trước: tính chuyên cần/đi học đầy đủ hay vắng buổi nào, thái độ học tập trên lớp, những điểm mạnh & tiến bộ rõ nét nhất của em qua các chuyên đề đã học, và nhắc nhở nhẹ nhàng về thói quen làm bài tập về nhà theo HOMEWORK_PEDAGOGY_RULE nếu có ghi nhận thiếu bài.\n"
             "   Kết quả bài kiểm tra định kỳ:\n"
@@ -916,6 +917,7 @@ def build_final_presentation_review_prompt(
     elif is_exam:
         comment_bullets = (
             "   CẤU TRÚC BẮT BUỘC (2 phần rõ ràng, mỗi ý là 1 gạch đầu dòng bắt đầu bằng '- ', mỗi ý 1-2 câu súc tích, giàu thông tin riêng của em, không viết đoạn văn dài lê thê):\n"
+            "   ĐỊNH DẠNG TIÊU ĐỀ PHẦN: mỗi tiêu đề phần (dòng kết thúc bằng dấu ':' bên dưới) viết NGUYÊN VĂN trên 1 dòng riêng, TUYỆT ĐỐI KHÔNG thêm '- ' hay ký tự gạch đầu dòng trước tiêu đề, KHÔNG viết nội dung chung dòng với tiêu đề; các phần cách nhau đúng 1 dòng trống. Chỉ các ý nội dung bên dưới tiêu đề mới bắt đầu bằng '- '.\n"
             "   Quá trình học tập suốt khóa:\n"
             "   - (3-4 gạch đầu dòng) Tổng hợp xuyên suốt TẤT CẢ các buổi trước (Buổi 1 đến 13): tính chuyên cần (đi học đầy đủ hay có buổi vắng), thái độ tập trung, sự tiến bộ qua từng giai đoạn, điểm mạnh nổi bật nhất và tình hình luyện tập BTVN theo HOMEWORK_PEDAGOGY_RULE (nếu có ghi nhận thiếu).\n"
             "   Kết quả bài kiểm tra cuối khóa:\n"
@@ -929,6 +931,7 @@ def build_final_presentation_review_prompt(
     else:
         comment_bullets = (
             "   CẤU TRÚC BẮT BUỘC (2 phần rõ ràng, mỗi ý là 1 gạch đầu dòng bắt đầu bằng '- ', mỗi ý 1-2 câu súc tích, giàu thông tin riêng của em, không viết đoạn văn dài lê thê):\n"
+            "   ĐỊNH DẠNG TIÊU ĐỀ PHẦN: mỗi tiêu đề phần (dòng kết thúc bằng dấu ':' bên dưới) viết NGUYÊN VĂN trên 1 dòng riêng, TUYỆT ĐỐI KHÔNG thêm '- ' hay ký tự gạch đầu dòng trước tiêu đề, KHÔNG viết nội dung chung dòng với tiêu đề; các phần cách nhau đúng 1 dòng trống. Chỉ các ý nội dung bên dưới tiêu đề mới bắt đầu bằng '- '.\n"
             "   Quá trình học tập suốt khóa:\n"
             "   - (3-4 gạch đầu dòng) Tổng hợp xuyên suốt TẤT CẢ các buổi trước (Buổi 1 đến 13): tính chuyên cần (đi học đầy đủ hay có buổi vắng), thái độ tập trung, sự chủ động tự tìm hiểu/sửa lỗi, tiến bộ rõ nét qua các chặng học và tình hình rèn luyện BTVN theo HOMEWORK_PEDAGOGY_RULE (nếu có ghi nhận thiếu).\n"
             "   Sản phẩm cuối khóa và buổi thuyết trình:\n"
