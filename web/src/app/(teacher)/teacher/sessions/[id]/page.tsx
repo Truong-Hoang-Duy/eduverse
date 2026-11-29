@@ -64,6 +64,7 @@ interface PriorReviewRow {
   strengths: string[];
   improvements: string[];
   is_absent: boolean;
+  is_makeup_done?: boolean;
   sessions: {
     id: string;
     session_number: number;
@@ -182,7 +183,7 @@ export default async function SessionDetailPage({
     supabase
       .from("student_reviews")
       .select(
-        "student_id, strengths, improvements, ai_generated_comment, is_absent"
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done"
       )
       .eq("session_id", session.id),
     // Nhận xét các buổi khác (cùng lớp) — phục vụ: (1) AI tránh lặp lời văn,
@@ -192,8 +193,8 @@ export default async function SessionDetailPage({
       .from("student_reviews")
       .select(
         hasFinalColumn
-          ? "student_id, ai_generated_comment, strengths, improvements, is_absent, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
-          : "student_id, ai_generated_comment, strengths, improvements, is_absent, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
+          ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
+          : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
       )
       .eq("sessions.class_id", session.class_id)
       .neq("sessions.id", session.id),
@@ -290,6 +291,7 @@ export default async function SessionDetailPage({
         improvements: r.improvements,
         comment: r.ai_generated_comment,
         is_absent: Boolean(r.is_absent),
+        is_makeup_done: Boolean(r.is_absent && r.is_makeup_done),
       }))
     );
   }

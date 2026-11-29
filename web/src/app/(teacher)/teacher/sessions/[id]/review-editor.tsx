@@ -231,6 +231,9 @@ export function ReviewEditor({
   );
   const [comment, setComment] = useState(existing?.ai_generated_comment ?? "");
   const [isAbsent, setIsAbsent] = useState(existing?.is_absent ?? false);
+  const [isMakeupDone, setIsMakeupDone] = useState(
+    Boolean(existing?.is_absent && existing?.is_makeup_done)
+  );
   const [studentNote, setStudentNote] = useState(() => {
     if (typeof window !== "undefined") {
       try {
@@ -888,11 +891,24 @@ export function ReviewEditor({
    */
   function toggleAbsent(next: boolean) {
     setIsAbsent(next);
+    // Bỏ vắng thì bỏ luôn "đã học bù" — học bù chỉ có nghĩa khi vắng.
+    if (!next) setIsMakeupDone(false);
+    saveAttendance(next, next && isMakeupDone);
+  }
+
+  /** Tick "Đã học bù" cũng lưu luôn — cùng lý do với tick "Vắng". */
+  function toggleMakeupDone(next: boolean) {
+    setIsMakeupDone(next);
+    saveAttendance(true, next);
+  }
+
+  function saveAttendance(absent: boolean, makeupDone: boolean) {
     const form = formRef.current;
     if (!form) return;
 
     const data = new FormData(form);
-    data.set("is_absent", String(next));
+    data.set("is_absent", String(absent));
+    data.set("is_makeup_done", String(makeupDone));
     // PHẢI bọc trong transition: React 19 chỉ cho gọi thẳng hàm của
     // `useActionState` bên trong một transition (ngoài ra thì chỉ được truyền
     // qua prop `action`). Thiếu chỗ này là lỗi đỏ ngay khi bấm, và `pending`
@@ -970,9 +986,14 @@ export function ReviewEditor({
             {isAbsent ? (
               <Badge
                 variant="secondary"
-                className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-400 font-medium border border-amber-500/30 px-2"
+                className={cn(
+                  "text-[10px] font-medium border px-2",
+                  isMakeupDone
+                    ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                    : "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"
+                )}
               >
-                Vắng mặt
+                {isMakeupDone ? "Vắng · Đã học bù" : "Vắng mặt"}
               </Badge>
             ) : state?.success ? (
               <Badge className="text-[10px] bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-500/40 px-2">
@@ -1044,6 +1065,11 @@ export function ReviewEditor({
         <input type="hidden" name="session_id" value={sessionId} />
         <input type="hidden" name="student_id" value={studentId} />
         <input type="hidden" name="is_absent" value={String(isAbsent)} />
+        <input
+          type="hidden"
+          name="is_makeup_done"
+          value={String(isAbsent && isMakeupDone)}
+        />
         {extraHiddenFields &&
           Object.entries(extraHiddenFields).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
@@ -1109,9 +1135,37 @@ export function ReviewEditor({
         </div>
 
         {isAbsent && (
+          <label
+            className={cn(
+              "flex cursor-pointer items-center justify-between gap-2 rounded-lg p-2.5 sm:px-3 text-xs sm:text-sm font-medium transition-all shadow-2xs",
+              isMakeupDone
+                ? "bg-sky-500/15 text-sky-900 dark:text-sky-200 border border-sky-500/60"
+                : "bg-background/80 hover:bg-background text-muted-foreground hover:text-foreground border border-slate-300 dark:border-slate-700"
+            )}
+          >
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isMakeupDone}
+                onChange={(e) => toggleMakeupDone(e.target.checked)}
+                disabled={pending}
+                className="size-4 rounded accent-primary cursor-pointer"
+              />
+              <span>📚 Đã học bù buổi này (không cần nhận xét)</span>
+            </div>
+            {isMakeupDone && (
+              <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/20 px-2 py-0.5 rounded">
+                ✓ Đã tự động lưu
+              </span>
+            )}
+          </label>
+        )}
+
+        {isAbsent && (
           <p className="rounded-lg border border-dashed border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300">
-            Đã đánh dấu vắng và tự động lưu — bỏ qua khi tổng hợp tin Zalo. Bỏ
-            chọn nếu đánh nhầm.
+            {isMakeupDone
+              ? "Đã đánh dấu vắng có học bù và tự động lưu — bỏ qua khi tổng hợp tin Zalo. Ở các buổi checkpoint/cuối khóa, AI sẽ ghi em có xin phép nghỉ và đã đi học bù đầy đủ."
+              : "Đã đánh dấu vắng và tự động lưu — bỏ qua khi tổng hợp tin Zalo. Nếu em đã học bù vào ngày khác, tick thêm ô \"Đã học bù\" ở trên. Bỏ chọn nếu đánh nhầm."}
           </p>
         )}
 

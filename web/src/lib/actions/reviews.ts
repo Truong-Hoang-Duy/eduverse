@@ -17,6 +17,8 @@ export async function saveReview(
   const sessionId = String(formData.get("session_id") ?? "");
   const studentId = String(formData.get("student_id") ?? "");
   const isAbsent = formData.get("is_absent") === "true";
+  // Học bù chỉ có nghĩa khi đã đánh vắng (khớp CHECK ở DB).
+  const isMakeupDone = isAbsent && formData.get("is_makeup_done") === "true";
 
   if (!sessionId || !studentId) {
     return { error: "Thiếu thông tin buổi học / học viên." };
@@ -49,6 +51,7 @@ export async function saveReview(
       improvements,
       ai_generated_comment: aiComment || null,
       is_absent: isAbsent,
+      is_makeup_done: isMakeupDone,
       created_by: user.id,
     },
     { onConflict: "session_id,student_id" }
@@ -58,7 +61,13 @@ export async function saveReview(
   }
 
   revalidatePath(`/teacher/sessions/${sessionId}`);
-  return { success: isAbsent ? "Đã đánh dấu vắng mặt." : "Đã lưu nhận xét." };
+  return {
+    success: isMakeupDone
+      ? "Đã đánh dấu vắng — đã học bù."
+      : isAbsent
+        ? "Đã đánh dấu vắng mặt."
+        : "Đã lưu nhận xét.",
+  };
 }
 
 /** Buổi trước gần nhất lấy làm ngữ cảnh chống lặp lời văn — khớp
@@ -585,6 +594,7 @@ export interface PriorReviewHistoryItem {
   improvements: string[];
   comment?: string | null;
   is_absent?: boolean;
+  is_makeup_done?: boolean;
 }
 
 export interface GenerateFinalPresentationReviewInput {

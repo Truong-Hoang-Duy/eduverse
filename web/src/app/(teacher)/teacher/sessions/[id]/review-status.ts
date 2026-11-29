@@ -8,6 +8,8 @@ export interface ExistingReview {
   improvements: string[];
   ai_generated_comment: string | null;
   is_absent: boolean;
+  /** Vắng nhưng đã học bù — chỉ có nghĩa khi is_absent. */
+  is_makeup_done?: boolean;
 }
 
 /** Điểm mạnh/cải thiện của CHÍNH một em ở một buổi trước — nguồn copy "buổi
@@ -55,6 +57,7 @@ export function reviewSignature(existing: ExistingReview | null): string {
     existing.strengths.join("|"),
     existing.improvements.join("|"),
     existing.is_absent ? "1" : "0",
+    existing.is_makeup_done ? "1" : "0",
     existing.ai_generated_comment ?? "",
   ].join("~");
 }

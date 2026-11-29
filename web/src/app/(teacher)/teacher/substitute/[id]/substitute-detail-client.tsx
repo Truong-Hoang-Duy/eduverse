@@ -249,6 +249,7 @@ export function SubstituteDetailClient({
         improvements: rev.improvements,
         ai_generated_comment: rev.ai_generated_comment,
         is_absent: rev.is_absent,
+        is_makeup_done: rev.is_makeup_done,
       });
     }
     return map;
@@ -287,6 +288,7 @@ export function SubstituteDetailClient({
           improvements: rev.improvements,
           comment: rev.ai_generated_comment,
           is_absent: rev.is_absent,
+          is_makeup_done: Boolean(rev.is_absent && rev.is_makeup_done),
         });
         historyMap.set(sid, hist);
 
