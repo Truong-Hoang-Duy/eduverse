@@ -649,6 +649,7 @@ export type Database = {
           id: string
           improvements: string[]
           is_absent: boolean
+          is_makeup_done: boolean
           session_id: string
           strengths: string[]
           student_id: string
@@ -660,6 +661,7 @@ export type Database = {
           id?: string
           improvements?: string[]
           is_absent?: boolean
+          is_makeup_done?: boolean
           session_id: string
           strengths?: string[]
           student_id: string
@@ -671,6 +673,7 @@ export type Database = {
           id?: string
           improvements?: string[]
           is_absent?: boolean
+          is_makeup_done?: boolean
           session_id?: string
           strengths?: string[]
           student_id?: string
