@@ -3,8 +3,26 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
-## 🎯 Trạng thái hiện tại (cập nhật gần nhất: 2026-11-26, bởi: Gemini)
-**Đang làm:** Đã hoàn thành Đợt 128 (**Xây dựng không gian riêng "🔄 Lớp dạy thay" (`/teacher/substitute` & `/teacher/substitute/[id]`) cho trường hợp giáo viên đi dạy thay lớp khác — không cần tạo tài khoản học viên, viết nhận xét AI & gửi sang MindX LMS đầy đủ như lớp cố định, xóa sạch lớp bằng 1 chạm khi dạy xong**):
+## 🎯 Trạng thái hiện tại (cập nhật gần nhất: 2026-12-06, bởi: Gemini)
+**Nhánh đang làm:** `feature/project-features-textarea-comment-delete` (đã áp migration lên Supabase, merge `develop` → `main` và deploy production).
+**Đã hoàn thành:**
+1. **Chuyển phần nhập "Các chức năng" sản phẩm cuối khóa sang `<Textarea>` có giới hạn chiều cao & hỗ trợ đoạn chữ dài:**
+   - `web/src/app/(student)/student/classes/[classId]/projects/project-editor.tsx`: thay `FeatureChips` bằng `<Textarea>` có chiều cao cố định tối đa (`min-h-28 max-h-48 overflow-y-auto resize-none scrollbar-slim`), bộ đếm ký tự trực tiếp và hướng dẫn ngắn gọn; gỡ bỏ file `feature-chips.tsx` không còn sử dụng.
+   - `web/src/lib/project-limits.ts` & `web/src/lib/actions/projects.ts`: nới giới hạn `PROJECT_FEATURES_MAX = 30`, `PROJECT_FEATURE_MAX = 5000`, `PROJECT_FEATURES_TOTAL_MAX = 5000`, gom logic `parseProjectFeatures` và `validateProjectFeatures` làm nguồn duy nhất.
+   - `web/src/components/project-card.tsx`, `web/src/app/(teacher)/teacher/classes/[id]/project-showcase.tsx`, `web/src/app/showcase/[token]/showcase-view.tsx`: tự chuyển sang khung bo góc chữ nhật full-width (`whitespace-pre-wrap break-words`) khi nội dung chức năng dài (>60 ký tự), giữ nguyên thứ tự gốc khi có mô tả dài và dùng key có chỉ số tránh trùng lặp.
+2. **Cho phép xóa bình luận (`project_comments`) cho cả tác giả lẫn giáo viên dạy lớp đó:**
+   - `supabase/migrations/20261206000000_project_features_and_comment_delete.sql`: nới CHECK constraint `projects_features_within_limits` (≤30 dòng, mỗi mục ≤5000, tổng ≤5000 qua hàm `total_text_length`), khôi phục RLS `project_comments_delete` cho phép `author_id = auth.uid()` hoặc `public.is_teacher_of_class(p.class_id)`, và bật `replica identity full` trên `project_comments` để Realtime truyền đủ sự kiện DELETE.
+   - `web/src/lib/actions/projects.ts`: `deleteComment` kiểm tra phiên đăng nhập và số dòng thực sự bị xóa (`.select("id")`), trả `ActionResult` thay vì im lặng khi bị chặn.
+   - `web/src/lib/project-comments.ts`, `web/src/components/gallery/comment-section.tsx`, `web/src/components/gallery/project-grid.tsx`, `web/src/app/(teacher)/teacher/gallery/gallery-view.tsx`: bổ sung `canDeleteComment`, truyền `canModerateComments` cho khu vực giáo viên, dùng `ConfirmDialog` với tiêu đề rõ ràng theo người xóa (chủ bình luận vs giáo viên xóa bình luận của học viên) và rollback nếu server trả lỗi.
+3. **Kiểm thử chất lượng:**
+   - Bổ sung `web/src/lib/project-limits.test.ts` (6 tests) và mở rộng `web/src/lib/project-comments.test.ts` (`canDeleteComment`); đồng bộ `web/scripts/e2e-phase4.mjs`.
+   - `web/`: `pnpm lint` 0 lỗi, `pnpm typecheck` 0 lỗi, `pnpm test` 519/519 PASS, `pnpm build` thành công.
+   - **Trạng thái deploy:** Đã chạy migration `supabase/migrations/20261206000000_project_features_and_comment_delete.sql` trên Supabase và merge `develop` → `main` deploy production.
+
+Cập nhật bởi: Gemini
+
+---
+**Trước đó (2026-11-26):** Đã hoàn thành Đợt 128 (**Xây dựng không gian riêng "🔄 Lớp dạy thay" (`/teacher/substitute` & `/teacher/substitute/[id]`) cho trường hợp giáo viên đi dạy thay lớp khác — không cần tạo tài khoản học viên, viết nhận xét AI & gửi sang MindX LMS đầy đủ như lớp cố định, xóa sạch lớp bằng 1 chạm khi dạy xong**):
 1. **Database & RLS (`supabase/migrations/20261126000000_substitute_classes.sql`, `web/src/lib/database.types.ts`, `web/src/lib/substitute-classes.ts`):**
    - Tạo 2 bảng tách biệt hoàn toàn khỏi `classes`/`enrollments`/`profiles`: `substitute_classes` (danh sách học viên + học lực dạng JSONB, mã lớp tự do như `BH-CSA06`, `ONL-JSB12`) và `substitute_sessions` (`ON DELETE CASCADE`, chỉ tạo buổi nào dạy thay buổi đó, không sinh 14 buổi trống).
    - RLS chặt cho cả 2 bảng: `teacher_id = auth.uid() and public.is_teacher()` (học viên không thể truy cập).

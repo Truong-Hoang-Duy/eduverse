@@ -307,6 +307,7 @@ export function GalleryView({
                   projects={classProjects}
                   membersWithoutProject={classMembersWithoutProject}
                   currentUserId={currentUserId}
+                  canModerateComments
                   commentPlaceholder="Viết nhận xét cho em..."
                   searchable={false}
                 />

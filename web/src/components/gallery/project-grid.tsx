@@ -43,6 +43,7 @@ export function ProjectGrid({
   projects,
   membersWithoutProject = [],
   currentUserId,
+  canModerateComments = false,
   commentPlaceholder,
   searchable = true,
 }: {
@@ -50,6 +51,8 @@ export function ProjectGrid({
   /** Bạn cùng lớp CHƯA có sản phẩm — hiện thẻ mờ cuối lưới. */
   membersWithoutProject?: RosterMember[];
   currentUserId: string;
+  /** Giáo viên dạy lớp có quyền xóa bình luận bất kỳ trong lớp đó. */
+  canModerateComments?: boolean;
   commentPlaceholder?: string;
   searchable?: boolean;
 }) {
@@ -495,6 +498,7 @@ export function ProjectGrid({
                     classId={selected.classId}
                     comments={selected.comments}
                     currentUserId={currentUserId}
+                    canModerate={canModerateComments}
                     placeholder={commentPlaceholder}
                   />
                 </div>

@@ -54,7 +54,10 @@ function TvChrome({
 function IdleSlide({ project }: { project: ProjectView }) {
   const featuredImage = project.image_urls[0] ?? null;
 
-  const sortedFeatures = useMemo(() => {
+  const orderedFeatures = useMemo(() => {
+    if (project.features.some((f) => f.trim().length > 60)) {
+      return project.features;
+    }
     return [...project.features].sort(
       (a, b) => a.trim().length - b.trim().length
     );
@@ -96,25 +99,36 @@ function IdleSlide({ project }: { project: ProjectView }) {
           </div>
         )}
 
-        {/* Các chức năng sản phẩm (Sắp xếp từ ngắn đến dài, bo tròn trên cùng hàng, không link) */}
-        {sortedFeatures.length > 0 && (
+        {/* Các chức năng sản phẩm */}
+        {orderedFeatures.length > 0 && (
           <div className="min-h-0 flex-1 flex flex-col gap-2 overflow-hidden">
             <div className="flex items-center justify-between shrink-0">
               <span className="text-xs sm:text-sm lg:text-base font-bold uppercase tracking-wider text-sc-brass">
-                Các chức năng nổi bật ({sortedFeatures.length})
+                Các chức năng nổi bật ({orderedFeatures.length})
               </span>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto scrollbar-slim pr-1">
               <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                {sortedFeatures.map((f) => (
-                  <div
-                    key={f}
-                    className="inline-flex items-center gap-2 rounded-full border border-sc-brass/45 bg-sc-raised px-4 py-2 sm:px-4.5 sm:py-2.5 text-sm sm:text-base lg:text-lg font-medium text-sc-ink shadow-2xs transition-colors"
-                  >
-                    <CheckMark className="size-4 sm:size-5 shrink-0 text-sc-brass" />
-                    <span className="leading-snug">{f}</span>
-                  </div>
-                ))}
+                {orderedFeatures.map((f, idx) => {
+                  const isLong = f.trim().length > 60;
+                  return (
+                    <div
+                      key={`${idx}-${f}`}
+                      className={`inline-flex gap-2 border border-sc-brass/45 bg-sc-raised text-sm sm:text-base lg:text-lg font-medium text-sc-ink shadow-2xs transition-colors ${
+                        isLong
+                          ? "w-full items-start rounded-2xl px-4 py-2.5"
+                          : "items-center rounded-full px-4 py-2 sm:px-4.5 sm:py-2.5"
+                      }`}
+                    >
+                      <CheckMark
+                        className={`size-4 sm:size-5 shrink-0 text-sc-brass ${isLong ? "mt-0.5" : ""}`}
+                      />
+                      <span className="leading-snug whitespace-pre-wrap break-words min-w-0">
+                        {f}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

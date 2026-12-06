@@ -15,14 +15,12 @@ import {
   type SaveProjectResult,
 } from "@/lib/actions/projects";
 import {
-  PROJECT_FEATURE_MAX,
-  PROJECT_FEATURES_MAX,
+  PROJECT_FEATURES_TOTAL_MAX,
   PROJECT_IMAGES_MAX,
   PROJECT_NAME_MAX,
   PROJECT_TEXT_MAX,
 } from "@/lib/project-limits";
 
-import { FeatureChips } from "./feature-chips";
 import { ImageUrlChips } from "./image-url-chips";
 import { SampleProjectDialog } from "./sample-project-dialog";
 
@@ -53,7 +51,9 @@ export function ProjectEditor({
   const [projectId, setProjectId] = useState(project?.id ?? "");
   const [name, setName] = useState(project?.name ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
-  const [features, setFeatures] = useState<string[]>(project?.features ?? []);
+  const [featuresText, setFeaturesText] = useState(
+    (project?.features ?? []).join("\n")
+  );
   const [imageUrls, setImageUrls] = useState<string[]>(
     project?.image_urls ?? []
   );
@@ -68,7 +68,7 @@ export function ProjectEditor({
     setProjectId(saved.id);
     setName(saved.name);
     setDescription(saved.description ?? "");
-    setFeatures(saved.features);
+    setFeaturesText(saved.features.join("\n"));
     setImageUrls(saved.image_urls);
     setRepoUrl(saved.repo_url ?? "");
     setDemoUrl(saved.demo_url ?? "");
@@ -90,7 +90,6 @@ export function ProjectEditor({
         <form action={formAction} className="space-y-5">
           {isEditing && <input type="hidden" name="id" value={projectId} />}
           <input type="hidden" name="class_id" value={classId} />
-          <input type="hidden" name="features" value={features.join("\n")} />
           <input
             type="hidden"
             name="image_urls"
@@ -140,13 +139,26 @@ export function ProjectEditor({
             >
               Các chức năng
             </Label>
-            <FeatureChips
-              features={features}
-              onChange={setFeatures}
-              inputId={`features-${classId}`}
-              max={PROJECT_FEATURES_MAX}
-              featureMaxLength={PROJECT_FEATURE_MAX}
+            <Textarea
+              id={`features-${classId}`}
+              name="features"
+              rows={5}
+              value={featuresText}
+              onChange={(e) => setFeaturesText(e.target.value)}
+              placeholder={
+                "Nhập các chức năng của sản phẩm (mỗi dòng một chức năng hoặc nhập đoạn mô tả dài)...\nVD:\n- Đăng nhập / Đăng ký phân quyền người dùng\n- Tìm kiếm sách theo tên, tác giả, thể loại"
+              }
+              maxLength={PROJECT_FEATURES_TOTAL_MAX}
+              className="min-h-28 max-h-48 overflow-y-auto resize-none scrollbar-slim"
             />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                Mỗi dòng tương ứng một chức năng — có thể nhập mô tả chi tiết hoặc đoạn chữ dài.
+              </span>
+              <span className="tabular-nums">
+                {featuresText.length}/{PROJECT_FEATURES_TOTAL_MAX}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-2">

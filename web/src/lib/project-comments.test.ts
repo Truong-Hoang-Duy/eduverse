@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CommentItem,
+  canDeleteComment,
   groupCommentsIntoThreads,
   parseCommentContent,
 } from "@/lib/project-comments";
@@ -82,6 +83,45 @@ describe("project-comments", () => {
     // Thread 2: Root by Lê Thị C, no replies
     expect(threads[1].root.id).toBe("2");
     expect(threads[1].replies).toHaveLength(0);
+  });
+
+  it("allows comment author and class teacher moderator to delete saved comments", () => {
+    expect(
+      canDeleteComment({
+        id: "123e4567-e89b-12d3-a456-426614174000",
+        authorId: "student-a",
+        currentUserId: "student-a",
+        canModerate: false,
+      })
+    ).toBe(true);
+
+    expect(
+      canDeleteComment({
+        id: "123e4567-e89b-12d3-a456-426614174000",
+        authorId: "student-a",
+        currentUserId: "teacher-1",
+        canModerate: true,
+      })
+    ).toBe(true);
+
+    expect(
+      canDeleteComment({
+        id: "123e4567-e89b-12d3-a456-426614174000",
+        authorId: "student-a",
+        currentUserId: "student-b",
+        canModerate: false,
+      })
+    ).toBe(false);
+
+    // Chặn xóa bình luận optimistic chưa có UUID thật từ server
+    expect(
+      canDeleteComment({
+        id: "temp-1730000000000",
+        authorId: "student-a",
+        currentUserId: "student-a",
+        canModerate: true,
+      })
+    ).toBe(false);
   });
 });
 
