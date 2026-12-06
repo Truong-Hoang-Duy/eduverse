@@ -21,6 +21,7 @@ import type { ActionResult } from "@/lib/types";
 export type { CommentItem, CommentThread } from "@/lib/project-comments";
 import {
   type CommentItem,
+  canDeleteComment,
   formatCommentTime,
   getAvatarGradient,
   groupCommentsIntoThreads,
@@ -33,6 +34,7 @@ export function CommentSection({
   classId,
   comments: initialComments,
   currentUserId,
+  canModerate = false,
   placeholder = "Viết lời khen ngợi, góp ý cho bạn...",
   headerAction,
 }: {
@@ -40,6 +42,8 @@ export function CommentSection({
   classId?: string;
   comments: CommentItem[];
   currentUserId: string;
+  /** Giáo viên dạy lớp đó có quyền xóa bình luận bất kỳ trong lớp (khớp RLS). */
+  canModerate?: boolean;
   placeholder?: string;
   headerAction?: React.ReactNode;
 }) {
@@ -214,9 +218,15 @@ export function CommentSection({
 
     const previousComments = [...comments];
     setComments((prev) => prev.filter((c) => c.id !== id));
+    setState({});
 
     try {
-      await deleteComment(fd);
+      const res = await deleteComment(fd);
+      if (res?.error) {
+        setComments(previousComments);
+        setState(res);
+        return;
+      }
       router.refresh();
       await fetchLatestComments();
     } catch {
@@ -292,6 +302,12 @@ export function CommentSection({
             {threads.map((thread) => {
               const root = thread.root;
               const isRootMine = root.authorId === currentUserId;
+              const canDeleteRoot = canDeleteComment({
+                id: root.id,
+                authorId: root.authorId,
+                currentUserId,
+                canModerate,
+              });
               const { replyToName: rootReplyToName, text: rootText } = parseCommentContent(root.content);
 
               return (
@@ -346,17 +362,21 @@ export function CommentSection({
                         >
                           Trả lời
                         </button>
-                        {isRootMine && (
+                        {canDeleteRoot && (
                           <ConfirmDialog
                             trigger={
                               <button
                                 type="button"
-                                className="font-semibold text-muted-foreground/70 hover:text-destructive hover:underline cursor-pointer transition-colors"
+                                className="font-semibold text-muted-foreground hover:text-destructive hover:underline cursor-pointer transition-colors"
                               >
                                 Xóa
                               </button>
                             }
-                            title="Xóa nhận xét của bạn?"
+                            title={
+                              isRootMine
+                                ? "Xóa nhận xét của bạn?"
+                                : `Xóa nhận xét của ${root.authorName}?`
+                            }
                             description="Nhận xét này sẽ bị xóa vĩnh viễn khỏi sản phẩm."
                             action={handleDeleteComment}
                             fields={{ id: root.id, class_id: classId ?? "" }}
@@ -371,6 +391,12 @@ export function CommentSection({
                     <div className="relative ml-4 sm:ml-4.5 pl-6 sm:pl-7 space-y-2.5 pt-1 before:absolute before:left-0 before:top-0 before:bottom-3.5 before:w-0.5 before:bg-border/60">
                       {thread.replies.map((reply) => {
                         const isReplyMine = reply.authorId === currentUserId;
+                        const canDeleteReply = canDeleteComment({
+                          id: reply.id,
+                          authorId: reply.authorId,
+                          currentUserId,
+                          canModerate,
+                        });
                         const { replyToName: targetName, text: replyText } = parseCommentContent(reply.content);
 
                         return (
@@ -426,17 +452,21 @@ export function CommentSection({
                                 >
                                   Trả lời
                                 </button>
-                                {isReplyMine && (
+                                {canDeleteReply && (
                                   <ConfirmDialog
                                     trigger={
                                       <button
                                         type="button"
-                                        className="font-semibold text-muted-foreground/70 hover:text-destructive hover:underline cursor-pointer transition-colors"
+                                        className="font-semibold text-muted-foreground hover:text-destructive hover:underline cursor-pointer transition-colors"
                                       >
                                         Xóa
                                       </button>
                                     }
-                                    title="Xóa câu trả lời của bạn?"
+                                    title={
+                                      isReplyMine
+                                        ? "Xóa câu trả lời của bạn?"
+                                        : `Xóa câu trả lời của ${reply.authorName}?`
+                                    }
                                     description="Câu trả lời này sẽ bị xóa vĩnh viễn khỏi sản phẩm."
                                     action={handleDeleteComment}
                                     fields={{ id: reply.id, class_id: classId ?? "" }}

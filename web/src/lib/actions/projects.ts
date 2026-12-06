@@ -7,11 +7,11 @@ import { AiServiceError, callAiService } from "@/lib/ai-client";
 import { imageUrlError } from "@/lib/image-url";
 import {
   PROJECT_COMMENT_MAX,
-  PROJECT_FEATURE_MAX,
-  PROJECT_FEATURES_MAX,
   PROJECT_IMAGES_MAX,
   PROJECT_NAME_MAX,
   PROJECT_TEXT_MAX,
+  parseProjectFeatures,
+  validateProjectFeatures,
 } from "@/lib/project-limits";
 import {
   EDUCATIONAL_MODERATION_WARNING,
@@ -33,14 +33,6 @@ function revalidateGallery(classId?: string): void {
   revalidatePath("/student/classes/[classId]/projects", "page");
   revalidatePath("/student/classes/[classId]/gallery", "page");
   revalidatePath("/teacher/gallery");
-}
-
-/** Tách textarea nhiều dòng thành mảng chức năng (bỏ dòng trống). */
-function parseFeatures(raw: string): string[] {
-  return raw
-    .split("\n")
-    .map((line) => line.replace(/^[-*•]\s*/, "").trim())
-    .filter(Boolean);
 }
 
 /** Tách ô ảnh (mỗi dòng một link) thành mảng, bỏ dòng trống và link trùng. */
@@ -89,7 +81,7 @@ export async function saveProject(
   const classId = String(formData.get("class_id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
-  const features = parseFeatures(String(formData.get("features") ?? ""));
+  const features = parseProjectFeatures(String(formData.get("features") ?? ""));
   const imageUrls = parseImageUrls(String(formData.get("image_urls") ?? ""));
   const repoUrl = String(formData.get("repo_url") ?? "").trim();
   const demoUrl = String(formData.get("demo_url") ?? "").trim();
@@ -107,11 +99,9 @@ export async function saveProject(
   if (extraNotes.length > PROJECT_TEXT_MAX) {
     return { error: `Ghi chú nghiên cứu thêm tối đa ${PROJECT_TEXT_MAX} ký tự.` };
   }
-  if (features.length > PROJECT_FEATURES_MAX) {
-    return { error: `Tối đa ${PROJECT_FEATURES_MAX} chức năng.` };
-  }
-  if (features.some((f) => f.length > PROJECT_FEATURE_MAX)) {
-    return { error: `Mỗi chức năng tối đa ${PROJECT_FEATURE_MAX} ký tự.` };
+  const featuresError = validateProjectFeatures(features);
+  if (featuresError) {
+    return { error: featuresError };
   }
   if (imageUrls.length > PROJECT_IMAGES_MAX) {
     return { error: `Tối đa ${PROJECT_IMAGES_MAX} ảnh sản phẩm.` };
@@ -227,14 +217,37 @@ export async function addComment(
   return { success: "Đã gửi nhận xét." };
 }
 
-export async function deleteComment(formData: FormData): Promise<void> {
-  const id = String(formData.get("id") ?? "");
+export async function deleteComment(formData: FormData): Promise<ActionResult> {
+  const id = String(formData.get("id") ?? "").trim();
   const classId = String(formData.get("class_id") ?? "");
-  if (!id) return;
+  if (!id) {
+    return { error: "Thiếu mã nhận xét cần xóa." };
+  }
 
   const supabase = await createClient();
-  await supabase.from("project_comments").delete().eq("id", id);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Phiên đăng nhập hết hạn." };
+  }
+
+  const { data: deleted, error } = await supabase
+    .from("project_comments")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  if (error) {
+    return { error: `Không xóa được nhận xét: ${error.message}` };
+  }
+  if (!deleted || deleted.length === 0) {
+    return {
+      error: "Không có quyền xóa nhận xét này hoặc nhận xét đã được xóa trước đó.",
+    };
+  }
+
   revalidateGallery(classId);
+  return { success: "Đã xóa nhận xét." };
 }
 
 export interface FeatureSuggestion {

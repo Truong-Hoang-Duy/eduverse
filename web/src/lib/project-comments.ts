@@ -111,3 +111,17 @@ export const QUICK_PRAISES = [
   "✨ Giao diện rất đẹp mắt",
   "🚀 Chúc bạn thuyết trình thành công!",
 ];
+
+/**
+ * Kiểm tra quyền hiển thị nút xóa bình luận ở UI (tầng DB vẫn khóa bằng RLS
+ * `project_comments_delete`: chỉ tác giả hoặc giáo viên dạy lớp đó xóa được).
+ */
+export function canDeleteComment(params: {
+  id: string;
+  authorId: string;
+  currentUserId: string;
+  canModerate?: boolean;
+}): boolean {
+  if (params.id.startsWith("temp-")) return false;
+  return params.authorId === params.currentUserId || Boolean(params.canModerate);
+}

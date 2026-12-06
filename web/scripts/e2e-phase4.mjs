@@ -127,6 +127,31 @@ async function main() {
     .eq("id", comment.id);
   check("HV xóa được comment của mình", !delErr, delErr?.message);
 
+  // 8b. Giáo viên dạy lớp xóa được bình luận của học viên trong lớp đó,
+  // còn học viên khác KHÔNG xóa được bình luận không phải của mình.
+  const { data: commentForMod } = await bob.client
+    .from("project_comments")
+    .insert({ project_id: proj.id, author_id: bob.id, content: "Bình luận chờ GV kiểm duyệt" })
+    .select("id")
+    .single();
+  await alice.client.from("project_comments").delete().eq("id", commentForMod.id);
+  const { data: afterAliceDel } = await admin
+    .from("project_comments")
+    .select("id")
+    .eq("id", commentForMod.id);
+  check("RLS: HV khác KHÔNG xóa được bình luận của bạn", (afterAliceDel ?? []).length === 1);
+
+  const { data: teacherDeleted, error: teacherDelErr } = await teacher
+    .from("project_comments")
+    .delete()
+    .eq("id", commentForMod.id)
+    .select("id");
+  check(
+    "GV của lớp xóa được bình luận của học viên trong lớp",
+    !teacherDelErr && (teacherDeleted ?? []).length === 1,
+    teacherDelErr?.message
+  );
+
   // 9. Giáo viên xem được sản phẩm lớp mình
   const { data: gvSees } = await teacher
     .from("projects")
@@ -151,8 +176,9 @@ async function main() {
     ["name quá dài", { name: "N".repeat(200) }],
     ["mô tả quá dài", { description: "D".repeat(2000) }],
     ["ghi chú quá dài", { extra_notes: "E".repeat(2000) }],
-    ["quá nhiều chức năng", { features: Array.from({ length: 30 }, (_, i) => `cn${i}`) }],
-    ["một chức năng quá dài", { features: ["x".repeat(200)] }],
+    ["quá nhiều chức năng", { features: Array.from({ length: 31 }, (_, i) => `cn${i}`) }],
+    ["một chức năng quá dài", { features: ["x".repeat(5001)] }],
+    ["tổng độ dài chức năng quá giới hạn", { features: ["x".repeat(2500), "y".repeat(2501)] }],
     ["repo_url không phải http", { repo_url: "javascript:alert(1)" }],
     ["demo_url không phải http", { demo_url: "javascript:alert(1)" }],
     ["name rỗng", { name: "   " }],
