@@ -4,7 +4,7 @@
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
 ## 🎯 Trạng thái hiện tại (cập nhật gần nhất: 2026-12-06, bởi: Gemini)
-**Nhánh đang làm:** `feature/project-features-textarea-comment-delete` (đã commit, push và merge vào `develop`; chờ user áp migration lên Supabase và xác nhận `deploy` để merge lên `main`).
+**Nhánh đang làm:** `feature/project-features-textarea-comment-delete` (đã áp migration lên Supabase, merge `develop` → `main` và deploy production).
 **Đã hoàn thành:**
 1. **Chuyển phần nhập "Các chức năng" sản phẩm cuối khóa sang `<Textarea>` có giới hạn chiều cao & hỗ trợ đoạn chữ dài:**
    - `web/src/app/(student)/student/classes/[classId]/projects/project-editor.tsx`: thay `FeatureChips` bằng `<Textarea>` có chiều cao cố định tối đa (`min-h-28 max-h-48 overflow-y-auto resize-none scrollbar-slim`), bộ đếm ký tự trực tiếp và hướng dẫn ngắn gọn; gỡ bỏ file `feature-chips.tsx` không còn sử dụng.
@@ -17,7 +17,7 @@
 3. **Kiểm thử chất lượng:**
    - Bổ sung `web/src/lib/project-limits.test.ts` (6 tests) và mở rộng `web/src/lib/project-comments.test.ts` (`canDeleteComment`); đồng bộ `web/scripts/e2e-phase4.mjs`.
    - `web/`: `pnpm lint` 0 lỗi, `pnpm typecheck` 0 lỗi, `pnpm test` 519/519 PASS, `pnpm build` thành công.
-   - **Việc cần làm tiếp:** User dán/áp migration `supabase/migrations/20261206000000_project_features_and_comment_delete.sql` lên Supabase DB, rồi gõ `deploy` khi sẵn sàng merge `develop` → `main`.
+   - **Trạng thái deploy:** Đã chạy migration `supabase/migrations/20261206000000_project_features_and_comment_delete.sql` trên Supabase và merge `develop` → `main` deploy production.
 
 Cập nhật bởi: Gemini
 
