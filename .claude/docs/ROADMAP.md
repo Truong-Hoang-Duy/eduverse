@@ -57,7 +57,7 @@
 - [x] GV xem sản phẩm lớp trong trang chi tiết lớp
 - [x] E2E phase 4: 10/10 PASS kèm AI thật (scripts/e2e-phase4.mjs)
 - [x] User click-through UI phase 4 rồi merge develop + main (đã dùng production ổn định)
-- [x] Cập nhật 2026-12-06 (`feature/project-features-textarea-comment-delete`, đã merge `develop`): đổi phần nhập **Các chức năng** sản phẩm sang `<Textarea>` có giới hạn chiều cao + cho phép nhập đoạn chữ dài (nới CHECK constraint DB lên 30 dòng / 5.000 ký tự), tinh chỉnh hiển thị đoạn dài ở gallery/TV/showcase, và cho phép **tác giả + giáo viên dạy lớp đó** xóa bình luận (`project_comments`, RLS + `ConfirmDialog` + `replica identity full`). Chờ áp migration `20261206000000_project_features_and_comment_delete.sql` và `deploy` lên `main`.
+- [x] Cập nhật 2026-12-06 (`feature/project-features-textarea-comment-delete`, đã áp migration `20261206000000_project_features_and_comment_delete.sql` và deploy lên `main`): đổi phần nhập **Các chức năng** sản phẩm sang `<Textarea>` có giới hạn chiều cao + cho phép nhập đoạn chữ dài (nới CHECK constraint DB lên 30 dòng / 5.000 ký tự), tinh chỉnh hiển thị đoạn dài ở gallery/TV/showcase, và cho phép **tác giả + giáo viên dạy lớp đó** xóa bình luận (`project_comments`, RLS + `ConfirmDialog` + `replica identity full`).
 
 ## Giai đoạn 5 — Tiện ích + Deploy
 - [x] Random nhóm thuyết trình (mục trong trang chi tiết lớp: chia theo số nhóm
