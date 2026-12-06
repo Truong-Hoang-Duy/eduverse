@@ -119,16 +119,24 @@ function FeatureList({
   const shown = limit ? features.slice(0, limit) : features;
   const rest = features.length - shown.length;
 
+  const useTwoColumns =
+    columns === 2 && !shown.some((f) => f.trim().length > 120);
+
   return (
     <div className="space-y-1.5">
       <Eyebrow>Tính năng</Eyebrow>
       <ul
-        className={`mt-1.5 gap-x-6 gap-y-1.5 ${columns === 2 ? "sm:columns-2" : ""}`}
+        className={`mt-1.5 gap-x-6 gap-y-1.5 ${useTwoColumns ? "sm:columns-2" : ""}`}
       >
-        {shown.map((f) => (
-          <li key={f} className="flex items-start gap-2.5 py-1 text-sm sm:text-base lg:text-lg break-inside-avoid">
+        {shown.map((f, idx) => (
+          <li
+            key={`${idx}-${f}`}
+            className="flex items-start gap-2.5 py-1 text-sm sm:text-base lg:text-lg break-inside-avoid"
+          >
             <CheckMark className="mt-1 size-4 shrink-0 text-sc-brass" />
-            <span className="leading-snug">{f}</span>
+            <span className="leading-snug whitespace-pre-wrap break-words min-w-0">
+              {f}
+            </span>
           </li>
         ))}
       </ul>

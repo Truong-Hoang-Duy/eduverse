@@ -22,9 +22,7 @@
   dòng, để trong `profiles` là lộ key).
 - **Font Be Vietnam Pro**, biến CSS phải tên `--font-sans` — sai tên là font
   không áp mà KHÔNG báo lỗi.
-- **KHÔNG có trạng thái nộp sản phẩm** (đã DROP cột `status`); **xóa bình
-  luận: CHỈ chủ nhận xét**; **random nhóm KHÔNG lưu** (GV chiếu TV, mỗi buổi
-  random mới) — cả 3 đừng hồi sinh.
+- **KHÔNG có trạng thái nộp sản phẩm** (đã DROP cột `status`); **random nhóm KHÔNG lưu** (GV chiếu TV, mỗi buổi random mới) — giữ nguyên. ⚠️ **Đã đảo ngược quyết định cũ về xóa bình luận** (2026-12-06): theo yêu cầu mới của user, bình luận `project_comments` cho phép **cả tác giả lẫn giáo viên dạy lớp đó** xóa (migration `20261206000000`).
 - **Đổi mật khẩu không cần mật khẩu cũ**: phiên đăng nhập = bằng chứng sở hữu;
   GV reset cho HV qua admin API (action tự kiểm role + enrollment RLS).
 - **Nhóm kỹ năng nhận xét = 12 giá trị NỀN cố định** trong
@@ -80,8 +78,7 @@
 - **Sản phẩm cuối khóa**: roster "chưa khai báo" (trước chỉ có bên HV, giờ
   thêm cả bên GV ở `/teacher/gallery`, tái dùng `ProjectGrid` +
   `membersWithoutProject` có sẵn — không sửa component đó). Giới hạn nhập
-  liệu (tên ≤100, mô tả/ghi chú ≤1000, tối đa 15 chức năng/mỗi cái ≤80 ký
-  tự) nguồn DUY NHẤT ở `web/src/lib/project-limits.ts`, validate thật ở
+  liệu (tên ≤100, mô tả/ghi chú ≤1000, chức năng: tối đa 30 dòng / mỗi dòng ≤5000 / tổng ≤5000 ký tự — đổi từ 15×80 vào 2026-12-06 qua `20261206000000` khi chuyển ô nhập chức năng sang Textarea có giới hạn chiều cao) nguồn DUY NHẤT ở `web/src/lib/project-limits.ts`, validate thật ở
   server (`saveProject`), client chỉ chặn UX. KHÔNG thêm deadline/trạng thái
   nộp gì — đã hỏi user, giữ nguyên quyết định cũ (xem trên).
 - **Bộ lọc theo lớp/nhóm kỹ năng dùng Select 1-lựa-chọn client-side (không
@@ -981,6 +978,10 @@
      - Bỏ chữ "Học viên lập trình", chỉ hiển thị tên bạn đó và thu nhỏ cỡ chữ vừa vặn, thanh lịch.
      - Ở phần đầu nội dung (Giai đoạn 1): Xóa thumbnail ảnh bài làm, dành trọn 100% không gian hiển thị thông tin đề tài (Tên dự án, mô tả to rõ, các điểm nổi bật).
      - Tối giản thanh công cụ phía dưới (footer): Xóa các nút trùng lặp/thừa ("✕ Đóng màn chiếu" vì đã có "✕ Thoát" ở header, "⛶ Toàn màn hình", "🔄 Đặt lại 0"), chỉ giữ lại điều khiển Nhạc nền Lofi và Hẹn giờ khai mạc.
+- **Nhập "Các chức năng" sản phẩm bằng Textarea giới hạn chiều cao & Giáo viên lớp xóa được bình luận**
+  (user yêu cầu 2026-12-06, migration `20261206000000_project_features_and_comment_delete.sql`):
+  - Đổi `FeatureChips` (`<Input>` + nút Thêm + chip, giới hạn 80 ký tự/mục) sang 1 ô `<Textarea>` có giới hạn chiều cao (`min-h-28 max-h-48 overflow-y-auto resize-none`), nới giới hạn `projects.features` lên tối đa 30 dòng / mỗi mục ≤5.000 ký tự / tổng ≤5.000 ký tự (khớp 3 tầng: client, `saveProject`, CHECK constraint DB). Các khung hiển thị sản phẩm (`ProjectCard`, `ProjectFeaturesAndLinks`, `ProjectShowcase`, `ShowcaseView`) tự chuyển sang thẻ bo góc chữ nhật full-width (`whitespace-pre-wrap break-words`) khi mục chức năng dài (>60 ký tự).
+  - Bình luận `project_comments`: khôi phục quyền xóa cho giáo viên dạy lớp đó (`author_id = auth.uid() or is_teacher_of_class(p.class_id)`), bật `replica identity full` cho Realtime DELETE, truyền `canModerateComments` ở `/teacher/gallery` (dùng `ConfirmDialog`), và `deleteComment` kiểm tra dòng đã xóa thực tế thay vì im lặng.
 
 
 

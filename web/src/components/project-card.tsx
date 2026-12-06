@@ -390,17 +390,31 @@ export function ProjectCard({
 
               <div className="overflow-y-auto pr-1.5 scrollbar-slim max-h-32 sm:max-h-36">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {[...project.features]
-                    .sort((a, b) => a.trim().length - b.trim().length)
-                    .map((feature) => (
+                  {(project.features.some((f) => f.trim().length > 60)
+                    ? project.features
+                    : [...project.features].sort(
+                        (a, b) => a.trim().length - b.trim().length
+                      )
+                  ).map((feature, idx) => {
+                    const isLong = feature.trim().length > 60;
+                    return (
                       <div
-                        key={feature}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs hover:border-primary/40 transition-colors"
+                        key={`${idx}-${feature}`}
+                        className={`inline-flex gap-1.5 border border-border/80 bg-card text-xs font-medium text-foreground shadow-2xs hover:border-primary/40 transition-colors ${
+                          isLong
+                            ? "w-full items-start rounded-xl px-3 py-2"
+                            : "items-center rounded-full px-3 py-1.5"
+                        }`}
                       >
-                        <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" />
-                        <span className="leading-normal">{feature}</span>
+                        <CheckCircle2
+                          className={`size-3.5 shrink-0 text-emerald-500 ${isLong ? "mt-0.5" : ""}`}
+                        />
+                        <span className="leading-normal whitespace-pre-wrap break-words min-w-0">
+                          {feature}
+                        </span>
                       </div>
-                    ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -509,7 +523,10 @@ export function ProjectFeaturesAndLinks({
     setActiveTab(hasFeatures ? "features" : "links");
   }, [project.id, hasFeatures]);
 
-  const sortedFeatures = useMemo(() => {
+  const orderedFeatures = useMemo(() => {
+    if (project.features.some((f) => f.trim().length > 60)) {
+      return project.features;
+    }
     return [...project.features].sort(
       (a, b) => a.trim().length - b.trim().length
     );
@@ -591,15 +608,26 @@ export function ProjectFeaturesAndLinks({
       <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto scrollbar-slim">
         {(activeTab === "features" || !hasLinks) && hasFeatures && (
           <div className="flex flex-wrap items-center gap-2.5">
-            {sortedFeatures.map((feature) => (
-              <div
-                key={feature}
-                className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card px-3.5 py-1.5 text-xs sm:text-[13px] font-medium text-foreground shadow-2xs hover:border-primary/50 hover:bg-accent/40 transition-colors"
-              >
-                <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" />
-                <span className="leading-normal">{feature}</span>
-              </div>
-            ))}
+            {orderedFeatures.map((feature, idx) => {
+              const isLong = feature.trim().length > 60;
+              return (
+                <div
+                  key={`${idx}-${feature}`}
+                  className={`inline-flex gap-2 border border-border/80 bg-card text-xs sm:text-[13px] font-medium text-foreground shadow-2xs hover:border-primary/50 hover:bg-accent/40 transition-colors ${
+                    isLong
+                      ? "w-full items-start rounded-xl px-3.5 py-2"
+                      : "items-center rounded-full px-3.5 py-1.5"
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`size-3.5 shrink-0 text-emerald-500 ${isLong ? "mt-0.5" : ""}`}
+                  />
+                  <span className="leading-normal whitespace-pre-wrap break-words min-w-0">
+                    {feature}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
 
