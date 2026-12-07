@@ -20,8 +20,8 @@
 - **Chấm bài là công cụ độc lập, KHÔNG lưu gì** ngoài đề bài — đừng hồi sinh
   `submissions`/`grades`. **API key ở bảng `user_secrets` riêng** (RLS theo
   dòng, để trong `profiles` là lộ key).
-- **Font Be Vietnam Pro**, biến CSS phải tên `--font-sans` — sai tên là font
-  không áp mà KHÔNG báo lỗi.
+- **Font Be Vietnam Pro (`layout.tsx` + `globals.css`)**: PHẢI đặt `variable: "--font-be-vietnam-pro"` gắn trực tiếp lên `<html>` rồi ánh xạ `--font-sans: var(--font-be-vietnam-pro), ui-sans-serif, system-ui, sans-serif;` trong `@theme inline`. Tuyệt đối KHÔNG đặt `variable: "--font-sans"` kèm `--font-sans: var(--font-sans)` (tham chiếu vòng CSS + gắn ở `<body>` khiến `html { @apply font-sans }` rơi về Times New Roman — phát hiện qua ảnh chụp màn hình 2026-12-07).
+- **Tắt chức năng học viên tự đăng ký** (user chốt 2026-12-07): tài khoản học viên do giáo viên tạo sẵn (khi thêm HV hoặc tạo lớp từ LMS), không hiện nút "Đăng ký học viên" ở `/login`, `/signup` redirect về `/login` và `signupStudent` từ chối tạo mới. (`/signup/teacher` vẫn ẩn sau `TEACHER_INVITE_CODE`.)
 - **KHÔNG có trạng thái nộp sản phẩm** (đã DROP cột `status`); **random nhóm KHÔNG lưu** (GV chiếu TV, mỗi buổi random mới) — giữ nguyên. ⚠️ **Đã đảo ngược quyết định cũ về xóa bình luận** (2026-12-06): theo yêu cầu mới của user, bình luận `project_comments` cho phép **cả tác giả lẫn giáo viên dạy lớp đó** xóa (migration `20261206000000`).
 - **Đổi mật khẩu không cần mật khẩu cũ**: phiên đăng nhập = bằng chứng sở hữu;
   GV reset cho HV qua admin API (action tự kiểm role + enrollment RLS).

@@ -397,3 +397,73 @@ export function isSpckImprovement(text: string): boolean {
   ];
   return keywords.some((kw) => lower.includes(kw));
 }
+
+/**
+ * Tách danh sách quan sát quá trình làm đồ án (SPCK) thành 2 mảng
+ * `strengths` và `improvements` (loại trùng không phân biệt hoa/thường)
+ * để lưu bền vững vào `student_reviews`.
+ */
+export function splitSpckNotesByPolarity(notes: string[]): {
+  strengths: string[];
+  improvements: string[];
+} {
+  const seen = new Set<string>();
+  const strengths: string[] = [];
+  const improvements: string[] = [];
+
+  for (const raw of notes) {
+    const item = raw.trim();
+    if (!item) continue;
+    const key = item.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (isSpckImprovement(item)) {
+      improvements.push(item);
+    } else {
+      strengths.push(item);
+    }
+  }
+
+  return { strengths, improvements };
+}
+
+/**
+ * Khôi phục danh sách quan sát quá trình làm đồ án (SPCK) đã chọn:
+ * - Ưu tiên dữ liệu đã lưu trong DB (`strengths` + `improvements`) để đồng bộ
+ *   giữa các buổi khi áp nhận xét và giữa nhiều thiết bị.
+ * - Khi DB chưa lưu mục nào, lùi về bản nháp `localStorage` (`draftJson`) nếu có.
+ */
+export function restoreInitialSpckNotes(
+  savedStrengths: string[] | undefined,
+  savedImprovements: string[] | undefined,
+  draftJson: string | null
+): string[] {
+  const dedupe = (list: string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of list) {
+      const item = raw.trim();
+      if (!item) continue;
+      const key = item.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  };
+
+  const fromDb = dedupe([
+    ...(savedStrengths ?? []),
+    ...(savedImprovements ?? []),
+  ]);
+  if (fromDb.length > 0) return fromDb;
+
+  if (!draftJson) return [];
+  try {
+    const parsed: unknown = JSON.parse(draftJson);
+    if (!Array.isArray(parsed)) return [];
+    return dedupe(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return [];
+  }
+}

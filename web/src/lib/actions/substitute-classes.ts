@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { isAcademicLevel } from "@/lib/academic-levels";
+import { getAiConfig } from "@/lib/actions/api-key";
+import { AiServiceError, callAiService } from "@/lib/ai-client";
 import type { Json } from "@/lib/database.types";
 import type { SessionFormat } from "@/lib/session-format";
 import { createClient } from "@/lib/supabase/server";
@@ -1351,6 +1353,9 @@ export async function saveSubstituteStudentReview(
   const aiComment = isAbsent
     ? ""
     : String(formData.get("ai_comment") ?? "").trim();
+  const studentNote = isAbsent
+    ? ""
+    : String(formData.get("student_note") ?? "").trim();
 
   const entry: SubstituteReviewEntry = {
     strengths,
@@ -1358,6 +1363,7 @@ export async function saveSubstituteStudentReview(
     ai_generated_comment: aiComment || null,
     is_absent: isAbsent,
     ...(isMakeupDone ? { is_makeup_done: true } : {}),
+    ...(studentNote ? { student_note: studentNote } : {}),
   };
   const nowIso = new Date().toISOString();
 
@@ -1487,6 +1493,82 @@ export async function listCurriculumTemplatesForSubstitute(input: {
   return results.sort((a, b) =>
     a.classCode.localeCompare(b.classCode, "vi", { numeric: true })
   );
+}
+
+const MAX_SUBSTITUTE_PRIOR_SESSIONS = 5;
+
+/**
+ * Gợi ý & chuẩn hóa nội dung buổi dạy thay từ ghi chú thô (hoặc từ tiến trình các
+ * buổi trước trong lớp dạy thay) — gọi chung endpoint `/suggest-session-content`,
+ * KHÔNG tự lưu vào DB, chỉ trả text để GV copy hoặc điền vào ô nội dung rồi bấm Lưu.
+ */
+export async function suggestSubstituteSessionContent(input: {
+  substituteClassId: string;
+  sessionId: string;
+  draftText: string;
+}): Promise<{ content?: string; error?: string }> {
+  const { user, isTeacher } = await requireTeacherUser();
+  if (!user || !isTeacher) {
+    return { error: "Phiên đăng nhập hết hạn." };
+  }
+
+  const cls = await getSubstituteClass(input.substituteClassId, user.id);
+  if (!cls) {
+    return { error: "Không tìm thấy lớp dạy thay." };
+  }
+
+  const current = cls.sessions.find((s) => s.id === input.sessionId);
+  if (!current) {
+    return { error: "Không tìm thấy buổi dạy thay." };
+  }
+
+  const priorSessions = cls.sessions
+    .filter(
+      (s) =>
+        s.sessionNumber < current.sessionNumber && Boolean(s.content?.trim())
+    )
+    .sort((a, b) => a.sessionNumber - b.sessionNumber)
+    .slice(-MAX_SUBSTITUTE_PRIOR_SESSIONS)
+    .map((s) => ({
+      session_number: s.sessionNumber,
+      content: (s.content ?? "").trim(),
+    }));
+
+  if (!input.draftText.trim() && priorSessions.length === 0) {
+    return {
+      error:
+        "Chưa có buổi trước nào có nội dung để AI tham khảo — hãy nhập ghi chú hôm nay học gì.",
+    };
+  }
+
+  const aiConfig = await getAiConfig();
+  if (!aiConfig.ok) {
+    return { error: aiConfig.error };
+  }
+
+  try {
+    const data = await callAiService<{ bullets: string[] }>(
+      "/suggest-session-content",
+      {
+        api_key: aiConfig.api_key,
+        provider: aiConfig.provider,
+        course_name: cls.courseName || "",
+        class_code: cls.classCode || "",
+        session_number: current.sessionNumber,
+        draft_text: input.draftText,
+        prior_sessions: priorSessions,
+      }
+    );
+    return { content: data.bullets.map((line) => `- ${line}`).join("\n") };
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      return { error: err.message };
+    }
+    return {
+      error:
+        "Không kết nối được AI service (thử lại sau 30 giây nếu server vừa thức dậy).",
+    };
+  }
 }
 
 /** FormData wrapper cho ConfirmDialog: xóa sạch lớp dạy thay (kèm redirect tùy chọn). */

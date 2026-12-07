@@ -5,9 +5,11 @@ import {
   getSpckSkillGroup,
   isSpckImprovement,
   resolveDefaultSpckLevel,
+  restoreInitialSpckNotes,
   SPCK_LEVEL_CONFIGS,
   SPCK_OBSERVATION_BANK,
   SPCK_SKILL_GROUPS,
+  splitSpckNotesByPolarity,
 } from "./spck-evaluation";
 
 describe("spck-evaluation", () => {
@@ -105,5 +107,69 @@ describe("spck-evaluation", () => {
       false
     );
     expect(isSpckImprovement("Hoàn thành đúng tiến độ đề ra")).toBe(false);
+  });
+
+  it("tách quan sát SPCK thành strengths / improvements và bỏ trùng không phân biệt hoa thường", () => {
+    const result = splitSpckNotesByPolarity([
+      "Hoàn thành đúng tiến độ đề ra",
+      "Tiến độ chậm so với kế hoạch, cần đẩy nhanh hơn",
+      "hoàn thành đúng tiến độ đề ra",
+      "Sản phẩm có tính sáng tạo, vượt yêu cầu đề ra",
+      "Cần hỗ trợ thêm để hoàn thiện sản phẩm",
+      "   ",
+    ]);
+
+    expect(result.strengths).toEqual([
+      "Hoàn thành đúng tiến độ đề ra",
+      "Sản phẩm có tính sáng tạo, vượt yêu cầu đề ra",
+    ]);
+    expect(result.improvements).toEqual([
+      "Tiến độ chậm so với kế hoạch, cần đẩy nhanh hơn",
+      "Cần hỗ trợ thêm để hoàn thiện sản phẩm",
+    ]);
+  });
+
+  it("bảo toàn 100% cả 44 mục ngân hàng chuẩn qua vòng tách -> khôi phục", () => {
+    const allLabels = SPCK_OBSERVATION_BANK.map((item) => item.label);
+    const { strengths, improvements } = splitSpckNotesByPolarity(allLabels);
+    const restored = restoreInitialSpckNotes(strengths, improvements, null);
+
+    expect(strengths.length + improvements.length).toBe(44);
+    expect(new Set(restored)).toEqual(new Set(allLabels));
+  });
+
+  it("restoreInitialSpckNotes ưu tiên DB và lùi về nháp localStorage khi DB rỗng", () => {
+    // 1. DB đã có dữ liệu -> ưu tiên DB
+    expect(
+      restoreInitialSpckNotes(
+        ["Hoàn thành đúng tiến độ đề ra"],
+        ["Cần hỗ trợ thêm để hoàn thiện sản phẩm"],
+        JSON.stringify(["Nháp cũ"])
+      )
+    ).toEqual([
+      "Hoàn thành đúng tiến độ đề ra",
+      "Cần hỗ trợ thêm để hoàn thiện sản phẩm",
+    ]);
+
+    // 2. DB trống -> khôi phục từ nháp localStorage
+    expect(
+      restoreInitialSpckNotes(
+        [],
+        [],
+        JSON.stringify([
+          "Chủ động hỏi khi bí ý tưởng",
+          "Cần rèn thêm kỹ năng quản lý thời gian",
+        ])
+      )
+    ).toEqual([
+      "Chủ động hỏi khi bí ý tưởng",
+      "Cần rèn thêm kỹ năng quản lý thời gian",
+    ]);
+
+    // 3. Nháp rỗng hoặc lỗi JSON -> trả []
+    expect(restoreInitialSpckNotes([], [], "[]")).toEqual([]);
+    expect(restoreInitialSpckNotes(undefined, undefined, "{broken")).toEqual(
+      []
+    );
   });
 });

@@ -1,3 +1,6 @@
+import { FolderUp } from "lucide-react";
+
+import { StudioFadeIn } from "@/components/motion/studio-motion";
 import {
   Card,
   CardContent,
@@ -36,25 +39,36 @@ export default async function StudentClassProjectsPage({
 
   return (
     <div className="space-y-6">
-      <Card className="shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-base">📁 Thư mục nộp bài</CardTitle>
-          <CardDescription>
-            Em sẽ tải tất cả bài tập (CP1, CP2, SPCK) vào đây. Giáo viên và các
-            bạn sẽ theo dõi tại đường dẫn này.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <DriveLinkForm initialUrl={driveUrl} />
-        </CardContent>
-      </Card>
+      <StudioFadeIn>
+        <Card>
+          <CardHeader className="flex flex-row items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300">
+              <FolderUp className="size-5" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <CardTitle className="text-base font-semibold">
+                Thư mục Google Drive nộp bài
+              </CardTitle>
+              <CardDescription>
+                Em sẽ tải tất cả bài tập (CP1, CP2, SPCK) vào đây. Giáo viên và
+                các bạn sẽ theo dõi tại đường dẫn này.
+              </CardDescription>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <DriveLinkForm initialUrl={driveUrl} />
+          </CardContent>
+        </Card>
+      </StudioFadeIn>
 
-      <Card className="shadow-sm">
-        <ProjectEditor
-          classId={classId}
-          project={(project as ProjectData | null) ?? null}
-        />
-      </Card>
+      <StudioFadeIn delay={0.06}>
+        <Card>
+          <ProjectEditor
+            classId={classId}
+            project={(project as ProjectData | null) ?? null}
+          />
+        </Card>
+      </StudioFadeIn>
     </div>
   );
 }

@@ -28,7 +28,7 @@ const beVietnamPro = localFont({
       style: "normal",
     },
   ],
-  variable: "--font-sans",
+  variable: "--font-be-vietnam-pro",
   display: "swap",
 });
 
@@ -68,13 +68,15 @@ export default function RootLayout({
   return (
     // suppressHydrationWarning: script theme bên dưới (và các extension như
     // Grammarly) sửa attribute của <html> trước khi React hydrate.
-    <html lang="vi" suppressHydrationWarning>
+    <html
+      lang="vi"
+      className={`${beVietnamPro.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body
-        className={`${beVietnamPro.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className="font-sans antialiased">
         {children}
       </body>
     </html>

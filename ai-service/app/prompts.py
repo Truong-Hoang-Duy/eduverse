@@ -617,10 +617,10 @@ ZALO_NARRATIVE_FEW_SHOTS: tuple[tuple[str, str], ...] = (
     (
         "Buổi thường, có 1 em vắng; đa số tập trung, ít phát biểu nhưng hỏi khi "
         "được gợi ý; nội dung: vòng lặp for, range; vài em gõ code chậm.",
-        "Các em vào lớp đúng giờ và giữ được sự tập trung trong suốt buổi học. "
-        "Lớp còn hơi trầm, nhưng khi được thầy gợi mở, nhiều em đã mạnh dạn hỏi "
-        "lại những chỗ chưa rõ. Nhờ đó, các em hiểu cách vòng lặp for lặp lại một "
-        "công việc, biết dùng range để điều khiển số lần lặp và tự viết được "
+        "Lớp vào học đúng giờ và giữ được sự tập trung trong suốt buổi. "
+        "Không khí còn hơi trầm, nhưng khi được thầy gợi mở, nhiều em đã mạnh dạn "
+        "hỏi lại những chỗ chưa rõ. Nhờ đó, các em hiểu cách vòng lặp for lặp lại "
+        "một công việc, biết dùng range để điều khiển số lần lặp và tự viết được "
         "chương trình in bảng cửu chương. Một số em gõ code còn chậm, chỉ cần "
         "luyện thêm ở nhà là sẽ thao tác nhanh và chính xác hơn.",
     ),
@@ -628,11 +628,12 @@ ZALO_NARRATIVE_FEW_SHOTS: tuple[tuple[str, str], ...] = (
         "Buổi làm sản phẩm, không ai vắng; hào hứng, chủ động hỏi khi gặp lỗi, "
         "trao đổi với bạn; nội dung: biến tính điểm, hẹn giờ; buổi trước học "
         "sự kiện và vòng lặp.",
-        "Lớp học sôi nổi, các em đi học đầy đủ và hào hứng làm sản phẩm. Khi gặp lỗi, các em chủ động hỏi thầy và trao đổi "
-        "với bạn bên cạnh để cùng tìm cách sửa. Nhờ vậy, phần lớn các em đã biết "
-        "dùng biến để tính điểm, cài đặt thời gian đếm ngược và cho trò chơi kết "
-        "thúc đúng lúc. Các em cũng vận dụng tốt phần sự kiện và vòng lặp đã học ở "
-        "buổi trước vào sản phẩm của mình.",
+        "Lớp học sôi nổi, tinh thần làm sản phẩm rất hào hứng và đi học đầy đủ. "
+        "Khi gặp lỗi, các em chủ động hỏi thầy và trao đổi với bạn bên cạnh để "
+        "cùng tìm cách sửa. Nhờ vậy, nhiều em đã biết dùng biến để tính điểm, "
+        "cài đặt thời gian đếm ngược và cho trò chơi kết thúc đúng lúc. "
+        "Phần sự kiện và vòng lặp của buổi trước cũng được các em vận dụng tốt "
+        "vào sản phẩm của mình.",
     ),
 )
 
@@ -705,6 +706,9 @@ def _build_zalo_narrative_instruction(
             "'Em ngoan, vào học đúng giờ và...', 'Em giữ nề nếp tốt...', "
             "'Em tập trung theo dõi bài ngay từ đầu buổi...'"
         )
+        opening_subject_rule = ""
+        slot4_opening = f"mở bằng '{subject_cap} cũng ...'"
+        repetition_rule = ""
     else:
         majority_rule = (
             "QUY TẮC SỐ ĐÔNG: chỉ viết như đặc điểm chung của lớp ('các em...') khi "
@@ -713,8 +717,22 @@ def _build_zalo_narrative_instruction(
             "khi dữ liệu không cho thấy."
         )
         openings = (
-            "'Lớp học ngoan, ...', 'Các em vào lớp đúng giờ và...', 'Lớp học sôi nổi, "
-            "...', 'Các em giữ nề nếp tốt, ...', 'Không khí lớp nghiêm túc, ...'"
+            "'Lớp học ngoan, ...', 'Lớp giữ nề nếp tốt, ...', 'Lớp học sôi nổi, "
+            "...', 'Không khí lớp nghiêm túc, ...', 'Lớp theo dõi bài khá tập trung, ...'"
+        )
+        opening_subject_rule = (
+            "Ưu tiên mở câu (1) bằng chủ ngữ tập thể ('Lớp...', 'Không khí lớp...') "
+            "thay vì mở ngay bằng 'Các em...' để đoạn văn chuyển nhịp tự nhiên sang các câu sau."
+        )
+        slot4_opening = (
+            "dùng từ 'cũng' để nối mạch (VD 'Phần ... buổi trước cũng được các em vận dụng tốt.' "
+            "hoặc 'Nhiều em cũng...' / 'Các em cũng...' — tránh mở 2 câu liên tiếp bằng 'Các em...')"
+        )
+        repetition_rule = (
+            "   - TRÁNH LẶP TỪ 'các em': toàn đoạn chỉ dùng 'các em' khoảng 1-2 lần, "
+            "KHÔNG mở 2 câu liên tiếp bằng 'Các em...'; xen kẽ tự nhiên bằng 'lớp', "
+            "'phần lớn các em', 'nhiều em', 'một số em' hoặc đưa nội dung lên làm chủ ngữ "
+            "sao cho đúng quy tắc số đông.\n"
         )
 
     shots = "\n".join(
@@ -732,12 +750,13 @@ def _build_zalo_narrative_instruction(
         "   A. MẠCH 4 NHỊP (giữ đúng thứ tự):\n"
         f"   (1) NỀ NẾP & THÁI ĐỘ — câu NGẮN NHẤT đoạn (10-16 chữ), mộc mạc. Gợi ý mở "
         f"(đổi cách mở cho hợp dữ liệu, KHÔNG luôn dùng 'Lớp học ngoan'): {openings}. "
+        f"{opening_subject_rule} "
         f"{_zalo_attendance_rule(subject, absent_count)} Chỉ nói 'đúng giờ' khi dữ "
         "liệu không ghi nhận em nào đi trễ.\n"
         f"   (2) {slot2}. Dùng trạng từ tần suất/mức độ cụ thể ('thường xuyên', "
         "'mạnh dạn', 'khi được gợi mở') thay cho tính từ chung chung. Nếu dữ liệu "
-        "cho thấy lớp trầm/ít tương tác, nói thật nhẹ nhàng (VD 'Lớp còn hơi trầm, "
-        "nhưng...').\n"
+        "cho thấy lớp trầm/ít tương tác, nói thật nhẹ nhàng (VD 'Không khí còn hơi "
+        "trầm, nhưng...').\n"
         f"   (3) KẾT QUẢ — câu DÀI NHẤT, mở bằng 'Nhờ vậy,' hoặc 'Nhờ đó,' (nối nhân quả "
         f"với câu 2). Liệt kê ĐÚNG 3 vế năng lực theo nhịp ba, vế sau dài hơn vế trước: "
         "'nắm khá vững sự khác nhau giữa A và B, làm quen tốt với X, biết sử dụng Y để "
@@ -745,7 +764,7 @@ def _build_zalo_narrative_instruction(
         "phân biệt được) + mức độ vừa phải (khá vững, tốt, cơ bản) + tên khái niệm/công "
         "cụ thật của buổi. KHÔNG nêu cú pháp/lệnh vụn (loc, iloc, print(), dấu ngoặc...), "
         "không số liệu, không tên biến.\n"
-        f"   (4) MỞ RỘNG — mở bằng '{subject_cap} cũng ...': {slot4}.\n"
+        f"   (4) MỞ RỘNG — {slot4_opening}: {slot4}.\n"
         "   (Câu 5, tùy chọn) Chỉ khi dữ liệu cho thấy ĐA SỐ cùng vướng một điểm rõ rệt: "
         "một câu góp ý ngắn, cụ thể, giọng động viên (VD 'Một số em gõ code còn chậm, "
         "chỉ cần luyện thêm ở nhà là sẽ thao tác nhanh hơn.'). Không có thì bỏ qua.\n"
@@ -761,6 +780,7 @@ def _build_zalo_narrative_instruction(
         "đó', 'Ngoài ra', 'Đồng thời', 'Tuy nhiên' (nghe như văn báo cáo).\n"
         f"   - Xưng hô '{subject}' NHẤT QUÁN (KHÔNG lẫn 'em' và 'các em'); giáo viên CHỈ "
         "là 'thầy' — TUYỆT ĐỐI KHÔNG 'cô', 'thầy cô', 'thầy/cô'. Không nêu tên học viên.\n"
+        f"{repetition_rule}"
         "   - CẤM: mở bằng 'Trong buổi học...', 'Buổi học hôm nay...', 'Hôm nay...'; kể "
         "lại nội dung kiểu 'các em đã được làm quen với...' (đã có ở tom_tat); câu dặn "
         "'Thời gian tới, em hãy...'; khẩu hiệu chung chung ('cố gắng hơn nữa'); từ đại "
@@ -770,8 +790,8 @@ def _build_zalo_narrative_instruction(
         f"   • Mẫu của giáo viên: \"{ZALO_NARRATIVE_STYLE_EXAMPLE}\"\n"
         f"{shots}\n"
         "   E. TỰ SOÁT trước khi trả về: đủ 4 nhịp đúng thứ tự? câu (1) ngắn nhất, câu (3) "
-        "dài nhất có 3 vế? mọi nhận định đều có căn cứ? xưng hô nhất quán? không trùng "
-        "câu mở với ví dụ? không cú pháp code?"
+        "dài nhất có 3 vế? mọi nhận định đều có căn cứ? xưng hô nhất quán, không lặp "
+        "'Các em...' liên tiếp? không trùng câu mở với ví dụ? không cú pháp code?"
     )
 
 

@@ -50,6 +50,13 @@ import {
   updateReviewOption,
 } from "@/lib/actions/settings";
 import { buildLmsStudentPayload, pushToLmsBridge } from "@/lib/lms-bridge";
+import {
+  observationsStorageKey as getObservationsStorageKey,
+  spckNotesStorageKey as getSpckNotesStorageKey,
+  studentNoteStorageKey as getStudentNoteStorageKey,
+  SYNC_REVIEW_DRAFTS_EVENT,
+  type SyncReviewDraftsDetail,
+} from "@/lib/review-drafts";
 import { withSubstituteTeachingContext } from "@/lib/substitute-classes";
 import {
   createDefaultFinalEvaluation,
@@ -67,9 +74,11 @@ import {
   getSpckSkillGroup,
   isSpckImprovement,
   resolveDefaultSpckLevel,
+  restoreInitialSpckNotes,
   SPCK_LEVEL_CONFIGS,
   SPCK_OBSERVATION_BANK,
   SPCK_SKILL_GROUPS,
+  splitSpckNotesByPolarity,
   type SpckLevel,
   type SpckObservationItem,
 } from "@/lib/spck-evaluation";
@@ -234,25 +243,35 @@ export function ReviewEditor({
   const [isMakeupDone, setIsMakeupDone] = useState(
     Boolean(existing?.is_absent && existing?.is_makeup_done)
   );
-  const [studentNote, setStudentNote] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return (
-          localStorage.getItem(
-            `eduverse_student_note_${sessionId}_${studentId}`
-          ) ?? ""
-        );
-      } catch {}
-    }
-    return "";
-  });
+  const studentNoteStorageKey = getStudentNoteStorageKey(sessionId, studentId);
+  const spckNotesStorageKey = getSpckNotesStorageKey(sessionId, studentId);
+  const observationsStorageKey = getObservationsStorageKey(
+    sessionId,
+    studentId
+  );
+  const gradingSummaryStorageKey = `eduverse_grading_summary_${sessionId}_${studentId}`;
+
+  const dbStudentNote = (existing?.student_note ?? "").trim();
+  const dbStrengthsKey = (existing?.strengths ?? []).join("\u0000");
+  const dbImprovementsKey = (existing?.improvements ?? []).join("\u0000");
+  const dbSpckNotes = useMemo(
+    () =>
+      restoreInitialSpckNotes(
+        dbStrengthsKey ? dbStrengthsKey.split("\u0000") : [],
+        dbImprovementsKey ? dbImprovementsKey.split("\u0000") : [],
+        null
+      ),
+    [dbStrengthsKey, dbImprovementsKey]
+  );
+
+  const [studentNote, setStudentNote] = useState(dbStudentNote);
   // KHÔNG lưu vào student_reviews (user chốt 2026-08-05) — chỉ dùng ngay khi
   // bấm "AI tạo nhận xét", mất khi tải lại trang, giống session_context cũ.
   const [testProcessNotes, setTestProcessNotes] = useState<string[]>([]);
-  // Cùng cơ chế với testProcessNotes — quan sát SPCK cũng KHÔNG lưu DB.
-  const [projectProgressNotes, setProjectProgressNotes] = useState<string[]>([]);
-  const observationsStorageKey = `eduverse_observations_${sessionId}_${studentId}`;
-  const gradingSummaryStorageKey = `eduverse_grading_summary_${sessionId}_${studentId}`;
+  // Quan sát quá trình làm đồ án (SPCK): ưu tiên khôi phục từ DB, lùi về nháp localStorage.
+  const [projectProgressNotes, setProjectProgressNotes] = useState<string[]>(
+    () => (isProjectPeriod ? dbSpckNotes : [])
+  );
 
   const [selectedObservations, setSelectedObservations] = useState<string[]>(() =>
     restoreInitialObservations(existing?.strengths, existing?.improvements, null)
@@ -278,6 +297,14 @@ export function ReviewEditor({
   } = useMemo(
     () => splitObservationsByPolarity(selectedObservations),
     [selectedObservations]
+  );
+
+  const {
+    strengths: spckStrengths,
+    improvements: spckImprovements,
+  } = useMemo(
+    () => splitSpckNotesByPolarity(projectProgressNotes),
+    [projectProgressNotes]
   );
 
   const defaultExamLevel: ObservationLevel | "all" =
@@ -335,6 +362,16 @@ export function ReviewEditor({
     });
   }
 
+  function updateProjectProgressNotes(updater: (prev: string[]) => string[]) {
+    setProjectProgressNotes((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(spckNotesStorageKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+
   function toggleObservation(item: string) {
     updateSelectedObservations((prev) =>
       prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item]
@@ -360,9 +397,68 @@ export function ReviewEditor({
   );
 
   useEffect(() => {
+    try {
+      if (dbStudentNote) {
+        setStudentNote(dbStudentNote);
+        localStorage.setItem(studentNoteStorageKey, dbStudentNote);
+      } else {
+        const draftNote = localStorage.getItem(studentNoteStorageKey);
+        if (draftNote) {
+          setStudentNote(draftNote);
+        }
+      }
+    } catch {}
+  }, [dbStudentNote, studentNoteStorageKey]);
+
+  useEffect(() => {
+    if (!isProjectPeriod) return;
+    try {
+      if (dbSpckNotes.length > 0) {
+        setProjectProgressNotes(dbSpckNotes);
+        localStorage.setItem(spckNotesStorageKey, JSON.stringify(dbSpckNotes));
+      } else {
+        const draftSpck = localStorage.getItem(spckNotesStorageKey);
+        const restoredDraft = restoreInitialSpckNotes(
+          undefined,
+          undefined,
+          draftSpck
+        );
+        if (restoredDraft.length > 0) {
+          setProjectProgressNotes(restoredDraft);
+        }
+      }
+    } catch {}
+  }, [isProjectPeriod, dbSpckNotes, spckNotesStorageKey]);
+
+  useEffect(() => {
+    function handleSyncDrafts(event: Event) {
+      const custom = event as CustomEvent<SyncReviewDraftsDetail>;
+      if (custom.detail?.sessionId !== sessionId) return;
+      const nextNote = custom.detail.studentNotes?.[studentId];
+      if (nextNote !== undefined) {
+        setStudentNote(nextNote);
+      }
+      const nextSpck = custom.detail.spckNotes?.[studentId];
+      if (isProjectPeriod && nextSpck) {
+        setProjectProgressNotes(nextSpck);
+      }
+    }
+
+    window.addEventListener(SYNC_REVIEW_DRAFTS_EVENT, handleSyncDrafts);
+    return () => {
+      window.removeEventListener(SYNC_REVIEW_DRAFTS_EVENT, handleSyncDrafts);
+    };
+  }, [sessionId, studentId, isProjectPeriod]);
+
+  useEffect(() => {
     if (hasFinalEvaluation) {
       try {
-        if (!hasDbObservations) {
+        if (hasDbObservations) {
+          localStorage.setItem(
+            observationsStorageKey,
+            JSON.stringify(dbSpckNotes)
+          );
+        } else {
           const draftObs = localStorage.getItem(observationsStorageKey);
           const restoredDraft = restoreInitialObservations(
             undefined,
@@ -413,6 +509,7 @@ export function ReviewEditor({
   }, [
     hasFinalEvaluation,
     hasDbObservations,
+    dbSpckNotes,
     sessionId,
     studentId,
     initialComment,
@@ -514,7 +611,7 @@ export function ReviewEditor({
   ) {
     setStrengths((prev) => mergeUnique(prev, strengthsToAdd));
     setImprovements((prev) => mergeUnique(prev, improvementsToAdd));
-    setProjectProgressNotes((prev) => mergeUnique(prev, projectNotesToAdd));
+    updateProjectProgressNotes((prev) => mergeUnique(prev, projectNotesToAdd));
   }
 
   // Gom nguồn copy theo nhóm, GIỮ thứ tự xuất hiện (bạn cùng buổi trước, rồi
@@ -585,7 +682,7 @@ export function ReviewEditor({
   }, [projectProgressOptions]);
 
   function toggleProjectProgressNote(note: string) {
-    setProjectProgressNotes((prev) =>
+    updateProjectProgressNotes((prev) =>
       prev.includes(note) ? prev.filter((i) => i !== note) : [...prev, note]
     );
   }
@@ -593,9 +690,9 @@ export function ReviewEditor({
   function handleAddCustomSpckNote() {
     const val = customSpckInput.trim();
     if (!val) return;
-    if (!projectProgressNotes.includes(val)) {
-      setProjectProgressNotes((prev) => [...prev, val]);
-    }
+    updateProjectProgressNotes((prev) =>
+      prev.includes(val) ? prev : [...prev, val]
+    );
     persistFreeOption("project_progress", val);
     setCustomSpckInput("");
   }
@@ -1178,6 +1275,17 @@ export function ReviewEditor({
                 ))}
                 {improvements.map((s) => (
                   <input key={s} type="hidden" name="improvements" value={s} />
+                ))}
+              </>
+            )}
+
+            {!hasFinalEvaluation && isProjectPeriod && (
+              <>
+                {spckStrengths.map((s) => (
+                  <input key={s} type="hidden" name="strengths" value={s} />
+                ))}
+                {spckImprovements.map((i) => (
+                  <input key={i} type="hidden" name="improvements" value={i} />
                 ))}
               </>
             )}
@@ -2036,7 +2144,7 @@ export function ReviewEditor({
                           </span>
                           <button
                             type="button"
-                            onClick={() => setProjectProgressNotes([])}
+                            onClick={() => updateProjectProgressNotes(() => [])}
                             className="text-[11px] text-muted-foreground hover:text-destructive underline cursor-pointer"
                           >
                             Xóa tất cả
@@ -2151,19 +2259,22 @@ export function ReviewEditor({
                   <span>Ghi chú riêng về em (khi ô tích chưa có)</span>
                 </Label>
                 <span className="text-[11px] text-muted-foreground italic">
-                  Chỉ gửi cho AI hiểu bối cảnh khi tạo nhận xét
+                  Lưu kèm buổi học &amp; chỉ gửi cho AI hiểu bối cảnh khi tạo nhận xét
                 </span>
               </div>
               <Input
                 id={`student-note-${studentId}`}
+                name="student_note"
                 value={studentNote}
                 onChange={(e) => {
-                  setStudentNote(e.target.value);
+                  const next = e.target.value;
+                  setStudentNote(next);
                   try {
-                    localStorage.setItem(
-                      `eduverse_student_note_${sessionId}_${studentId}`,
-                      e.target.value
-                    );
+                    if (next.trim()) {
+                      localStorage.setItem(studentNoteStorageKey, next);
+                    } else {
+                      localStorage.removeItem(studentNoteStorageKey);
+                    }
                   } catch {}
                 }}
                 placeholder="VD: Em tự làm thêm giao diện đẹp, hôm nay hơi mệt nhưng vẫn cố gắng nghe giảng, em quên chuột nên thao tác chậm..."

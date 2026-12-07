@@ -65,6 +65,7 @@ interface PriorReviewRow {
   improvements: string[];
   is_absent: boolean;
   is_makeup_done?: boolean;
+  student_note?: string | null;
   sessions: {
     id: string;
     session_number: number;
@@ -170,8 +171,8 @@ export default async function SessionDetailPage({
 
   const [
     { data: enrollments },
-    { data: reviewsData },
-    { data: priorReviewsData },
+    reviewsRes,
+    priorReviewsRes,
     { data: projectsData },
   ] = await Promise.all([
     supabase
@@ -183,7 +184,7 @@ export default async function SessionDetailPage({
     supabase
       .from("student_reviews")
       .select(
-        "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done"
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done, student_note"
       )
       .eq("session_id", session.id),
     // Nhận xét các buổi khác (cùng lớp) — phục vụ: (1) AI tránh lặp lời văn,
@@ -193,8 +194,8 @@ export default async function SessionDetailPage({
       .from("student_reviews")
       .select(
         hasFinalColumn
-          ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
-          : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
+          ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
+          : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
       )
       .eq("sessions.class_id", session.class_id)
       .neq("sessions.id", session.id),
@@ -203,6 +204,35 @@ export default async function SessionDetailPage({
       .select("id, student_id, name, description, features")
       .eq("class_id", session.class_id),
   ]);
+
+  let reviewsData = reviewsRes.data as ReviewRow[] | null;
+  let priorReviewsData = priorReviewsRes.data as unknown as PriorReviewRow[] | null;
+  if (
+    reviewsRes.error?.message?.includes("student_note") ||
+    priorReviewsRes.error?.message?.includes("student_note")
+  ) {
+    // Graceful fallback nếu DB live chưa kịp áp migration thêm cột student_note
+    const [fallbackReviews, fallbackPrior] = await Promise.all([
+      supabase
+        .from("student_reviews")
+        .select(
+          "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done"
+        )
+        .eq("session_id", session.id),
+      supabase
+        .from("student_reviews")
+        .select(
+          hasFinalColumn
+            ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
+            : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
+        )
+        .eq("sessions.class_id", session.class_id)
+        .neq("sessions.id", session.id),
+    ]);
+    reviewsData = (fallbackReviews.data ?? []) as ReviewRow[];
+    priorReviewsData =
+      (fallbackPrior.data ?? []) as unknown as PriorReviewRow[];
+  }
 
   let enrollmentRows = enrollments;
   if (!enrollments) {
@@ -307,6 +337,7 @@ export default async function SessionDetailPage({
     if (
       row.strengths.length === 0 &&
       row.improvements.length === 0 &&
+      !row.student_note?.trim() &&
       !row.ai_generated_comment
     ) {
       continue;

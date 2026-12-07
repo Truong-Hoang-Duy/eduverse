@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -45,6 +45,7 @@ import {
   listCurriculumTemplatesForSubstitute,
   removeSubstituteStudentForm,
   saveSubstituteStudentReview,
+  suggestSubstituteSessionContent,
   syncSubstituteRosterFromLms,
   updateSubstituteClass,
   updateSubstituteSession,
@@ -75,6 +76,7 @@ import { LmsInstallDialog } from "../../sessions/[id]/lms-install-dialog";
 import type { ReviewOptionItem } from "../../sessions/[id]/review-editor";
 import { ReviewList, type StudentForReview } from "../../sessions/[id]/review-list";
 import type { ExistingReview, PriorSelection } from "../../sessions/[id]/review-status";
+import { SessionContentSuggestDialog } from "../../sessions/[id]/session-content-suggest-dialog";
 import { type TemplateChoice, ZaloPanel } from "../../sessions/[id]/zalo-panel";
 
 interface CourseChoice {
@@ -190,6 +192,28 @@ export function SubstituteDetailClient({
   const [sessSaveMsg, setSessSaveMsg] = useState("");
   const [sessSaveErr, setSessSaveErr] = useState("");
   const [savingSession, startSaveSession] = useTransition();
+  const [contentCopied, setContentCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleCopySessContent() {
+    if (!sessContent.trim()) return;
+    try {
+      await navigator.clipboard.writeText(sessContent);
+      setContentCopied(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => setContentCopied(false), 2500);
+    } catch {}
+  }
 
   // Gợi ý chép giáo án từ lớp cố định cùng khóa cho buổi đang mở
   const [curriculumOptions, setCurriculumOptions] = useState<
@@ -212,6 +236,7 @@ export function SubstituteDetailClient({
     );
     setSessSaveMsg("");
     setSessSaveErr("");
+    setContentCopied(false);
 
     let cancelled = false;
     listCurriculumTemplatesForSubstitute({
@@ -516,6 +541,7 @@ export function SubstituteDetailClient({
     if (!activeSession) return;
     setSessSaveMsg("");
     setSessSaveErr("");
+    setContentCopied(false);
     startSaveSession(async () => {
       const res = await updateSubstituteSession({
         substituteClassId: substituteClass.id,
@@ -919,14 +945,52 @@ export function SubstituteDetailClient({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="detail-sess-content">
-                  Nội dung kiến thức buổi học (đi vào nhận xét & tin Zalo)
-                </Label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="detail-sess-content">
+                    Nội dung kiến thức buổi học (đi vào nhận xét &amp; tin Zalo)
+                  </Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant={contentCopied ? "default" : "outline"}
+                      size="sm"
+                      onClick={handleCopySessContent}
+                      disabled={!sessContent.trim()}
+                      className={
+                        contentCopied
+                          ? "cursor-pointer bg-emerald-600 hover:bg-emerald-600 text-white border-transparent"
+                          : "cursor-pointer"
+                      }
+                      title="Sao chép nội dung buổi học"
+                    >
+                      {contentCopied ? "✓ Đã sao chép" : "📋 Sao chép"}
+                    </Button>
+                    <SessionContentSuggestDialog
+                      key={activeSession.id}
+                      sessionId={activeSession.id}
+                      initialDraft={sessContent}
+                      customSuggest={(draftText) =>
+                        suggestSubstituteSessionContent({
+                          substituteClassId: substituteClass.id,
+                          sessionId: activeSession.id,
+                          draftText,
+                        })
+                      }
+                      onApply={(next) => {
+                        setSessContent(next);
+                        setContentCopied(false);
+                      }}
+                    />
+                  </div>
+                </div>
                 <Textarea
                   id="detail-sess-content"
-                  rows={3}
+                  rows={4}
                   value={sessContent}
-                  onChange={(e) => setSessContent(e.target.value)}
+                  onChange={(e) => {
+                    setSessContent(e.target.value);
+                    if (contentCopied) setContentCopied(false);
+                  }}
                   placeholder="VD: Thực hành xây dựng mô hình hồi quy tuyến tính và vẽ biểu đồ đánh giá kết quả..."
                 />
               </div>

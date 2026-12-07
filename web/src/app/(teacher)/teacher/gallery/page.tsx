@@ -1,5 +1,8 @@
+import { LayoutGrid } from "lucide-react";
+
 import type { CommentItem } from "@/components/gallery/comment-section";
 import type { GalleryProject, RosterMember } from "@/components/gallery/project-grid";
+import { StudioFadeIn } from "@/components/motion/studio-motion";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/get-profile";
 import { driveLinksOfStudents } from "@/lib/actions/drive-link";
@@ -197,45 +200,55 @@ export default async function TeacherGalleryPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Sản phẩm học viên"
-        description={
-          projects.length > 0
-            ? `${projects.length} sản phẩm · ${totalComments} nhận xét · ${membersWithoutProject.length} chưa khai báo`
-            : "Sản phẩm cuối khóa của học viên trong các lớp bạn dạy"
-        }
-      />
+      <StudioFadeIn>
+        <PageHeader
+          eyebrow={
+            <>
+              <LayoutGrid className="size-3" />
+              Phòng trưng bày lớp học
+            </>
+          }
+          title="Sản phẩm học viên"
+          description={
+            projects.length > 0
+              ? `${projects.length} sản phẩm · ${totalComments} nhận xét · ${membersWithoutProject.length} chưa khai báo`
+              : "Sản phẩm cuối khóa của học viên trong các lớp bạn dạy"
+          }
+        />
+      </StudioFadeIn>
 
       {classes.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-10 text-center">
-          <p className="font-medium">Bạn chưa có lớp nào</p>
+        <div className="glass-card border-dashed p-10 text-center">
+          <p className="font-semibold">Bạn chưa có lớp nào</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Tạo lớp trong trang Lớp học trước.
           </p>
         </div>
       ) : (
-        <GalleryView
-          classes={classes.map((c) => {
-            const studentCount = studentCountByClass.get(c.id) ?? 0;
-            const lastSession = lastSessionByClass.get(c.id);
-            const handledCount = lastSession
-              ? (handledCountBySession.get(lastSession.id) ?? 0)
-              : 0;
-            return {
-              id: c.id,
-              class_code: c.class_code,
-              courseCode: c.courses?.code ?? "",
-              completed: isClassCompleted({
-                studentCount,
-                handledCount,
-                isSubstitute: isSubstituteSession(lastSession),
-              }),
-            };
-          })}
-          projects={projects}
-          membersWithoutProject={membersWithoutProject}
-          currentUserId={profile.id}
-        />
+        <StudioFadeIn delay={0.05}>
+          <GalleryView
+            classes={classes.map((c) => {
+              const studentCount = studentCountByClass.get(c.id) ?? 0;
+              const lastSession = lastSessionByClass.get(c.id);
+              const handledCount = lastSession
+                ? (handledCountBySession.get(lastSession.id) ?? 0)
+                : 0;
+              return {
+                id: c.id,
+                class_code: c.class_code,
+                courseCode: c.courses?.code ?? "",
+                completed: isClassCompleted({
+                  studentCount,
+                  handledCount,
+                  isSubstitute: isSubstituteSession(lastSession),
+                }),
+              };
+            })}
+            projects={projects}
+            membersWithoutProject={membersWithoutProject}
+            currentUserId={profile.id}
+          />
+        </StudioFadeIn>
       )}
     </div>
   );

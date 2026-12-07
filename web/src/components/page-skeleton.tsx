@@ -32,14 +32,14 @@ export function PageSkeleton({
       {stats > 0 ? (
         <div className="grid gap-4 sm:grid-cols-3">
           {Array.from({ length: stats }, (_, i) => (
-            <Skeleton key={i} className="h-28 rounded-xl" />
+            <Skeleton key={i} className="h-28 rounded-2xl" />
           ))}
         </div>
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         {Array.from({ length: blocks }, (_, i) => (
-          <Skeleton key={i} className="h-32 rounded-xl" />
+          <Skeleton key={i} className="h-36 rounded-2xl" />
         ))}
       </div>
     </div>

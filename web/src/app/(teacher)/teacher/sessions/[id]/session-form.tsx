@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 
 import { FormMessage } from "@/components/forms/form-message";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { updateSession } from "@/lib/actions/sessions";
+import {
+  updateSession,
+  type UpdateSessionResult,
+} from "@/lib/actions/sessions";
+import {
+  collectSessionReviewDrafts,
+  spckNotesStorageKey,
+  studentNoteStorageKey,
+  SYNC_REVIEW_DRAFTS_EVENT,
+  type SyncReviewDraftsDetail,
+} from "@/lib/review-drafts";
 import {
   filterCopySessionsByFormat,
   formatToFlags,
@@ -23,7 +33,6 @@ import {
   type SessionFormat,
 } from "@/lib/session-format";
 import { cleanContextForDisplay } from "@/lib/session-substitute";
-import type { ActionResult } from "@/lib/types";
 
 import { SessionContentReferenceDialog } from "./session-content-reference-dialog";
 import { SessionContentSuggestDialog } from "./session-content-suggest-dialog";
@@ -234,11 +243,33 @@ export function SessionForm({
   session: SessionData;
   copyFromSessions?: CopyFromSession[];
 }) {
-  const [state, formAction, pending] = useActionState<ActionResult, FormData>(
-    updateSession,
-    {}
-  );
+  const [state, formAction, pending] = useActionState<
+    UpdateSessionResult,
+    FormData
+  >(updateSession, {});
   const [content, setContent] = useState(session.content ?? "");
+  const [contentCopied, setContentCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleCopyContent() {
+    if (!content.trim()) return;
+    try {
+      await navigator.clipboard.writeText(content);
+      setContentCopied(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => setContentCopied(false), 2500);
+    } catch {}
+  }
   const [reviewContext, setReviewContext] = useState(() =>
     cleanContextForDisplay(session.review_context)
   );
@@ -258,7 +289,54 @@ export function SessionForm({
   const [copyFrom, setCopyFrom] = useState("");
   useEffect(() => {
     if (state.success) setCopyFrom("");
-  }, [state]);
+
+    // Đồng bộ lại localStorage và thông báo các ReviewEditor đang mở để bảo toàn
+    // quan sát SPCK + ghi chú riêng ngay cả khi DB chưa kịp áp migration `student_note`.
+    const hasNotes =
+      state.appliedStudentNotes &&
+      Object.keys(state.appliedStudentNotes).length > 0;
+    const hasSpck =
+      state.appliedSpckNotes && Object.keys(state.appliedSpckNotes).length > 0;
+    if (typeof window !== "undefined" && (hasNotes || hasSpck)) {
+      try {
+        if (state.appliedStudentNotes) {
+          for (const [studentId, note] of Object.entries(
+            state.appliedStudentNotes
+          )) {
+            if (note.trim()) {
+              localStorage.setItem(
+                studentNoteStorageKey(session.id, studentId),
+                note
+              );
+            }
+          }
+        }
+        if (state.appliedSpckNotes) {
+          for (const [studentId, notes] of Object.entries(
+            state.appliedSpckNotes
+          )) {
+            if (notes.length > 0) {
+              localStorage.setItem(
+                spckNotesStorageKey(session.id, studentId),
+                JSON.stringify(notes)
+              );
+            }
+          }
+        }
+      } catch {}
+
+      const detail: SyncReviewDraftsDetail = {
+        sessionId: session.id,
+        studentNotes: state.appliedStudentNotes,
+        spckNotes: state.appliedSpckNotes,
+      };
+      window.dispatchEvent(
+        new CustomEvent<SyncReviewDraftsDetail>(SYNC_REVIEW_DRAFTS_EVENT, {
+          detail,
+        })
+      );
+    }
+  }, [state, session.id]);
 
   // Nếu chuyển hình thức mà buổi đã chọn không thuộc hình thức mới -> reset về ""
   useEffect(() => {
@@ -267,8 +345,33 @@ export function SessionForm({
     }
   }, [availableCopySessions, copyFrom]);
 
+  function handleFormAction(formData: FormData) {
+    if (copyFrom && typeof window !== "undefined") {
+      try {
+        // Đính kèm bản nháp quan sát SPCK / kiểm tra / ghi chú riêng chưa bấm Lưu
+        // của buổi hiện tại (và bản nháp dự phòng ở buổi nguồn) để server gộp đủ,
+        // không bị mất khi áp nhận xét từ buổi trước.
+        const currentDrafts = collectSessionReviewDrafts(
+          session.id,
+          window.localStorage
+        );
+        if (Object.keys(currentDrafts).length > 0) {
+          formData.set("current_review_drafts", JSON.stringify(currentDrafts));
+        }
+        const sourceDrafts = collectSessionReviewDrafts(
+          copyFrom,
+          window.localStorage
+        );
+        if (Object.keys(sourceDrafts).length > 0) {
+          formData.set("source_review_drafts", JSON.stringify(sourceDrafts));
+        }
+      } catch {}
+    }
+    return formAction(formData);
+  }
+
   return (
-    <form action={formAction} className="space-y-3">
+    <form action={handleFormAction} className="space-y-3">
       <input type="hidden" name="id" value={session.id} />
       <input
         type="hidden"
@@ -309,13 +412,34 @@ export function SessionForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Label htmlFor="content">Nội dung buổi học</Label>
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant={contentCopied ? "default" : "outline"}
+              size="sm"
+              onClick={handleCopyContent}
+              disabled={!content.trim()}
+              className={
+                contentCopied
+                  ? "cursor-pointer bg-emerald-600 hover:bg-emerald-600 text-white border-transparent"
+                  : "cursor-pointer"
+              }
+              title="Sao chép nội dung buổi học"
+            >
+              {contentCopied ? "✓ Đã sao chép" : "📋 Sao chép"}
+            </Button>
             <SessionContentReferenceDialog
               sessionId={session.id}
-              onApply={setContent}
+              onApply={(next) => {
+                setContent(next);
+                setContentCopied(false);
+              }}
             />
             <SessionContentSuggestDialog
               sessionId={session.id}
-              onApply={setContent}
+              onApply={(next) => {
+                setContent(next);
+                setContentCopied(false);
+              }}
             />
           </div>
         </div>
@@ -324,7 +448,10 @@ export function SessionForm({
           name="content"
           rows={5}
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => {
+            setContent(e.target.value);
+            if (contentCopied) setContentCopied(false);
+          }}
           placeholder="VD: Học về biến let/const, kiểu số và chuỗi. Bài tập: chương trình đổi đơn vị tiền tệ..."
         />
         <p className="text-xs text-muted-foreground">
@@ -393,11 +520,17 @@ export function SessionForm({
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Bấm &quot;Lưu nội dung&quot; sẽ GỘP điểm mạnh / cần cải thiện của buổi
-              đó vào mọi em ở buổi này (không xóa thứ đã tích), rồi gọi AI viết nhận
-              xét mới cho từng em theo ngữ cảnh buổi học này. Bỏ qua em đã đánh vắng.
-              ⚠️ Mỗi em tốn 1 lượt Gemini — hết lượt thì em đó để trống, đổi key
-              rồi bấm &quot;AI tạo nhận xét&quot; ở từng em.
+              Bấm &quot;Lưu nội dung&quot; sẽ GỘP{" "}
+              {format === "project_period"
+                ? "quan sát quá trình làm đồ án (SPCK) và ghi chú riêng"
+                : format === "periodic_test"
+                  ? "quan sát bài kiểm tra và ghi chú riêng"
+                  : "điểm mạnh / cần cải thiện và ghi chú riêng"}{" "}
+              của buổi đó vào mọi em ở buổi này (không xóa thứ đã tích), rồi gọi
+              AI viết nhận xét mới cho từng em theo ngữ cảnh buổi học này. Bỏ
+              qua em đã đánh vắng. ⚠️ Mỗi em tốn 1 lượt Gemini — hết lượt thì em
+              đó để trống, đổi key rồi bấm &quot;AI tạo nhận xét&quot; ở từng
+              em.
             </p>
           )}
         </div>

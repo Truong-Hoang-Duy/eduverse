@@ -161,11 +161,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "CODELUMA_EXPORT_ROSTER") {
     (async () => {
       try {
+        const target =
+          message.target === "create_class" ? "create_class" : "substitute";
         const roster = {
           classCode: String(message.payload?.classCode || "").trim(),
           courseName: String(message.payload?.courseName || "").trim(),
           courseShortName: String(message.payload?.courseShortName || "").trim(),
           sessionNumber: message.payload?.sessionNumber ?? null,
+          totalSessions: message.payload?.totalSessions ?? null,
+          target,
           exportedAt: new Date().toISOString(),
           students: Array.isArray(message.payload?.students)
             ? message.payload.students
@@ -175,6 +179,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             : [],
         };
         await chrome.storage.local.set({ [ROSTER_IMPORT_KEY]: roster });
+
+        const targetPath =
+          target === "create_class"
+            ? "/teacher?import=lms"
+            : "/teacher/substitute?import=lms";
 
         // Ưu tiên mở/focus tab CodeLuma đang chạy (localhost hoặc production)
         const tabs = await chrome.tabs.query({
@@ -188,17 +197,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           const origin = new URL(tabs[0].url || "https://codeluma.vercel.app").origin;
           await chrome.tabs.update(tabs[0].id, {
             active: true,
-            url: `${origin}/teacher/substitute?import=lms`,
+            url: `${origin}${targetPath}`,
           });
           if (tabs[0].windowId != null) {
             await chrome.windows.update(tabs[0].windowId, { focused: true });
           }
         } else {
           await chrome.tabs.create({
-            url: "https://codeluma.vercel.app/teacher/substitute?import=lms",
+            url: `https://codeluma.vercel.app${targetPath}`,
           });
         }
-        sendResponse({ ok: true, count: roster.students.length });
+        sendResponse({ ok: true, count: roster.students.length, target });
       } catch (err) {
         sendResponse({
           ok: false,
