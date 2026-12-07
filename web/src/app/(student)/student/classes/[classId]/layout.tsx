@@ -1,17 +1,30 @@
-import Link from "next/link";
+import { Calendar } from "lucide-react";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { TrackIcon } from "@/components/motion/studio-motion";
+import { getCourseTrackTheme } from "@/lib/course-theme";
 import { requireRole } from "@/lib/get-profile";
 import { createClient } from "@/lib/supabase/server";
+import { cn } from "@/lib/utils";
 
-import { ClassTabs } from "./class-tabs";
+import { ClassSwitcher, type StudentClassOption } from "./class-switcher";
+import { StudentSectionTabs } from "./section-tabs";
+
+interface EnrollmentClassRow {
+  class_id: string;
+  classes: {
+    id: string;
+    class_code: string;
+    total_sessions: number;
+    courses: { code: string; name: string } | null;
+  } | null;
+}
 
 /**
- * Khung của một lớp: chặn học viên KHÔNG học lớp này, rồi hiện tiêu đề lớp + tab.
- * RLS đã chặn ở tầng dữ liệu, đây là lớp phụ để trả 404 cho gọn thay vì hiện
- * trang trống.
+ * Khung sản phẩm của một lớp: chặn học viên KHÔNG học lớp này, hiển thị Hero lớp học
+ * kèm dropdown đổi lớp (CHỈ hiện khi em tham gia ≥2 lớp) và 2 pill chuyển nhanh
+ * (Sản phẩm của tôi ↔ Sản phẩm của lớp).
  */
 export default async function StudentClassLayout({
   children,
@@ -24,38 +37,90 @@ export default async function StudentClassLayout({
   const profile = await requireRole("student");
   const supabase = await createClient();
 
-  const { data: enrollment } = await supabase
+  const { data } = await supabase
     .from("enrollments")
-    .select("class_id, classes(class_code, total_sessions, courses(code, name))")
-    .eq("class_id", classId)
+    .select(
+      "class_id, classes(id, class_code, total_sessions, courses(code, name))"
+    )
     .eq("student_id", profile.id)
-    .maybeSingle();
+    .order("joined_at", { ascending: false });
 
-  if (!enrollment) notFound();
+  const enrollments = ((data ?? []) as unknown as EnrollmentClassRow[]).filter(
+    (row) => row.classes !== null
+  );
 
-  const cls = enrollment.classes as unknown as {
-    class_code: string;
-    total_sessions: number;
-    courses: { code: string; name: string } | null;
-  } | null;
+  const currentEnrollment = enrollments.find((e) => e.class_id === classId);
+  if (!currentEnrollment || !currentEnrollment.classes) {
+    notFound();
+  }
+
+  const cls = currentEnrollment.classes;
+  const theme = getCourseTrackTheme(
+    cls.courses?.code ?? cls.class_code,
+    cls.courses?.name
+  );
+
+  const classOptions: StudentClassOption[] = enrollments.map((row) => ({
+    id: row.classes!.id,
+    classCode: row.classes!.class_code,
+    courseCode: row.classes!.courses?.code ?? null,
+    courseName: row.classes!.courses?.name ?? null,
+  }));
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
-        <Button asChild variant="outline" size="sm">
-          <Link href="/student">← Quay lại danh sách lớp</Link>
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Lớp {cls?.class_code ?? ""}
-          </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {cls?.courses?.name ?? "Khóa học"} · {cls?.total_sessions ?? 0} buổi
-          </p>
+      <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs dark:border-white/10">
+        <div className={cn("h-1.5 w-full", theme.stripClass)} />
+        <div
+          className={cn(
+            "bg-gradient-to-br p-4 sm:p-5",
+            theme.heroTintClass
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+              <span
+                className={cn(
+                  "flex size-11 shrink-0 items-center justify-center rounded-2xl",
+                  theme.iconBgClass
+                )}
+              >
+                <TrackIcon track={theme.key} className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+                    Lớp {cls.class_code}
+                  </h1>
+                  {cls.courses?.code && (
+                    <span
+                      className={cn(
+                        "rounded-lg border px-2 py-0.5 font-mono text-xs font-semibold",
+                        theme.badgeClass
+                      )}
+                    >
+                      {cls.courses.code}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/85 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                    <Calendar className="size-3 text-primary" />
+                    {cls.total_sessions} buổi
+                  </span>
+                  <ClassSwitcher
+                    currentClassId={classId}
+                    classes={classOptions}
+                  />
+                </div>
+                <p className="truncate text-xs text-muted-foreground sm:text-sm">
+                  {cls.courses?.name ?? "Khóa học"} · {theme.tagline}
+                </p>
+              </div>
+            </div>
+
+            <StudentSectionTabs classId={classId} />
+          </div>
         </div>
       </div>
-
-      <ClassTabs classId={classId} />
 
       {children}
     </div>

@@ -10,6 +10,8 @@ export interface ExistingReview {
   is_absent: boolean;
   /** Vắng nhưng đã học bù — chỉ có nghĩa khi is_absent. */
   is_makeup_done?: boolean;
+  /** Ghi chú riêng của GV về em trong buổi học (khi ô tích chưa có). */
+  student_note?: string | null;
 }
 
 /** Điểm mạnh/cải thiện của CHÍNH một em ở một buổi trước — nguồn copy "buổi
@@ -58,6 +60,7 @@ export function reviewSignature(existing: ExistingReview | null): string {
     existing.improvements.join("|"),
     existing.is_absent ? "1" : "0",
     existing.is_makeup_done ? "1" : "0",
+    existing.student_note ?? "",
     existing.ai_generated_comment ?? "",
   ].join("~");
 }

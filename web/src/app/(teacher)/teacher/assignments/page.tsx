@@ -1,3 +1,6 @@
+import { Sparkles } from "lucide-react";
+
+import { StudioFadeIn } from "@/components/motion/studio-motion";
 import { PageHeader } from "@/components/page-header";
 import {
   Card,
@@ -75,8 +78,14 @@ export default async function AssignmentsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="space-y-4">
+      <StudioFadeIn className="space-y-4">
         <PageHeader
+          eyebrow={
+            <>
+              <Sparkles className="size-3" />
+              Trợ lý AI chấm bài
+            </>
+          }
           title="Chấm bài"
           description="Chấm bài tập hàng ngày — chọn khóa và đề, tải file bài làm lên"
           action={
@@ -89,23 +98,30 @@ export default async function AssignmentsPage() {
           }
         />
         <GradingTabs />
-      </div>
+      </StudioFadeIn>
 
       {courses.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-10 text-center">
-          <p className="font-medium">Chưa có khóa học nào</p>
+        <div className="glass-card border-dashed p-10 text-center">
+          <p className="font-semibold">Chưa có khóa học nào</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Tạo khóa học trong trang Lớp học trước.
           </p>
         </div>
       ) : (
-        <>
-          <Card className="shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-base">✨ Chấm bài làm</CardTitle>
-              <CardDescription>
-                Kết quả chỉ hiện để copy, không được lưu lại
-              </CardDescription>
+        <StudioFadeIn delay={0.05} className="space-y-8">
+          <Card>
+            <CardHeader className="flex flex-row items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 dark:bg-primary/20">
+                <Sparkles className="size-5" />
+              </span>
+              <div className="min-w-0 space-y-0.5">
+                <CardTitle className="text-base font-semibold">
+                  Chấm bài làm bằng AI
+                </CardTitle>
+                <CardDescription>
+                  Kết quả chỉ hiện để copy, file bài làm không lưu lên hệ thống
+                </CardDescription>
+              </div>
             </CardHeader>
             <CardContent>
               <GradingTool courses={courses} assignments={assignmentChoices} />
@@ -113,7 +129,7 @@ export default async function AssignmentsPage() {
           </Card>
 
           <SavedAssignments courses={courses} assignments={savedAssignments} />
-        </>
+        </StudioFadeIn>
       )}
     </div>
   );

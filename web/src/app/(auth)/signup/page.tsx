@@ -1,16 +1,9 @@
-import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 
-import { SignupForm, type ClassChoice } from "./signup-form";
-
-export const metadata = { title: "Đăng ký học viên — CodeLuma" };
-
-// Danh sách lớp đổi khi GV mở lớp mới → không cache tĩnh.
-export const dynamic = "force-dynamic";
-
-export default async function SignupPage() {
-  const supabase = await createClient();
-  const { data } = await supabase.rpc("list_available_classes");
-  const classes = (data ?? []) as ClassChoice[];
-
-  return <SignupForm classes={classes} />;
+/**
+ * Chức năng học viên tự đăng ký đã tắt — tài khoản được giáo viên tạo sẵn.
+ * Chuyển hướng mọi truy cập cũ về trang đăng nhập.
+ */
+export default function SignupRedirectPage() {
+  redirect("/login");
 }

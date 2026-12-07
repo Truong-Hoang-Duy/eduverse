@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getAiConfig } from "@/lib/actions/api-key";
 import { applyReviewsFromSession } from "@/lib/actions/reviews";
 import { AiServiceError, callAiService } from "@/lib/ai-client";
+import { parseReviewDraftsMap } from "@/lib/review-drafts";
 import {
   addSubstituteMarker,
   isSubstituteSession,
@@ -13,10 +14,17 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 
+export interface UpdateSessionResult extends ActionResult {
+  /** Ghi chú riêng sau khi áp từ buổi trước (đồng bộ lại localStorage & UI). */
+  appliedStudentNotes?: Record<string, string>;
+  /** Quan sát quá trình làm đồ án (SPCK) sau khi áp từ buổi trước. */
+  appliedSpckNotes?: Record<string, string[]>;
+}
+
 export async function updateSession(
-  _prev: ActionResult,
+  _prev: UpdateSessionResult,
   formData: FormData
-): Promise<ActionResult> {
+): Promise<UpdateSessionResult> {
   const id = String(formData.get("id") ?? "");
   const title = String(formData.get("title") ?? "").trim();
   const content = String(formData.get("content") ?? "").trim();
@@ -29,6 +37,12 @@ export async function updateSession(
   const copyFromSessionId = String(
     formData.get("copy_from_session_id") ?? ""
   ).trim();
+  const currentDrafts = parseReviewDraftsMap(
+    String(formData.get("current_review_drafts") ?? "")
+  );
+  const sourceDrafts = parseReviewDraftsMap(
+    String(formData.get("source_review_drafts") ?? "")
+  );
 
   if (!id) {
     return { error: "Thiếu thông tin buổi học." };
@@ -92,9 +106,15 @@ export async function updateSession(
     const result = await applyReviewsFromSession({
       sessionId: id,
       sourceSessionId: copyFromSessionId,
+      currentDrafts,
+      sourceDrafts,
     });
     if (result.error) {
-      return { error: `Đã lưu nội dung, nhưng không áp được nhận xét: ${result.error}` };
+      return {
+        error: `Đã lưu nội dung, nhưng không áp được nhận xét: ${result.error}`,
+        appliedStudentNotes: result.appliedStudentNotes,
+        appliedSpckNotes: result.appliedSpckNotes,
+      };
     }
     const parts = [
       `Đã lưu nội dung và áp nhận xét cho ${result.applied} em`,
@@ -107,7 +127,11 @@ export async function updateSession(
         `${result.aiFailed} em chưa có nhận xét (thường do hết lượt Gemini) — đổi key ở trang Hồ sơ rồi bấm "AI tạo nhận xét" ở từng em`
       );
     }
-    return { success: `${parts.join(". ")}.` };
+    return {
+      success: `${parts.join(". ")}.`,
+      appliedStudentNotes: result.appliedStudentNotes,
+      appliedSpckNotes: result.appliedSpckNotes,
+    };
   }
 
   return { success: "Đã lưu nội dung buổi học." };

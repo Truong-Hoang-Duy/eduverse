@@ -63,6 +63,8 @@ export interface LmsRosterImportPayload {
   courseName?: string;
   courseShortName?: string;
   sessionNumber: number | null;
+  totalSessions?: number;
+  target?: "substitute" | "create_class";
   exportedAt: string;
   students: LmsImportedStudent[];
   sessions?: LmsImportedSession[];

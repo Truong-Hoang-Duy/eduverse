@@ -1,12 +1,27 @@
+import {
+  ArrowLeft,
+  BookOpenCheck,
+  CalendarDays,
+  CheckCircle2,
+  CircleDashed,
+  Clock,
+  Dices,
+  Rocket,
+  Share2,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { StudioFadeIn, TrackIcon } from "@/components/motion/studio-motion";
+import { ProductTutorialTv } from "@/components/product-tutorial-tv";
 import type { ProjectView } from "@/components/project-card";
 import { StatCard } from "@/components/stat-card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { driveLinksOfStudents } from "@/lib/actions/drive-link";
+import { getCourseTrackTheme } from "@/lib/course-theme";
 import {
   getSessionFormatBadge,
   resolveSessionFormat,
@@ -279,72 +294,126 @@ export default async function ClassDetailPage({
     })
   );
 
+  const trackTheme = getCourseTrackTheme(
+    cls.courses?.code ?? cls.class_code,
+    cls.courses?.name
+  );
+
   return (
     <div className="space-y-6">
-      <div>
-        <Button asChild variant="outline" size="sm" className="mb-3 cursor-pointer">
-          <Link href="/teacher">← Quay lại danh sách lớp</Link>
+      <StudioFadeIn className="space-y-3">
+        <Button asChild variant="outline" size="sm" className="rounded-full">
+          <Link href="/teacher">
+            <ArrowLeft className="size-3.5" />
+            <span>Quay lại danh sách lớp</span>
+          </Link>
         </Button>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xl font-bold tracking-tight">
-              Lớp {cls.class_code}
-              <Badge variant="secondary" className="rounded-md">
-                {cls.courses ? `${cls.courses.code} — ${cls.courses.name}` : ""}
-              </Badge>
-            </h1>
-            {cls.description && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                {cls.description}
-              </p>
+
+        {/* Hero lớp học theo màu lộ trình môn */}
+        <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs dark:border-white/10">
+          <div className={cn("h-1.5 w-full", trackTheme.stripClass)} />
+          <div
+            className={cn(
+              "flex flex-wrap items-start justify-between gap-4 bg-gradient-to-br p-5 sm:p-6",
+              trackTheme.heroTintClass
             )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <BreakScreen classCode={cls.class_code} />
-            <EditClassDialog
-              classId={cls.id}
-              classCode={cls.class_code}
-              courseId={cls.course_id}
-              description={cls.description}
-              courses={coursesData ?? []}
-            />
-            <DuplicateClassDialog
-              sourceClassCode={cls.class_code}
-              courseId={cls.course_id}
-              description={cls.description}
-              curriculumSources={curriculumSources}
-              courses={coursesData ?? []}
-              students={students.map((s) => ({
-                id: s.studentId,
-                fullName: s.fullName,
-              }))}
-            />
-            <DeleteClassButton classId={cls.id} classCode={cls.class_code} />
+          >
+            <div className="flex min-w-0 items-start gap-3.5">
+              <span
+                className={cn(
+                  "flex size-12 shrink-0 items-center justify-center rounded-2xl",
+                  trackTheme.iconBgClass
+                )}
+              >
+                <TrackIcon track={trackTheme.key} className="size-6" />
+              </span>
+              <div className="min-w-0">
+                <h1 className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-2xl font-bold tracking-tight">
+                  <span>Lớp {cls.class_code}</span>
+                  {cls.courses && (
+                    <span
+                      className={cn(
+                        "rounded-lg border px-2 py-0.5 font-mono text-xs font-semibold",
+                        trackTheme.badgeClass
+                      )}
+                    >
+                      {cls.courses.code} — {cls.courses.name}
+                    </span>
+                  )}
+                </h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {cls.description || trackTheme.tagline}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <ProductTutorialTv classCode={cls.class_code} />
+              <BreakScreen classCode={cls.class_code} />
+              <EditClassDialog
+                classId={cls.id}
+                classCode={cls.class_code}
+                courseId={cls.course_id}
+                description={cls.description}
+                courses={coursesData ?? []}
+              />
+              <DuplicateClassDialog
+                sourceClassCode={cls.class_code}
+                courseId={cls.course_id}
+                description={cls.description}
+                curriculumSources={curriculumSources}
+                courses={coursesData ?? []}
+                students={students.map((s) => ({
+                  id: s.studentId,
+                  fullName: s.fullName,
+                }))}
+              />
+              <DeleteClassButton classId={cls.id} classCode={cls.class_code} />
+            </div>
           </div>
         </div>
-      </div>
+      </StudioFadeIn>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Sĩ số" value={students.length} hint="Học viên trong lớp" />
-        <StatCard
-          label="Buổi đã soạn"
-          value={`${filledSessions}/${cls.total_sessions}`}
-          hint="Buổi đã có nội dung"
-        />
-        <StatCard
-          label="Sản phẩm"
-          value={projects.length}
-          hint="Sản phẩm cuối khóa đã khai báo"
-        />
-        <StatCard
-          label="Tiến độ lớp"
-          value={`${progressPercent}%`}
-          hint={`${completedSessions}/${cls.total_sessions} buổi đã nhận xét`}
-          progress={progressPercent}
-        />
-      </div>
+      <StudioFadeIn delay={0.05}>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label="Sĩ số"
+            value={students.length}
+            hint="Học viên trong lớp"
+            tone="indigo"
+            icon={<Users className="size-4" />}
+          />
+          <StatCard
+            label="Buổi đã soạn"
+            value={`${filledSessions}/${cls.total_sessions}`}
+            hint="Buổi đã có nội dung"
+            tone="sky"
+            icon={<BookOpenCheck className="size-4" />}
+          />
+          <StatCard
+            label="Sản phẩm"
+            value={projects.length}
+            hint="Sản phẩm cuối khóa đã khai báo"
+            tone="amber"
+            icon={<Rocket className="size-4" />}
+          />
+          <StatCard
+            label="Tiến độ lớp"
+            value={`${progressPercent}%`}
+            hint={`${completedSessions}/${cls.total_sessions} buổi đã nhận xét`}
+            progress={progressPercent}
+            tone="emerald"
+            icon={<TrendingUp className="size-4" />}
+          />
+        </div>
+      </StudioFadeIn>
 
-      <CollapsibleCard title="Buổi học" defaultOpen>
+      <CollapsibleCard
+        title="Lộ trình buổi học"
+        description={`${completedSessions}/${cls.total_sessions} buổi đã hoàn tất nhận xét`}
+        icon={<CalendarDays className="size-4" />}
+        defaultOpen
+      >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {sessions.map((session) => {
             const filled = Boolean(session.content);
@@ -363,32 +432,41 @@ export default async function ClassDetailPage({
             );
             return (
               <Link key={session.id} href={`/teacher/sessions/${session.id}`}>
-                <div className="group flex h-full items-start gap-3 rounded-lg border p-3 transition-all hover:border-primary/40 hover:shadow-sm">
+                <div
+                  className={cn(
+                    "group flex h-full items-start gap-3 rounded-xl border bg-card/80 p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-md hover:shadow-primary/8",
+                    isSubstitute || isReviewed
+                      ? "border-emerald-500/25 bg-emerald-500/[0.03] dark:border-emerald-400/20"
+                      : isPartiallyReviewed
+                        ? "border-amber-500/30 bg-amber-500/[0.03] dark:border-amber-400/25"
+                        : "border-border/80"
+                  )}
+                >
                   <span
                     className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-md text-sm font-semibold transition-colors",
+                      "flex size-9 shrink-0 items-center justify-center rounded-xl font-mono text-sm font-bold transition-transform duration-200 group-hover:scale-105",
                       isSubstitute || isReviewed
-                        ? "bg-emerald-600 text-white font-bold shadow-xs dark:bg-emerald-500"
+                        ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-xs shadow-emerald-500/30"
                         : isPartiallyReviewed
-                          ? "bg-amber-500 text-white font-bold shadow-xs dark:bg-amber-500"
+                          ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-xs shadow-amber-500/30"
                           : "bg-muted text-muted-foreground"
                     )}
                   >
                     {session.session_number}
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="truncate text-sm font-medium">
+                      <p className="truncate text-sm font-semibold transition-colors group-hover:text-primary">
                         {session.title ?? `Buổi ${session.session_number}`}
                       </p>
                       {isSubstitute && (
-                        <span className="inline-flex items-center rounded border border-emerald-500/30 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
                           Dạy thay
                         </span>
                       )}
                       {badge && (
                         <span
-                          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${badge.className}`}
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${badge.className}`}
                         >
                           {badge.label}
                         </span>
@@ -397,23 +475,36 @@ export default async function ClassDetailPage({
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                       {isSubstitute ? (
                         <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                          <span>✓</span> Người dạy thay (Hoàn thành)
+                          <CheckCircle2 className="size-3.5" />
+                          Người dạy thay
                         </span>
                       ) : isReviewed ? (
                         <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                          <span>✓</span> Đã nhận xét
+                          <CheckCircle2 className="size-3.5" />
+                          Đã nhận xét
                         </span>
                       ) : isPartiallyReviewed ? (
                         <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
-                          <span>⏳</span> Đang nhận xét ({handledCount}/{studentCount})
+                          <Clock className="size-3.5" />
+                          Đang nhận xét ({handledCount}/{studentCount})
                         </span>
                       ) : (
-                        <span>Chưa nhận xét</span>
+                        <span className="inline-flex items-center gap-1">
+                          <CircleDashed className="size-3.5 opacity-60" />
+                          Chưa nhận xét
+                        </span>
                       )}
                       {session.session_date ? (
-                        <span>· {new Date(session.session_date).toLocaleDateString("vi-VN")}</span>
+                        <span>
+                          ·{" "}
+                          {new Date(session.session_date).toLocaleDateString(
+                            "vi-VN"
+                          )}
+                        </span>
                       ) : (
-                        <span>· {filled ? "Đã có nội dung" : "Chưa có nội dung"}</span>
+                        <span>
+                          · {filled ? "Đã có nội dung" : "Chưa có nội dung"}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -424,7 +515,10 @@ export default async function ClassDetailPage({
         </div>
       </CollapsibleCard>
 
-      <CollapsibleCard title={`Danh sách học viên (${students.length})`}>
+      <CollapsibleCard
+        title={`Danh sách học viên (${students.length})`}
+        icon={<Users className="size-4" />}
+      >
         <div className="mb-3 flex flex-wrap justify-end gap-2">
           <TransferStudentDialog
             classId={cls.id}
@@ -444,8 +538,9 @@ export default async function ClassDetailPage({
       </CollapsibleCard>
 
       <CollapsibleCard
-        title="🎲 Bốc thăm ngẫu nhiên"
-        description="Bốc thăm cá nhân hoặc chia nhóm ngẫu nhiên"
+        title="Bốc thăm ngẫu nhiên"
+        description="Bốc thăm cá nhân hoặc chia nhóm thuyết trình trực tiếp trên lớp"
+        icon={<Dices className="size-4" />}
       >
         <GroupRandomizer
           classCode={cls.class_code}
@@ -454,8 +549,9 @@ export default async function ClassDetailPage({
       </CollapsibleCard>
 
       <CollapsibleCard
-        title="🔗 Tổng kết khóa học"
+        title="Tổng kết khóa học"
         description="Trang công khai xem sản phẩm cả lớp — gửi link hoặc chiếu QR trong buổi tổng kết"
+        icon={<Share2 className="size-4" />}
       >
         <ShowcasePanel
           classId={cls.id}

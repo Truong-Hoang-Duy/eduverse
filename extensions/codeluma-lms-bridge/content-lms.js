@@ -21,6 +21,9 @@
   let productCommentsByStudent = new Map();
   /** Tập tên học viên (chuẩn hóa) đã có trạng thái Pending/Approved ở cột Comment trên LMS. */
   let lmsCompletedStudentKeys = new Set();
+  /** Mã lớp và số buổi thực tế đang mở trên LMS (đọc từ React props qua lms-page-reader.js). */
+  let activeLmsClassCode = "";
+  let activeLmsSessionFromReader = null;
 
   // Map nhãn tiếng Việt (không phân biệt hoa/thường, bỏ nút extension khác) -> key của CodeLuma
   const DNL_MATCHERS = [
@@ -144,8 +147,9 @@
     return normalizeText(clone.textContent || "");
   }
 
-  /** Lấy số buổi đang mở trên LMS từ thanh 14 slot (VD "# 9" và "10:00 22/11/2026"). */
+  /** Lấy số buổi đang mở trên LMS (ưu tiên React props -> lùi về thanh 14 slot trên DOM). */
   function detectActiveLmsSessionNumber() {
+    if (activeLmsSessionFromReader) return activeLmsSessionFromReader;
     const activeInfo = document.querySelector(".active .info-container");
     if (!activeInfo) return null;
 
@@ -160,6 +164,110 @@
     const cleaned = (activeInfo.textContent || "").replace(/\d{1,2}:\d{2}/g, " ");
     const match = cleaned.match(/#\s*(\d{1,2})\b/);
     return match ? Number(match[1]) : null;
+  }
+
+  /**
+   * So khớp mã lớp hàng đợi CodeLuma với mã lớp đang mở trên MindX LMS:
+   * - Khớp chính xác ("ONL-CSA29" === "ONL-CSA29")
+   * - Hoặc mã rút gọn CodeLuma nằm đúng 1 đoạn trong mã LMS ("CSA29" <-> "ONL-CSA29", "PTB36" <-> "BH-C4K-PTB36-ONL-HB")
+   * - Hai mã đầy đủ nhiều đoạn khác nhau ("ONL-CSA29" vs "BH-C4K-PTB36-ONL-HB") -> trả false.
+   */
+  function isSameClassCode(codeA, codeB) {
+    const a = String(codeA || "")
+      .trim()
+      .toUpperCase();
+    const b = String(codeB || "")
+      .trim()
+      .toUpperCase();
+    if (!a || !b) return true;
+    if (a === b) return true;
+
+    const tokensA = a.match(/[A-Z0-9]+/g) || [];
+    const tokensB = b.match(/[A-Z0-9]+/g) || [];
+    if (tokensA.length === 1 && tokensB.length > 1) {
+      return tokensB.includes(tokensA[0]);
+    }
+    if (tokensB.length === 1 && tokensA.length > 1) {
+      return tokensA.includes(tokensB[0]);
+    }
+    return false;
+  }
+
+  /** Kiểm tra hàng đợi CodeLuma hiện tại có thuộc ĐÚNG lớp đang mở trên LMS không. */
+  function isQueueForCurrentLmsClass(queue) {
+    if (!queue || !Array.isArray(queue.students) || queue.students.length === 0) {
+      return false;
+    }
+
+    const lmsCode = (activeLmsClassCode || detectActiveLmsClassCode() || "").trim();
+    if (queue.classCode && lmsCode) {
+      return isSameClassCode(queue.classCode, lmsCode);
+    }
+
+    // Fallback theo danh sách học viên đang hiển thị trên bảng nếu không đọc được mã lớp
+    const nameNodes = document.querySelectorAll(
+      "table.MuiTable-root tbody tr.MuiTableRow-root .full-name .name-display"
+    );
+    if (nameNodes.length === 0) {
+      // Đang ở ngoài màn chi tiết bảng học viên -> không hiện cảnh báo lệch lớp gây nhiễu
+      return false;
+    }
+    for (const node of nameNodes) {
+      const name = (node.textContent || "").trim();
+      if (name && findMatchingStudent(name, queue)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Yêu cầu lms-page-reader.js đọc nhanh mã lớp + số buổi thực tế đang mở. */
+  function requestLmsPageInfo() {
+    const requestId = `info-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    return new Promise((resolve) => {
+      let done = false;
+      function finish(info) {
+        if (done) return;
+        done = true;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(timer);
+        resolve(info);
+      }
+      function onMsg(event) {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (
+          !data ||
+          data.source !== "codeluma-lms-page-reader" ||
+          data.type !== "LMS_PAGE_INFO_RESULT" ||
+          data.requestId !== requestId
+        ) {
+          return;
+        }
+        finish(data.ok && data.info ? data.info : null);
+      }
+      window.addEventListener("message", onMsg);
+      const timer = setTimeout(() => finish(null), 400);
+      window.postMessage(
+        {
+          source: "codeluma-lms-content",
+          type: "READ_LMS_PAGE_INFO",
+          requestId,
+        },
+        "*"
+      );
+    });
+  }
+
+  async function refreshLmsPageInfo() {
+    const info = await requestLmsPageInfo();
+    if (info && info.classCode) {
+      activeLmsClassCode = info.classCode;
+      activeLmsSessionFromReader = info.sessionNumber || null;
+    } else {
+      activeLmsClassCode = "";
+      activeLmsSessionFromReader = null;
+    }
   }
 
   /** Kiểm tra dòng học viên trên bảng LMS đã có nhận xét (Pending / Approved) ở cột Comment chưa. */
@@ -1136,8 +1244,12 @@
     );
     if (!hasReviewHeader) return;
 
-    const matched = currentQueue
-      ? findMatchingStudent(lmsStudentName, currentQueue)
+    const effectiveQueue =
+      currentQueue && isQueueForCurrentLmsClass(currentQueue)
+        ? currentQueue
+        : null;
+    const matched = effectiveQueue
+      ? findMatchingStudent(lmsStudentName, effectiveQueue)
       : null;
     const cpScores = resolveCheckpointScoresForStudent(
       lmsStudentName,
@@ -1146,9 +1258,13 @@
     const hasAutoScores =
       cpScores.practiceScore !== null || cpScores.correctQuestions !== null;
 
-    if (!currentQueue?.students?.length && !hasAutoScores) return;
+    if (!effectiveQueue?.students?.length && !hasAutoScores) {
+      const staleBar = dialog.querySelector(`[${BAR_ATTR}]`);
+      if (staleBar) staleBar.remove();
+      return;
+    }
 
-    const signature = `${lmsStudentName}|${currentQueue?.updatedAt || ""}|${cpScores.practiceScore ?? ""}|${cpScores.correctQuestions ? cpScores.correctQuestions.size : ""}`;
+    const signature = `${lmsStudentName}|${effectiveQueue?.updatedAt || ""}|${activeLmsClassCode}|${cpScores.practiceScore ?? ""}|${cpScores.correctQuestions ? cpScores.correctQuestions.size : ""}`;
     const existingBar = dialog.querySelector(`[${BAR_ATTR}]`);
     if (existingBar && existingBar.getAttribute("data-sig") === signature) {
       return;
@@ -1157,9 +1273,9 @@
 
     const activeSession = detectActiveLmsSessionNumber();
     const sessionMismatch =
-      Boolean(currentQueue?.sessionNumber) &&
+      Boolean(effectiveQueue?.sessionNumber) &&
       Boolean(activeSession) &&
-      Number(currentQueue.sessionNumber) !== Number(activeSession);
+      Number(effectiveQueue.sessionNumber) !== Number(activeSession);
     const alreadySavedOnLms =
       lmsCompletedStudentKeys.has(normalizeText(lmsStudentName)) ||
       lmsCompletedStudentKeys.has(stripDiacritics(lmsStudentName));
@@ -1201,7 +1317,7 @@
     });
 
     const badge = document.createElement("span");
-    badge.textContent = `🚀 CodeLuma${currentQueue?.classCode ? ` · ${currentQueue.classCode}` : ""}${currentQueue?.sessionNumber ? ` · Buổi ${currentQueue.sessionNumber}` : ""}`;
+    badge.textContent = `🚀 CodeLuma${effectiveQueue?.classCode ? ` · ${effectiveQueue.classCode}` : ""}${effectiveQueue?.sessionNumber ? ` · Buổi ${effectiveQueue.sessionNumber}` : ""}`;
     Object.assign(badge.style, {
       background: alreadySavedOnLms ? "#059669" : "#4f46e5",
       color: "#ffffff",
@@ -1229,7 +1345,7 @@
 
     if (sessionMismatch) {
       const warn = document.createElement("span");
-      warn.textContent = `⚠️ LMS: Buổi ${activeSession} ≠ CodeLuma: Buổi ${currentQueue.sessionNumber}`;
+      warn.textContent = `⚠️ LMS: Buổi ${activeSession} ≠ CodeLuma: Buổi ${effectiveQueue.sessionNumber}`;
       Object.assign(warn.style, {
         background: "#fef3c7",
         color: "#b45309",
@@ -1274,7 +1390,7 @@
       flexWrap: "wrap",
     });
 
-    if (!selectedStudent && currentQueue?.students?.length) {
+    if (!selectedStudent && effectiveQueue?.students?.length) {
       const select = document.createElement("select");
       Object.assign(select.style, {
         height: "32px",
@@ -1289,7 +1405,7 @@
       defaultOpt.value = "";
       defaultOpt.textContent = "-- Chọn học viên CodeLuma --";
       select.appendChild(defaultOpt);
-      currentQueue.students.forEach((s, idx) => {
+      effectiveQueue.students.forEach((s, idx) => {
         const opt = document.createElement("option");
         opt.value = String(idx);
         opt.textContent = `${s.studentName} (${describeStudentPayload(s, null)})`;
@@ -1299,7 +1415,7 @@
         const idx = Number(select.value);
         selectedStudent =
           select.value !== "" && !Number.isNaN(idx)
-            ? currentQueue.students[idx]
+            ? effectiveQueue.students[idx]
             : null;
         const canFill = Boolean(selectedStudent || hasAutoScores);
         fillBtn.disabled = !canFill;
@@ -1375,8 +1491,10 @@
 
     const activeSession = detectActiveLmsSessionNumber();
     const hasQueue = Boolean(currentQueue && currentQueue.students?.length);
+    const classMismatch = hasQueue && !isQueueForCurrentLmsClass(currentQueue);
     const sessionMismatch =
       hasQueue &&
+      !classMismatch &&
       Boolean(currentQueue.sessionNumber) &&
       Boolean(activeSession) &&
       Number(currentQueue.sessionNumber) !== Number(activeSession);
@@ -1394,7 +1512,7 @@
 
       const existingBadge = row.querySelector(`[${ROW_BADGE_ATTR}]`);
 
-      if (!hasQueue || sessionMismatch) {
+      if (!hasQueue || classMismatch || sessionMismatch) {
         if (existingBadge) existingBadge.remove();
         continue;
       }
@@ -1506,8 +1624,8 @@
     return "";
   }
 
-  /** Yêu cầu lms-page-reader.js (MAIN world) đọc trọn bộ lớp + các buổi đã nhận xét từ React props. */
-  function requestFullLmsRosterFromReader() {
+  /** Yêu cầu lms-page-reader.js (MAIN world) đọc trọn bộ lớp + các buổi từ React props. */
+  function requestFullLmsRosterFromReader(options = {}) {
     const requestId = `full-roster-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     return new Promise((resolve) => {
       let done = false;
@@ -1538,6 +1656,7 @@
           source: "codeluma-lms-content",
           type: "READ_FULL_LMS_ROSTER",
           requestId,
+          includeAllSlots: Boolean(options && options.includeAllSlots),
         },
         "*"
       );
@@ -1545,9 +1664,9 @@
   }
 
   /** Đọc toàn bộ danh sách học viên + điểm danh + nhận xét đã lưu + Sản phẩm trên bảng LMS đang mở. */
-  async function extractCurrentLmsRoster() {
-    // Ưu tiên đọc trực tiếp từ React props (lấy chuẩn mã lớp, khóa học, nội dung bài học & TẤT CẢ nhận xét đã lưu)
-    const rich = await requestFullLmsRosterFromReader();
+  async function extractCurrentLmsRoster(options = {}) {
+    // Ưu tiên đọc trực tiếp từ React props (lấy chuẩn mã lớp, khóa học, nội dung bài học & TẤT CẢ nhận xét/buổi)
+    const rich = await requestFullLmsRosterFromReader(options);
     if (rich && Array.isArray(rich.students) && rich.students.length > 0) {
       return rich;
     }
@@ -1603,8 +1722,9 @@
   }
 
   /**
-   * Gắn nút "📥 Đưa lớp (X HV) sang Dạy thay (CodeLuma)" nổi bật ngay phía trên bảng học viên
-   * (trong khung trắng bên phải, ngay cạnh bộ lọc lớp) để giáo viên nhìn thấy ngay lập tức.
+   * Gắn thanh nút thao tác nhanh ngay phía trên bảng học viên LMS:
+   * - "📥 Dạy thay": luôn hiển thị để kéo lớp sang mục Lớp dạy thay trên CodeLuma.
+   * - "➕ Tạo lớp": CHỈ hiển thị khi đang ở Buổi 1, kéo cả 14 buổi + danh sách HV sang CodeLuma mở lớp cố định mới.
    */
   function renderTableActionBar() {
     const studentTable = Array.from(
@@ -1626,7 +1746,8 @@
     }
 
     const activeSession = detectActiveLmsSessionNumber();
-    const sig = `${studentRowCount}|${activeSession || ""}`;
+    const isFirstSession = Number(activeSession) === 1;
+    const sig = `${studentRowCount}|${activeSession || ""}|${isFirstSession ? "1" : "0"}`;
     if (
       existing &&
       existing.getAttribute("data-sig") === sig &&
@@ -1643,29 +1764,69 @@
       display: "flex",
       alignItems: "center",
       justifyContent: "flex-end",
+      flexWrap: "wrap",
       gap: "8px",
       margin: "6px 0 10px 0",
       fontFamily: "Inter, system-ui, -apple-system, sans-serif",
     });
 
-    const exportBtn = document.createElement("button");
-    exportBtn.type = "button";
-    exportBtn.textContent = `📥 Đưa lớp (${studentRowCount} HV) sang Dạy thay (CodeLuma)`;
-    exportBtn.title =
-      "Kéo nhanh danh sách học viên, điểm danh, nội dung bài học và toàn bộ nhận xét đã lưu sang mục Lớp dạy thay trên CodeLuma";
-    Object.assign(exportBtn.style, {
+    const baseBtnStyle = {
       display: "inline-flex",
       alignItems: "center",
       gap: "6px",
       height: "34px",
       padding: "0 14px",
       borderRadius: "8px",
-      border: "1px solid #4f46e5",
-      background: "linear-gradient(90deg, #4f46e5 0%, #6366f1 100%)",
       color: "#ffffff",
       fontSize: "13px",
       fontWeight: "600",
       cursor: "pointer",
+    };
+
+    if (isFirstSession) {
+      const createClassBtn = document.createElement("button");
+      createClassBtn.type = "button";
+      createClassBtn.textContent = "➕ Tạo lớp";
+      createClassBtn.title = `Tạo lớp cố định mới (${studentRowCount} HV) trên CodeLuma kèm giáo án đầy đủ các buổi & tài khoản học viên`;
+      Object.assign(createClassBtn.style, baseBtnStyle, {
+        border: "1px solid #059669",
+        background: "linear-gradient(90deg, #059669 0%, #10b981 100%)",
+        boxShadow: "0 2px 8px rgba(5, 150, 105, 0.25)",
+      });
+
+      createClassBtn.addEventListener("click", async () => {
+        const origLabel = createClassBtn.textContent;
+        createClassBtn.disabled = true;
+        createClassBtn.style.opacity = "0.75";
+        createClassBtn.textContent = "⏳ Đang đọc lớp...";
+        const roster = await extractCurrentLmsRoster({ includeAllSlots: true });
+        chrome.runtime.sendMessage(
+          {
+            type: "CODELUMA_EXPORT_ROSTER",
+            target: "create_class",
+            payload: roster,
+          },
+          () => {
+            createClassBtn.disabled = false;
+            createClassBtn.style.opacity = "1";
+            createClassBtn.textContent = "✓ Đã mở CodeLuma!";
+            setTimeout(() => {
+              createClassBtn.textContent = origLabel;
+            }, 2200);
+          }
+        );
+      });
+
+      bar.appendChild(createClassBtn);
+    }
+
+    const exportBtn = document.createElement("button");
+    exportBtn.type = "button";
+    exportBtn.textContent = "📥 Dạy thay";
+    exportBtn.title = `Kéo nhanh lớp (${studentRowCount} HV), điểm danh, nội dung bài học và nhận xét đã lưu sang mục Lớp dạy thay trên CodeLuma`;
+    Object.assign(exportBtn.style, baseBtnStyle, {
+      border: "1px solid #4f46e5",
+      background: "linear-gradient(90deg, #4f46e5 0%, #6366f1 100%)",
       boxShadow: "0 2px 8px rgba(79, 70, 229, 0.25)",
     });
 
@@ -1673,10 +1834,14 @@
       const origLabel = exportBtn.textContent;
       exportBtn.disabled = true;
       exportBtn.style.opacity = "0.75";
-      exportBtn.textContent = "⏳ Đang đọc danh sách & nhận xét...";
-      const roster = await extractCurrentLmsRoster();
+      exportBtn.textContent = "⏳ Đang đọc lớp...";
+      const roster = await extractCurrentLmsRoster({ includeAllSlots: false });
       chrome.runtime.sendMessage(
-        { type: "CODELUMA_EXPORT_ROSTER", payload: roster },
+        {
+          type: "CODELUMA_EXPORT_ROSTER",
+          target: "substitute",
+          payload: roster,
+        },
         () => {
           exportBtn.disabled = false;
           exportBtn.style.opacity = "1";
@@ -1692,12 +1857,12 @@
     studentTable.insertAdjacentElement("beforebegin", bar);
   }
 
-  /** Thanh trạng thái nổi gọn góc dưới-trái — hiển thị tiến độ hàng đợi CodeLuma -> LMS. */
+  /** Thanh trạng thái nổi gọn góc dưới-trái — chỉ hiển thị khi đang mở ĐÚNG lớp của hàng đợi CodeLuma. */
   function renderFloatingStatus() {
     const existing = document.getElementById(STATUS_PILL_ID);
     const hasQueue = Boolean(currentQueue && currentQueue.students?.length);
 
-    if (!hasQueue) {
+    if (!hasQueue || !isQueueForCurrentLmsClass(currentQueue)) {
       if (existing) existing.remove();
       return;
     }
@@ -1712,7 +1877,7 @@
       Boolean(activeSession) &&
       Number(currentQueue.sessionNumber) !== Number(activeSession);
 
-    const sig = `q|${currentQueue.classCode || ""}|${currentQueue.sessionNumber || ""}|${activeSession || ""}|${total}|${remaining}`;
+    const sig = `q|${currentQueue.classCode || ""}|${activeLmsClassCode}|${currentQueue.sessionNumber || ""}|${activeSession || ""}|${total}|${remaining}`;
     if (existing && existing.getAttribute("data-sig") === sig) {
       return;
     }
@@ -1817,7 +1982,11 @@
    * giây rồi mới xóa.
    */
   function scheduleAutoClearIfComplete() {
-    if (!isQueueComplete(currentQueue) || hasOpenDialog()) {
+    if (
+      !isQueueForCurrentLmsClass(currentQueue) ||
+      !isQueueComplete(currentQueue) ||
+      hasOpenDialog()
+    ) {
       if (autoClearTimer) {
         clearTimeout(autoClearTimer);
         autoClearTimer = null;
@@ -1860,7 +2029,7 @@
   }
 
   async function scanPageWithProducts() {
-    await refreshStudentProductsCache();
+    await Promise.all([refreshLmsPageInfo(), refreshStudentProductsCache()]);
     scanPage();
   }
 

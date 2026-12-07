@@ -1,6 +1,15 @@
+import {
+  BookOpen,
+  GraduationCap,
+  Repeat,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 
+import { StudioFadeIn } from "@/components/motion/studio-motion";
 import { PageHeader } from "@/components/page-header";
+import { ProductTutorialTv } from "@/components/product-tutorial-tv";
 import { StatCard } from "@/components/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +23,10 @@ import type { Class, Course } from "@/lib/types";
 import { ClassForm, type CourseOption } from "./class-form";
 import { ClassList, type ClassItem } from "./class-list";
 import { CourseForm } from "./course-form";
+import {
+  type CurriculumClassChoice,
+  LmsImportClassDialog,
+} from "./lms-import-class-dialog";
 import { type ExistingReview, isHandled } from "./sessions/[id]/review-status";
 
 export const metadata = { title: "Lớp học — CodeLuma" };
@@ -31,8 +44,12 @@ function nextClassCode(courseCode: string, classes: ClassRow[]): string {
   return `${courseCode}${String(next).padStart(2, "0")}`;
 }
 
-export default async function TeacherDashboard() {
-  const supabase = await createClient();
+export default async function TeacherDashboard({
+  searchParams,
+}: {
+  searchParams: Promise<{ import?: string }>;
+}) {
+  const [supabase, sp] = await Promise.all([createClient(), searchParams]);
 
   // Gom cả 4 query ban đầu vào Promise.all song song để không tăng roundtrip.
   const [
@@ -46,7 +63,9 @@ export default async function TeacherDashboard() {
       .from("classes")
       .select("*, enrollments(count)")
       .order("class_code"),
-    supabase.from("sessions").select("id, class_id, session_number, review_context"),
+    supabase
+      .from("sessions")
+      .select("id, class_id, session_number, content, review_context"),
     listSubstituteClasses(),
   ]);
 
@@ -57,6 +76,15 @@ export default async function TeacherDashboard() {
     string,
     { id: string; review_context?: string | null }
   >();
+  const filledSessionsCountByClass = new Map<string, number>();
+  for (const s of sessionsData ?? []) {
+    if (s.content && s.content.trim()) {
+      filledSessionsCountByClass.set(
+        s.class_id,
+        (filledSessionsCountByClass.get(s.class_id) ?? 0) + 1
+      );
+    }
+  }
   for (const cls of classes) {
     const last = (sessionsData ?? []).find(
       (s) => s.class_id === cls.id && s.session_number === cls.total_sessions
@@ -117,70 +145,115 @@ export default async function TeacherDashboard() {
     };
   });
 
+  const curriculumClasses: CurriculumClassChoice[] = classes.map((cls) => {
+    const course = courses.find((c) => c.id === cls.course_id);
+    return {
+      id: cls.id,
+      classCode: cls.class_code,
+      courseId: cls.course_id,
+      courseCode: course?.code ?? "",
+      totalSessions: cls.total_sessions,
+      filledSessionsCount: filledSessionsCountByClass.get(cls.id) ?? 0,
+    };
+  });
+  const existingClassCodes = classes.map((c) => c.class_code);
+
   const totalStudents = classItems.reduce((sum, c) => sum + c.studentCount, 0);
   const activeCount = classItems.filter((c) => !c.completed).length;
   const completedCount = classItems.length - activeCount;
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title="Khóa học & lớp"
-        description="Quản lý các khóa học và lớp bạn đang dạy"
-        action={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              asChild
-              variant="outline"
-              className="cursor-pointer border-indigo-500/40 bg-indigo-500/5 text-indigo-700 hover:bg-indigo-500/15 dark:text-indigo-300"
-            >
-              <Link href="/teacher/substitute" prefetch={true}>
-                <span>🔄 Dạy thay</span>
-                {substituteClasses.length > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className="ml-1.5 rounded-full px-1.5 py-0 text-[10px]"
-                  >
-                    {substituteClasses.length}
-                  </Badge>
-                )}
-              </Link>
-            </Button>
-            <CourseForm />
-            <ClassForm courses={courseOptions} />
-          </div>
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Khóa học"
-          value={courses.length}
-          hint="Chương trình đang dạy"
-        />
-        <StatCard
-          label="Lớp đang học"
-          value={activeCount}
-          hint={
-            completedCount > 0
-              ? `${completedCount} lớp đã hoàn thành`
-              : "Lớp đang mở"
+      <StudioFadeIn>
+        <PageHeader
+          eyebrow={
+            <>
+              <Sparkles className="size-3" />
+              Không gian giảng dạy
+            </>
+          }
+          title="Khóa học & lớp học"
+          description="Quản lý lộ trình khóa học, tiến độ buổi học và nhận xét học viên"
+          action={
+            <div className="flex flex-wrap gap-2">
+              <ProductTutorialTv />
+              <Button
+                asChild
+                variant="outline"
+                className="border-indigo-500/35 bg-indigo-500/8 text-indigo-700 hover:bg-indigo-500/15 dark:border-indigo-400/30 dark:text-indigo-300"
+              >
+                <Link href="/teacher/substitute" prefetch={true}>
+                  <Repeat className="size-4" />
+                  <span>Dạy thay</span>
+                  {substituteClasses.length > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="ml-1 rounded-full bg-indigo-500/15 px-1.5 py-0 text-[10px] font-semibold text-indigo-700 dark:text-indigo-200"
+                    >
+                      {substituteClasses.length}
+                    </Badge>
+                  )}
+                </Link>
+              </Button>
+              <CourseForm />
+              <ClassForm courses={courseOptions} />
+              <LmsImportClassDialog
+                courses={courseOptions}
+                curriculumClasses={curriculumClasses}
+                existingClassCodes={existingClassCodes}
+                autoImportFromLms={sp.import === "lms"}
+              />
+            </div>
           }
         />
-        <StatCard
-          label="Học viên"
-          value={totalStudents}
-          hint="Tổng trên tất cả các lớp"
-        />
-      </div>
+      </StudioFadeIn>
+
+      <StudioFadeIn delay={0.05}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StatCard
+            label="Khóa học"
+            value={courses.length}
+            hint="Chương trình đang giảng dạy"
+            tone="indigo"
+            icon={<BookOpen className="size-4" />}
+          />
+          <StatCard
+            label="Lớp đang học"
+            value={activeCount}
+            hint={
+              completedCount > 0
+                ? `${completedCount} lớp đã hoàn thành`
+                : "Lớp đang hoạt động"
+            }
+            tone="emerald"
+            icon={<GraduationCap className="size-4" />}
+          />
+          <StatCard
+            label="Học viên"
+            value={totalStudents}
+            hint="Tổng sĩ số trên tất cả các lớp"
+            tone="amber"
+            icon={<Users className="size-4" />}
+          />
+        </div>
+      </StudioFadeIn>
 
       {courses.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-10 text-center">
-          <p className="font-medium">Chưa có khóa học nào</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-            Tạo khóa học đầu tiên (VD: JSB — JavaScript Basic) bằng form bên
-            dưới, sau đó mở lớp để học viên tham gia.
-          </p>
-        </div>
+        <StudioFadeIn delay={0.08}>
+          <div className="glass-card flex flex-col items-center justify-center px-6 py-12 text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/empty-studio-blueprint.jpg"
+              alt="Chưa có khóa học nào"
+              className="animate-studio-float mb-4 size-36 rounded-2xl object-cover shadow-md ring-1 ring-border/60"
+            />
+            <p className="text-base font-semibold">Chưa có khóa học nào</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+              Tạo khóa học đầu tiên (VD: JSB — JavaScript Basic) ở góc trên phải,
+              sau đó mở lớp để học viên tham gia.
+            </p>
+          </div>
+        </StudioFadeIn>
       ) : (
         <ClassList classes={classItems} />
       )}

@@ -5,10 +5,32 @@ import { revalidatePath } from "next/cache";
 import { academicLevelLabel } from "@/lib/academic-levels";
 import { getAiConfig } from "@/lib/actions/api-key";
 import { AiServiceError, callAiService } from "@/lib/ai-client";
-import type { FinalPresentationEvaluation } from "@/lib/presentation-evaluation";
+import {
+  type FinalPresentationEvaluation,
+  splitObservationsByPolarity,
+} from "@/lib/presentation-evaluation";
+import {
+  mergeStudentNotes,
+  type SessionReviewDraftsMap,
+} from "@/lib/review-drafts";
 import { isSubstituteSession } from "@/lib/session-substitute";
+import { splitSpckNotesByPolarity } from "@/lib/spck-evaluation";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
+
+function isMissingStudentNoteColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("student_note") &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache"))
+  );
+}
 
 export async function saveReview(
   _prev: ActionResult,
@@ -42,20 +64,35 @@ export async function saveReview(
   const aiComment = isAbsent
     ? ""
     : String(formData.get("ai_comment") ?? "").trim();
+  const studentNote = isAbsent
+    ? ""
+    : String(formData.get("student_note") ?? "").trim();
 
-  const { error } = await supabase.from("student_reviews").upsert(
+  const basePayload = {
+    session_id: sessionId,
+    student_id: studentId,
+    strengths,
+    improvements,
+    ai_generated_comment: aiComment || null,
+    is_absent: isAbsent,
+    is_makeup_done: isMakeupDone,
+    created_by: user.id,
+  };
+
+  let { error } = await supabase.from("student_reviews").upsert(
     {
-      session_id: sessionId,
-      student_id: studentId,
-      strengths,
-      improvements,
-      ai_generated_comment: aiComment || null,
-      is_absent: isAbsent,
-      is_makeup_done: isMakeupDone,
-      created_by: user.id,
+      ...basePayload,
+      student_note: studentNote || null,
     },
     { onConflict: "session_id,student_id" }
   );
+  if (isMissingStudentNoteColumnError(error)) {
+    // Graceful fallback nếu DB live chưa kịp áp migration thêm cột student_note.
+    const retry = await supabase
+      .from("student_reviews")
+      .upsert(basePayload, { onConflict: "session_id,student_id" });
+    error = retry.error;
+  }
   if (error) {
     return { error: `Không lưu được nhận xét: ${error.message}` };
   }
@@ -94,6 +131,7 @@ interface ApplyRow {
   improvements: string[];
   ai_generated_comment: string | null;
   is_absent: boolean;
+  student_note?: string | null;
 }
 
 export interface ApplyFromSessionResult {
@@ -104,6 +142,10 @@ export interface ApplyFromSessionResult {
   /** Số em AI KHÔNG viết được (thường là hết lượt Gemini) — để trống, GV đổi
    *  key rồi bấm "AI tạo nhận xét" ở từng em. */
   aiFailed: number;
+  /** Ghi chú riêng sau khi gộp theo từng studentId (để client đồng bộ localStorage). */
+  appliedStudentNotes?: Record<string, string>;
+  /** Quan sát SPCK sau khi gộp theo từng studentId (khi là buổi làm đồ án). */
+  appliedSpckNotes?: Record<string, string[]>;
   error?: string;
 }
 
@@ -112,12 +154,12 @@ export interface ApplyFromSessionResult {
  * gọi AI viết nhận xét cho từng em (yêu cầu user 2026-08-06).
  *
  * Luật đã chốt:
- * - GỘP chứ không ghi đè: thứ GV đã tích ở buổi này được giữ, chỉ thêm mục mới
- *   từ buổi nguồn.
- * - Chỉ copy điểm mạnh / cần cải thiện. KHÔNG copy câu nhận xét gửi phụ huynh
- *   của buổi nguồn (nó nói về nội dung buổi đó, dán sang là sai bài). Xếp loại
- *   học lực KHÔNG cần copy nữa — từ 2026-08-28 nó tích 1 lần ở cấp LỚP
- *   (`enrollments.academic_level`), đã dùng chung cho mọi buổi sẵn rồi.
+ * - GỘP chứ không ghi đè: thứ GV đã tích ở buổi này (kể cả quan sát SPCK và ghi
+ *   chú riêng chưa bấm Lưu từng em) được giữ nguyên, chỉ thêm mục mới từ buổi nguồn.
+ * - Chỉ copy điểm mạnh / cần cải thiện / quan sát SPCK / ghi chú riêng. KHÔNG copy
+ *   câu nhận xét gửi phụ huynh của buổi nguồn (nó nói về nội dung buổi đó, dán sang
+ *   là sai bài). Xếp loại học lực KHÔNG cần copy nữa — từ 2026-08-28 nó tích 1 lần
+ *   ở cấp LỚP (`enrollments.academic_level`), đã dùng chung cho mọi buổi sẵn rồi.
  * - Bỏ qua em đã đánh VẮNG ở buổi này, và em vắng/trống tích ở buổi nguồn.
  *
  * 🔴 LƯU TÍCH CHỌN TRƯỚC, gọi AI SAU — và mỗi em một lời gọi độc lập
@@ -129,6 +171,10 @@ export interface ApplyFromSessionResult {
 export async function applyReviewsFromSession(input: {
   sessionId: string;
   sourceSessionId: string;
+  /** Bản nháp chưa bấm Lưu từng em ở buổi hiện tại (quan sát SPCK / kiểm tra / ghi chú riêng). */
+  currentDrafts?: SessionReviewDraftsMap;
+  /** Bản nháp dự phòng ở buổi nguồn (cho buổi chấm trước khi có cột DB `student_note`). */
+  sourceDrafts?: SessionReviewDraftsMap;
 }): Promise<ApplyFromSessionResult> {
   const empty = { applied: 0, generated: 0, aiFailed: 0 };
   const supabase = await createClient();
@@ -172,8 +218,8 @@ export async function applyReviewsFromSession(input: {
 
   const [
     { data: enrollments },
-    { data: sourceRows },
-    { data: currentRows },
+    sourceRowsRes,
+    currentRowsRes,
     { data: priorRows },
     { data: projectsRows },
   ] = await Promise.all([
@@ -184,11 +230,15 @@ export async function applyReviewsFromSession(input: {
       .order("joined_at"),
     supabase
       .from("student_reviews")
-      .select("student_id, strengths, improvements, ai_generated_comment, is_absent")
+      .select(
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note"
+      )
       .eq("session_id", input.sourceSessionId),
     supabase
       .from("student_reviews")
-      .select("student_id, strengths, improvements, ai_generated_comment, is_absent")
+      .select(
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note"
+      )
       .eq("session_id", input.sessionId),
     // Lời văn các buổi TRƯỚC để AI không lặp cách diễn đạt.
     supabase
@@ -205,6 +255,30 @@ export async function applyReviewsFromSession(input: {
       .eq("class_id", sessionData.class_id),
   ]);
 
+  let sourceRows = sourceRowsRes.data as ApplyRow[] | null;
+  let currentRows = currentRowsRes.data as ApplyRow[] | null;
+  if (
+    isMissingStudentNoteColumnError(sourceRowsRes.error) ||
+    isMissingStudentNoteColumnError(currentRowsRes.error)
+  ) {
+    const [fallbackSource, fallbackCurrent] = await Promise.all([
+      supabase
+        .from("student_reviews")
+        .select(
+          "student_id, strengths, improvements, ai_generated_comment, is_absent"
+        )
+        .eq("session_id", input.sourceSessionId),
+      supabase
+        .from("student_reviews")
+        .select(
+          "student_id, strengths, improvements, ai_generated_comment, is_absent"
+        )
+        .eq("session_id", input.sessionId),
+    ]);
+    sourceRows = (fallbackSource.data ?? []) as ApplyRow[];
+    currentRows = (fallbackCurrent.data ?? []) as ApplyRow[];
+  }
+
   const students = ((enrollments ?? []) as unknown as {
     profiles: { id: string; full_name: string } | null;
     academic_level: string | null;
@@ -220,10 +294,10 @@ export async function applyReviewsFromSession(input: {
   }
 
   const sourceByStudent = new Map(
-    ((sourceRows ?? []) as ApplyRow[]).map((r) => [r.student_id, r])
+    (sourceRows ?? []).map((r) => [r.student_id, r])
   );
   const currentByStudent = new Map(
-    ((currentRows ?? []) as ApplyRow[]).map((r) => [r.student_id, r])
+    (currentRows ?? []).map((r) => [r.student_id, r])
   );
 
   const priorCommentsByStudent = new Map<string, string[]>();
@@ -249,12 +323,13 @@ export async function applyReviewsFromSession(input: {
     }[]).map((p) => [p.student_id, p])
   );
 
-  // --- Bước 1: gộp tích chọn rồi lưu (không đụng Gemini) ---
+  // --- Bước 1: gộp tích chọn + quan sát SPCK + ghi chú riêng rồi lưu (không đụng Gemini) ---
   const toUpsert: {
     session_id: string;
     student_id: string;
     strengths: string[];
     improvements: string[];
+    student_note: string | null;
     is_absent: boolean;
     created_by: string;
   }[] = [];
@@ -263,35 +338,93 @@ export async function applyReviewsFromSession(input: {
     studentName: string;
     strengths: string[];
     improvements: string[];
+    studentNote: string;
     academicLevel: string | null;
     hasComment: boolean;
   }[] = [];
+  const appliedStudentNotes: Record<string, string> = {};
+  const appliedSpckNotes: Record<string, string[]> = {};
 
   for (const student of students) {
     const current = currentByStudent.get(student.id) ?? null;
     if (current?.is_absent) continue; // đã đánh vắng buổi này — không nhận xét
 
-    const source = sourceByStudent.get(student.id);
-    if (!source || source.is_absent) continue;
+    const source = sourceByStudent.get(student.id) ?? null;
+    if (source?.is_absent) continue;
+
+    const currentDraft = input.currentDrafts?.[student.id];
+    const sourceDraft = input.sourceDrafts?.[student.id];
+
+    let sourceStrengths = source?.strengths ?? [];
+    let sourceImprovements = source?.improvements ?? [];
+    if (sessionData.is_project_period && sourceDraft?.spckNotes?.length) {
+      const split = splitSpckNotesByPolarity(sourceDraft.spckNotes);
+      sourceStrengths = mergeUnique(sourceStrengths, split.strengths);
+      sourceImprovements = mergeUnique(sourceImprovements, split.improvements);
+    } else if (
+      !sessionData.is_project_period &&
+      sessionData.is_periodic_test &&
+      sourceDraft?.observations?.length
+    ) {
+      const split = splitObservationsByPolarity(sourceDraft.observations);
+      sourceStrengths = mergeUnique(sourceStrengths, split.strengths);
+      sourceImprovements = mergeUnique(sourceImprovements, split.improvements);
+    }
+    const sourceStudentNote =
+      (source?.student_note ?? "").trim() ||
+      (sourceDraft?.studentNote ?? "").trim();
+
     if (
-      source.strengths.length === 0 &&
-      source.improvements.length === 0 &&
-      !source.ai_generated_comment
+      sourceStrengths.length === 0 &&
+      sourceImprovements.length === 0 &&
+      !sourceStudentNote &&
+      !source?.ai_generated_comment
     ) {
       continue;
     }
 
-    const strengths = mergeUnique(current?.strengths ?? [], source.strengths);
-    const improvements = mergeUnique(
-      current?.improvements ?? [],
-      source.improvements
+    let currentStrengths = current?.strengths ?? [];
+    let currentImprovements = current?.improvements ?? [];
+    if (sessionData.is_project_period && currentDraft?.spckNotes?.length) {
+      const split = splitSpckNotesByPolarity(currentDraft.spckNotes);
+      currentStrengths = mergeUnique(currentStrengths, split.strengths);
+      currentImprovements = mergeUnique(currentImprovements, split.improvements);
+    } else if (
+      !sessionData.is_project_period &&
+      sessionData.is_periodic_test &&
+      currentDraft?.observations?.length
+    ) {
+      const split = splitObservationsByPolarity(currentDraft.observations);
+      currentStrengths = mergeUnique(currentStrengths, split.strengths);
+      currentImprovements = mergeUnique(currentImprovements, split.improvements);
+    }
+    const currentStudentNote =
+      (currentDraft?.studentNote ?? "").trim() ||
+      (current?.student_note ?? "").trim();
+
+    const strengths = mergeUnique(currentStrengths, sourceStrengths);
+    const improvements = mergeUnique(currentImprovements, sourceImprovements);
+    const studentNote = mergeStudentNotes(
+      currentStudentNote,
+      sourceStudentNote
     );
+
+    if (studentNote) {
+      appliedStudentNotes[student.id] = studentNote;
+    }
+    if (sessionData.is_project_period) {
+      const spckMerged = mergeUnique(strengths, improvements);
+      if (spckMerged.length > 0) {
+        appliedSpckNotes[student.id] = spckMerged;
+      }
+    }
 
     toUpsert.push({
       session_id: input.sessionId,
       student_id: student.id,
       strengths,
       improvements,
+      student_note: studentNote || null,
       is_absent: false,
       created_by: user.id,
     });
@@ -300,6 +433,7 @@ export async function applyReviewsFromSession(input: {
       studentName: student.full_name,
       strengths,
       improvements,
+      studentNote,
       academicLevel: student.academic_level,
       hasComment: Boolean(current?.ai_generated_comment),
     });
@@ -312,9 +446,23 @@ export async function applyReviewsFromSession(input: {
     };
   }
 
-  const { error: upsertError } = await supabase
+  let { error: upsertError } = await supabase
     .from("student_reviews")
     .upsert(toUpsert, { onConflict: "session_id,student_id" });
+  if (isMissingStudentNoteColumnError(upsertError)) {
+    const fallbackRows = toUpsert.map((row) => ({
+      session_id: row.session_id,
+      student_id: row.student_id,
+      strengths: row.strengths,
+      improvements: row.improvements,
+      is_absent: row.is_absent,
+      created_by: row.created_by,
+    }));
+    const retry = await supabase
+      .from("student_reviews")
+      .upsert(fallbackRows, { onConflict: "session_id,student_id" });
+    upsertError = retry.error;
+  }
   if (upsertError) {
     return { ...empty, error: `Không lưu được nhận xét: ${upsertError.message}` };
   }
@@ -341,24 +489,28 @@ export async function applyReviewsFromSession(input: {
     const results = await Promise.allSettled(
       needComment.map(async (a) => {
         const proj = projectByStudent.get(a.studentId);
+        const mergedNotes = mergeUnique(a.strengths, a.improvements);
         const data = await callAiService<{ comment: string }>("/generate-review", {
           api_key: aiConfig.api_key,
           provider: aiConfig.provider,
           student_name: a.studentName,
           session_title: sessionTitle,
           session_content: sessionData.content ?? "",
-          strengths: a.strengths,
-          improvements: a.improvements,
+          strengths: sessionData.is_project_period ? [] : a.strengths,
+          improvements: sessionData.is_project_period ? [] : a.improvements,
           course_name: courseName || null,
           session_number: sessionData.session_number,
           project_name: proj?.name || null,
           project_description: proj?.description || null,
           project_features: proj?.features ?? [],
           session_context: sessionData.review_context || null,
+          student_note: a.studentNote || null,
           is_periodic_test: sessionData.is_periodic_test,
-          test_process_notes: [],
+          test_process_notes: sessionData.is_periodic_test ? mergedNotes : [],
           is_project_period: sessionData.is_project_period,
-          project_progress_notes: [],
+          project_progress_notes: sessionData.is_project_period
+            ? mergedNotes
+            : [],
           previous_comment: null,
           prior_comments: (priorCommentsByStudent.get(a.studentId) ?? []).slice(
             -MAX_PRIOR_COMMENTS
@@ -394,6 +546,8 @@ export async function applyReviewsFromSession(input: {
     applied: toUpsert.length,
     generated: comments.length,
     aiFailed: needComment.length - comments.length,
+    appliedStudentNotes,
+    appliedSpckNotes,
     ...(!aiConfig.ok && needComment.length > 0 ? { error: aiConfig.error } : {}),
   };
 }

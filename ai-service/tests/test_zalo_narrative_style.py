@@ -141,3 +141,15 @@ def test_zalo_route_adds_saved_comments_only_in_narrative_style(monkeypatch) -> 
 
     assert "Em hay giơ tay phát biểu." not in prompts_seen[0]
     assert "nhận xét đã gửi: Em hay giơ tay phát biểu." in prompts_seen[1]
+
+
+def test_should_prefer_collective_opening_and_avoid_repeating_cac_em() -> None:
+    prompt = _build(narrative_style=True)
+
+    assert "Ưu tiên mở câu (1) bằng chủ ngữ tập thể" in prompt
+    assert "TRÁNH LẶP TỪ 'các em'" in prompt
+    for _data, text in prompts.ZALO_NARRATIVE_FEW_SHOTS:
+        assert not text.startswith("Các em")
+
+    one_on_one = _build(narrative_style=True, is_one_on_one=True)
+    assert "TRÁNH LẶP TỪ 'các em'" not in one_on_one
