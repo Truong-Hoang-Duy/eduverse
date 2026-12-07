@@ -20,9 +20,19 @@
         margin-bottom: 10px;
       }
       .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
         font-weight: 700;
         font-size: 14px;
-        color: #312e81;
+        color: #18181b;
+      }
+      .title-accent {
+        color: #5346e3;
+      }
+      .title-arrow {
+        color: #9ca3af;
+        font-weight: 500;
       }
       .meta {
         font-size: 12px;
@@ -94,7 +104,10 @@
   </head>
   <body>
     <div class="header">
-      <div class="title">🚀 CodeLuma → MindX LMS</div>
+      <div class="title">
+        <img src="icons/icon48.png" alt="CodeLuma" width="22" height="22" style="border-radius: 5.5px; display: block;" />
+        <span>Code<span class="title-accent">Luma</span> <span class="title-arrow">→</span> MindX LMS</span>
+      </div>
     </div>
     <div id="content"></div>
     <script src="popup.js"></script>

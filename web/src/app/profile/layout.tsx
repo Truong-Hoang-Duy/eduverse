@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { requireProfile } from "@/lib/get-profile";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Khung app tách khỏi page (giống (teacher)/(student)) để loading.tsx có chỗ
@@ -15,5 +16,20 @@ export default async function ProfileLayout({
 }) {
   const profile = await requireProfile();
 
-  return <AppShell profile={profile}>{children}</AppShell>;
+  let studentClassIds: string[] = [];
+  if (profile.role === "student") {
+    const supabase = await createClient();
+    const { data: enrollments } = await supabase
+      .from("enrollments")
+      .select("class_id")
+      .eq("student_id", profile.id)
+      .order("joined_at", { ascending: false });
+    studentClassIds = (enrollments ?? []).map((e) => e.class_id);
+  }
+
+  return (
+    <AppShell profile={profile} studentClassIds={studentClassIds}>
+      {children}
+    </AppShell>
+  );
 }

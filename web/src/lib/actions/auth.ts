@@ -114,36 +114,17 @@ async function createUserAndSignIn(
   return null;
 }
 
+/** Chức năng tự đăng ký học viên đã tắt — tài khoản do giáo viên tạo sẵn. */
 export async function signupStudent(
   _prev: ActionResult,
-  formData: FormData
+  _formData: FormData
 ): Promise<ActionResult> {
-  const username = normalizeUsername(formData.get("username"));
-  const fullName = String(formData.get("full_name") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
-  const passwordConfirm = String(formData.get("password_confirm") ?? "");
-  const classCode = String(formData.get("class_code") ?? "").trim().toUpperCase();
-
-  const invalid = validateSignupInput({ username, fullName, password, passwordConfirm });
-  if (invalid) {
-    return { error: invalid };
-  }
-  if (!classCode) {
-    return { error: "Vui lòng chọn lớp của bạn." };
-  }
-  if (await isUsernameTaken(username)) {
-    return { error: `Tên tài khoản "${username}" đã có người dùng, chọn tên khác nhé.` };
-  }
-
-  const failed = await createUserAndSignIn(username, password, {
-    full_name: fullName,
-    role: "student",
-    class_code: classCode,
-  });
-  if (failed) {
-    return failed;
-  }
-  redirect("/");
+  void _prev;
+  void _formData;
+  return {
+    error:
+      "Chức năng tự đăng ký đã tắt. Tài khoản học viên được giáo viên tạo sẵn.",
+  };
 }
 
 export async function signupTeacher(

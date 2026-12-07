@@ -1,8 +1,13 @@
 {
   "manifest_version": 3,
   "name": "CodeLuma → MindX LMS Bridge",
-  "version": "1.2.0",
-  "description": "Chuyển nhận xét 2 chiều giữa CodeLuma và MindX LMS (điền tự động cả 14 buổi, 9 ĐNL, điểm Checkpoint, Khảo sát PH, và kéo nhanh danh sách lớp dạy thay từ LMS sang CodeLuma — giáo viên luôn tự soát và bấm Save).",
+  "version": "1.3.0",
+  "description": "Chuyển nhận xét 2 chiều giữa CodeLuma và MindX LMS (điền tự động cả 14 buổi, 9 ĐNL, điểm Checkpoint, Khảo sát PH, kéo lớp Dạy thay và tạo lớp mới ở Buổi 1 — giáo viên luôn tự soát và bấm Save).",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": ["storage", "tabs"],
   "host_permissions": [
     "https://lms.mindx.edu.vn/*",
@@ -15,7 +20,12 @@
   },
   "action": {
     "default_title": "CodeLuma → MindX LMS",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "content_scripts": [
     {

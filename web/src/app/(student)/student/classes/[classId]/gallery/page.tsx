@@ -129,11 +129,19 @@ export default async function StudentClassGalleryPage({
 
   if (projects.length === 0 && membersWithoutProject.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed p-10 text-center">
-        <p className="font-medium">Chưa có sản phẩm nào trong lớp</p>
-        <p className="mt-1 text-sm text-muted-foreground">
+      <div className="glass-card flex flex-col items-center justify-center px-6 py-12 text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/brand/empty-studio-blueprint.jpg"
+          alt="Chưa có sản phẩm trong lớp"
+          className="animate-studio-float mb-4 size-36 rounded-2xl object-cover shadow-md ring-1 ring-border/60"
+        />
+        <p className="text-base font-semibold">
+          Chưa có sản phẩm nào trong lớp
+        </p>
+        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
           Hãy là người đầu tiên khai báo sản phẩm ở tab &quot;Sản phẩm của
-          tôi&quot;!
+          tôi&quot; để mở màn cho phòng trưng bày nhé!
         </p>
       </div>
     );

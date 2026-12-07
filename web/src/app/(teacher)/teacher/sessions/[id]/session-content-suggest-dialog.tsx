@@ -19,9 +19,17 @@ import { suggestSessionContent } from "@/lib/actions/sessions";
 export function SessionContentSuggestDialog({
   sessionId,
   onApply,
+  customSuggest,
+  initialDraft,
 }: {
   sessionId: string;
   onApply: (content: string) => void;
+  /** Tùy chọn thay thế Server Action mặc định (dùng cho buổi của lớp dạy thay). */
+  customSuggest?: (
+    draftText: string
+  ) => Promise<{ content?: string; error?: string }>;
+  /** Ghi chú sẵn từ ô nội dung (VD giáo án thô kéo từ LMS) để điền sẵn khi mở popup. */
+  initialDraft?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -34,7 +42,9 @@ export function SessionContentSuggestDialog({
     setError("");
     startTransition(async () => {
       try {
-        const res = await suggestSessionContent({ sessionId, draftText: draft });
+        const res = customSuggest
+          ? await customSuggest(draft)
+          : await suggestSessionContent({ sessionId, draftText: draft });
         if (res.error) setError(res.error);
         else setSuggestion(res.content ?? "");
       } catch (err: unknown) {
@@ -70,6 +80,9 @@ export function SessionContentSuggestDialog({
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
+    if (next && !draft.trim() && initialDraft?.trim()) {
+      setDraft(initialDraft.trim());
+    }
     if (!next) {
       setSuggestion("");
       setError("");

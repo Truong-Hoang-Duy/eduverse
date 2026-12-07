@@ -34,6 +34,8 @@ export interface SubstituteReviewEntry {
   is_absent: boolean;
   /** Vắng nhưng đã học bù — chỉ có nghĩa khi is_absent. */
   is_makeup_done?: boolean;
+  /** Ghi chú riêng của GV về em trong buổi học (khi ô tích chưa có). */
+  student_note?: string | null;
 }
 
 export interface SubstituteSession {
@@ -191,6 +193,10 @@ export function sanitizeSubstituteReviews(
       typeof rec.ai_generated_comment === "string" && rec.ai_generated_comment.trim()
         ? rec.ai_generated_comment.trim()
         : null;
+    const studentNote =
+      typeof rec.student_note === "string" && rec.student_note.trim()
+        ? rec.student_note.trim()
+        : null;
     const isAbsent = Boolean(rec.is_absent);
 
     result[studentId] = {
@@ -200,6 +206,7 @@ export function sanitizeSubstituteReviews(
       is_absent: isAbsent,
       // Chỉ ghi khi true — giữ nguyên dạng JSON cũ cho các buổi không học bù.
       ...(isAbsent && rec.is_makeup_done === true ? { is_makeup_done: true } : {}),
+      ...(!isAbsent && studentNote ? { student_note: studentNote } : {}),
     };
   }
 

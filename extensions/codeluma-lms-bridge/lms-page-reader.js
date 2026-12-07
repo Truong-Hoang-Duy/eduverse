@@ -264,13 +264,34 @@
     };
   }
 
+  /** Đọc nhanh mã lớp + số buổi + tổng số buổi đang mở trên LMS (chỉ đọc React props). */
+  function readActiveLmsPageInfo() {
+    const props = findClassCommentsProps();
+    if (!props || !props.detailData) return null;
+    const detail = props.detailData;
+    const sessionNumber =
+      Number(
+        props.slotNo ||
+          (typeof props.slotIndex === "number" ? props.slotIndex + 1 : 0)
+      ) || null;
+    const slots = Array.isArray(detail.slots) ? detail.slots : [];
+    return {
+      classCode: String(detail.name || "").trim(),
+      sessionNumber,
+      totalSessions: slots.length || null,
+    };
+  }
+
   /**
    * Đọc trọn bộ lớp đang mở trên MindX LMS (chỉ đọc từ React props, KHÔNG click/gọi API):
    * - Mã lớp (`detailData.name`), khóa học (`detailData.course.name`), buổi hiện tại (`slotNo`)
    * - Danh sách học viên (chuẩn hóa NFC) + điểm danh + nhận xét Sản phẩm học sinh
-   * - Toàn bộ các buổi đã có nhận xét (kèm nội dung bài học `summary` và nhận xét từng em) + buổi đang mở.
+   * - Các buổi của lớp: mặc định chỉ buổi đang mở + buổi đã có nhận xét (Dạy thay);
+   *   khi `includeAllSlots: true` (Tạo lớp ở Buổi 1) sẽ xuất đầy đủ toàn bộ các buổi (1..N)
+   *   kèm nội dung, hình thức và ngày học.
    */
-  function readFullLmsClassExport() {
+  function readFullLmsClassExport(options = {}) {
+    const includeAllSlots = Boolean(options && options.includeAllSlots);
     const props = findClassCommentsProps();
     if (!props || !props.detailData) return null;
 
@@ -358,8 +379,9 @@
         (s) => Boolean(s.comment) || Boolean(s.dnlEvaluations)
       );
 
-      // Chỉ xuất buổi đang mở HOẶC các buổi đã từng lưu nhận xét trên LMS
-      if (!isActiveSlot && !hasAnyComment) continue;
+      // Dạy thay: chỉ xuất buổi đang mở HOẶC các buổi đã lưu nhận xét trên LMS.
+      // Tạo lớp mới (includeAllSlots): xuất ĐẦY ĐỦ tất cả các buổi (1..N) kèm ngày học & giáo án.
+      if (!includeAllSlots && !isActiveSlot && !hasAnyComment) continue;
 
       const rawSummary = isActiveSlot && props.summary ? props.summary : slot?.summary || "";
       const summaryPlain = toPlainText(rawSummary);
@@ -398,6 +420,7 @@
       courseName: String(detail.course?.name || "").trim(),
       courseShortName: String(detail.course?.shortName || "").trim(),
       sessionNumber: activeSessionNumber,
+      totalSessions: slots.length || null,
       students: Array.from(rosterMap.values()),
       sessions: exportedSessions,
     };
@@ -528,9 +551,36 @@
           "*"
         );
       }
+    } else if (data.type === "READ_LMS_PAGE_INFO") {
+      try {
+        const info = readActiveLmsPageInfo();
+        window.postMessage(
+          {
+            source: "codeluma-lms-page-reader",
+            type: "LMS_PAGE_INFO_RESULT",
+            requestId: data.requestId,
+            ok: Boolean(info),
+            info,
+          },
+          "*"
+        );
+      } catch {
+        window.postMessage(
+          {
+            source: "codeluma-lms-page-reader",
+            type: "LMS_PAGE_INFO_RESULT",
+            requestId: data.requestId,
+            ok: false,
+            info: null,
+          },
+          "*"
+        );
+      }
     } else if (data.type === "READ_FULL_LMS_ROSTER") {
       try {
-        const roster = readFullLmsClassExport();
+        const roster = readFullLmsClassExport({
+          includeAllSlots: Boolean(data.includeAllSlots),
+        });
         window.postMessage(
           {
             source: "codeluma-lms-page-reader",

@@ -1,13 +1,25 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, ChevronDown, Laptop, Search, User, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  Calendar,
+  ChevronDown,
+  ImageIcon,
+  Laptop,
+  MessageSquare,
+  Search,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
 
 import {
   ProjectCard,
   ProjectFeaturesAndLinks,
   type ProjectView,
 } from "@/components/project-card";
+import { SafeImage } from "@/components/safe-image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -312,60 +324,106 @@ export function ProjectGrid({
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredProjects.map((project) => (
-            <button
-              key={project.id}
-              type="button"
-              onClick={() => setOpenId(project.id)}
-              className="group rounded-xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
-                  {project.authorName.trim().charAt(0).toUpperCase() || "?"}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate font-medium">
-                    {project.authorName}
+          {filteredProjects.map((project) => {
+            const cover = project.image_urls[0] ?? null;
+            return (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => setOpenId(project.id)}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(83,70,227,0.08)] transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-[0_6px_16px_rgba(15,23,42,0.06),0_20px_38px_-14px_rgba(83,70,227,0.2)] dark:border-white/10"
+              >
+                {/* Ảnh bìa sản phẩm 16:9 hoặc nền blueprint sáng tạo */}
+                <div className="relative aspect-video w-full overflow-hidden border-b border-border/60 bg-gradient-to-br from-indigo-500/12 via-violet-500/8 to-amber-400/10">
+                  {cover ? (
+                    <SafeImage
+                      src={cover}
+                      alt={project.name}
+                      className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="studio-dot-grid flex size-full flex-col items-center justify-center gap-1.5 text-primary/70">
+                      <span className="flex size-10 items-center justify-center rounded-2xl bg-card/85 shadow-xs ring-1 ring-primary/15">
+                        <Sparkles className="size-5 text-primary" />
+                      </span>
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Chưa có ảnh chụp màn hình
+                      </span>
+                    </div>
+                  )}
+                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                    <span className="rounded-full border border-white/25 bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md">
+                      Lớp {project.classCode}
+                    </span>
                     {project.isMine && (
-                      <span className="ml-1 text-xs text-muted-foreground">(bạn)</span>
+                      <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-zinc-950 shadow-xs">
+                        Của bạn
+                      </span>
                     )}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Lớp {project.classCode}
-                  </p>
+                  </div>
+                  {project.image_urls.length > 1 && (
+                    <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
+                      <ImageIcon className="size-3" />
+                      {project.image_urls.length}
+                    </span>
+                  )}
                 </div>
-              </div>
 
-              <p className="mt-3 truncate text-sm font-medium">{project.name}</p>
-              {project.description && (
-                <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                  {project.description}
-                </p>
-              )}
+                <div className="flex flex-1 flex-col p-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6D5BFF] to-[#4338CA] text-xs font-bold text-white shadow-xs">
+                      {project.authorName.trim().charAt(0).toUpperCase() || "?"}
+                    </span>
+                    <p className="truncate text-xs font-semibold text-muted-foreground">
+                      {project.authorName}
+                    </p>
+                  </div>
 
-              <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="rounded-md font-normal">
-                  {project.features.length} chức năng
-                </Badge>
-                <span>💬 {project.comments.length}</span>
-                <span className="ml-auto opacity-0 transition-opacity group-hover:opacity-100">
-                  Xem chi tiết →
-                </span>
-              </div>
-            </button>
-          ))}
+                  <p className="mt-2.5 line-clamp-1 text-base font-bold tracking-tight transition-colors group-hover:text-primary">
+                    {project.name}
+                  </p>
+                  {project.description ? (
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {project.description}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs italic text-muted-foreground/70">
+                      Bấm để xem chi tiết sản phẩm
+                    </p>
+                  )}
+
+                  <div className="mt-auto flex items-center gap-2 border-t border-border/60 pt-3 mt-4 text-xs text-muted-foreground">
+                    <Badge
+                      variant="secondary"
+                      className="rounded-lg font-medium"
+                    >
+                      {project.features.length} chức năng
+                    </Badge>
+                    <span className="inline-flex items-center gap-1">
+                      <MessageSquare className="size-3.5" />
+                      {project.comments.length}
+                    </span>
+                    <span className="ml-auto inline-flex items-center gap-0.5 font-semibold text-primary opacity-80 transition-all group-hover:translate-x-0.5 group-hover:opacity-100">
+                      Xem
+                      <ArrowUpRight className="size-3.5" />
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
 
           {filteredMembersWithoutProject.map((member) => (
             <div
               key={member.key}
-              className="rounded-xl border border-dashed bg-muted/30 p-4"
+              className="flex flex-col justify-between rounded-2xl border border-dashed border-border/90 bg-muted/25 p-5"
             >
               <div className="flex items-center gap-3">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
                   {member.name.trim().charAt(0).toUpperCase() || "?"}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-muted-foreground">
+                  <p className="truncate font-semibold text-muted-foreground">
                     {member.name}
                     {member.isMine && (
                       <span className="ml-1 text-xs">(bạn)</span>
@@ -376,10 +434,10 @@ export function ProjectGrid({
                   </p>
                 </div>
               </div>
-              <p className="mt-3 text-sm text-muted-foreground">
+              <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
                 {member.isMine
-                  ? "Bạn chưa khai báo sản phẩm — vào tab \"Sản phẩm\" nhé!"
-                  : "Chưa có sản phẩm"}
+                  ? "Bạn chưa khai báo sản phẩm — vào tab \"Sản phẩm của tôi\" để mở màn nhé!"
+                  : "Đang trong quá trình hoàn thiện sản phẩm"}
               </p>
             </div>
           ))}

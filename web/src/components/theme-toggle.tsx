@@ -1,5 +1,6 @@
 "use client";
 
+import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -31,13 +32,21 @@ export function ThemeToggle() {
   return (
     <Button
       variant="ghost"
-      size="sm"
+      size="icon-sm"
       onClick={toggle}
       aria-label={dark ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
-      // Chưa mount thì render khung rỗng để server/client khớp nhau.
-      className="px-2"
+      title={dark ? "Giao diện sáng" : "Giao diện tối"}
+      className="rounded-xl text-muted-foreground hover:text-foreground"
     >
-      {mounted ? (dark ? "☀️" : "🌙") : <span className="size-4" />}
+      {mounted ? (
+        dark ? (
+          <Sun className="size-4 text-amber-400 transition-transform duration-300 hover:rotate-45" />
+        ) : (
+          <Moon className="size-4 text-indigo-600 transition-transform duration-300 hover:-rotate-12" />
+        )
+      ) : (
+        <span className="size-4" />
+      )}
     </Button>
   );
 }

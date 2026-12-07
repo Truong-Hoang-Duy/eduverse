@@ -77,12 +77,14 @@ describe("substitute-classes domain helpers", () => {
           strengths: ["Tập trung"],
           improvements: ["Cần cẩn thận"],
           ai_generated_comment: "Em học tốt",
+          student_note: "  Em tự thêm âm thanh  ",
           is_absent: false,
         },
         s2: {
           strengths: ["Should clear"],
           improvements: [],
           ai_generated_comment: "Should clear",
+          student_note: "Should clear",
           is_absent: true,
         },
       })
@@ -91,6 +93,7 @@ describe("substitute-classes domain helpers", () => {
         strengths: ["Tập trung"],
         improvements: ["Cần cẩn thận"],
         ai_generated_comment: "Em học tốt",
+        student_note: "Em tự thêm âm thanh",
         is_absent: false,
       },
       s2: {

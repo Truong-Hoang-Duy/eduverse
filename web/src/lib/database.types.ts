@@ -653,6 +653,7 @@ export type Database = {
           session_id: string
           strengths: string[]
           student_id: string
+          student_note: string | null
         }
         Insert: {
           ai_generated_comment?: string | null
@@ -665,6 +666,7 @@ export type Database = {
           session_id: string
           strengths?: string[]
           student_id: string
+          student_note?: string | null
         }
         Update: {
           ai_generated_comment?: string | null
@@ -677,6 +679,7 @@ export type Database = {
           session_id?: string
           strengths?: string[]
           student_id?: string
+          student_note?: string | null
         }
         Relationships: [
           {
