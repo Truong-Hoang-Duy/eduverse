@@ -1646,3 +1646,42 @@ def build_suggest_code_snippet_prompt(
     )
     return "\n".join(parts)
 
+
+def build_classroom_quiz_prompt(
+    course_name: str,
+    course_code: str,
+    class_code: str,
+    recent_topics: list[str],
+    topic_hint: str | None = None,
+    count: int = 5,
+) -> str:
+    """Soạn bộ câu hỏi trắc nghiệm 4 đáp án ngắn gọn, sinh động cho Đấu trường 3D."""
+    parts = [
+        SYSTEM_ROLE,
+        f"Nhiệm vụ: Soạn ĐÚNG {count} câu hỏi trắc nghiệm vui, bám sát kiến thức lập trình thực tế "
+        "cho trò chơi Đấu trường Trắc nghiệm 3D trong lớp học CodeLuma (mỗi câu học viên chỉ có 12 giây chạy vào ô A/B/C/D).",
+        f"Lớp: {class_code or 'Lập trình'} | Khóa học: {course_code} {course_name}".strip(),
+        "Yêu cầu bắt buộc:",
+        "- Câu hỏi tiếng Việt tự nhiên, ngắn gọn (dưới 25 từ), đọc 3 giây hiểu ngay.",
+        "- Đúng 4 phương án ngắn gọn (mỗi đáp án 1-8 từ, KHÔNG tự ghi chữ 'A.', 'B.' ở đầu).",
+        "- Có duy nhất 1 đáp án đúng (`correct_index` từ 0 đến 3) và phân bổ đều A/B/C/D giữa các câu.",
+        "- `explanation`: 1 câu giải thích ngắn gọn, khích lệ (xưng gọi học viên là 'em', KHÔNG dùng 'con').",
+        "- Vừa trình độ của khóa học, không hỏi kiến thức quá hàn lâm.",
+    ]
+    clean_topics = [t.strip() for t in recent_topics if t and t.strip()]
+    if clean_topics:
+        parts.append(
+            "Nội dung các buổi học gần nhất của lớp (ƯU TIÊN ra câu hỏi bám sát các ý này):\n- "
+            + "\n- ".join(clean_topics[:6])
+        )
+    if topic_hint and topic_hint.strip():
+        parts.append(f"Chủ đề ưu tiên giáo viên nhập thêm: {topic_hint.strip()}")
+
+    parts.append(
+        'Trả về JSON: {"questions": [{"question": "<câu hỏi>", '
+        '"options": ["<đáp án 1>", "<đáp án 2>", "<đáp án 3>", "<đáp án 4>"], '
+        '"correct_index": 0, "explanation": "<1 câu giải thích ngắn>"}]}'
+    )
+    return "\n".join(parts)
+
+

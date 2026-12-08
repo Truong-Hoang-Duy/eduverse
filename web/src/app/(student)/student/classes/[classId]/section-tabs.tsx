@@ -1,21 +1,28 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
-import { LayoutGrid, Rocket } from "lucide-react";
+import { Gamepad2, LayoutGrid, Loader2, Rocket } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
+import { StudentRoom3DPendingOverlay } from "@/components/classroom3d/room-3d-loading-screen";
 import { NavLinkLabel } from "@/components/nav-link-label";
 import { cn } from "@/lib/utils";
 
 /**
- * Cặp 2 pill chuyển nhanh đặt gọn ngay góc phải Hero lớp học cho mục "Sản phẩm":
- * Sản phẩm của tôi ↔ Sản phẩm của lớp.
+ * Cụm pill chuyển nhanh đặt gọn ngay góc phải Hero lớp học:
+ * Sản phẩm của tôi ↔ Sản phẩm của lớp ↔ Phòng 3D.
  */
 export function StudentSectionTabs({ classId }: { classId: string }) {
   const pathname = usePathname();
   const reduced = useReducedMotion();
+  const [openingRoom3D, setOpeningRoom3D] = useState(false);
   const base = `/student/classes/${classId}`;
+
+  useEffect(() => {
+    setOpeningRoom3D(false);
+  }, [pathname]);
 
   const tabs = [
     {
@@ -27,6 +34,11 @@ export function StudentSectionTabs({ classId }: { classId: string }) {
       href: `${base}/gallery`,
       label: "Sản phẩm của lớp",
       icon: LayoutGrid,
+    },
+    {
+      href: `${base}/room-3d`,
+      label: "Phòng 3D",
+      icon: Gamepad2,
     },
   ];
 
@@ -42,12 +54,18 @@ export function StudentSectionTabs({ classId }: { classId: string }) {
     >
       {tabs.map((tab) => {
         const active = tab.href === activeHref;
+        const isRoom3D = tab.href.endsWith("/room-3d");
         const Icon = tab.icon;
         return (
           <Link
             key={tab.href}
             href={tab.href}
             prefetch={true}
+            onClick={() => {
+              if (isRoom3D && !active) {
+                setOpeningRoom3D(true);
+              }
+            }}
             aria-current={active ? "page" : undefined}
             className={cn(
               "relative flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors sm:flex-none sm:text-sm",
@@ -71,13 +89,22 @@ export function StudentSectionTabs({ classId }: { classId: string }) {
                 />
               ))}
             <span className="relative z-10 inline-flex items-center gap-1.5">
-              <Icon
-                className={cn(
-                  "size-3.5 shrink-0",
-                  active ? "text-primary" : "text-muted-foreground"
-                )}
-              />
-              <NavLinkLabel>{tab.label}</NavLinkLabel>
+              {isRoom3D && openingRoom3D ? (
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-teal-500" />
+              ) : (
+                <Icon
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    active ? "text-primary" : "text-muted-foreground"
+                  )}
+                />
+              )}
+              <NavLinkLabel>
+                {isRoom3D && openingRoom3D ? "Đang tải Phòng 3D..." : tab.label}
+              </NavLinkLabel>
+              {isRoom3D && (
+                <StudentRoom3DPendingOverlay clicked={openingRoom3D} />
+              )}
             </span>
           </Link>
         );

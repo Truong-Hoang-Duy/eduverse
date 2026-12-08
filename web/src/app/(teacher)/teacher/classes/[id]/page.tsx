@@ -15,6 +15,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { TeacherRoom3DButton } from "@/components/classroom3d/room-3d-loading-screen";
 import { StudioFadeIn, TrackIcon } from "@/components/motion/studio-motion";
 import { ProductTutorialTv } from "@/components/product-tutorial-tv";
 import type { ProjectView } from "@/components/project-card";
@@ -348,6 +349,10 @@ export default async function ClassDetailPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <TeacherRoom3DButton
+                href={`/teacher/classes/${cls.id}/room-3d`}
+                classCode={cls.class_code}
+              />
               <ProductTutorialTv classCode={cls.class_code} />
               <BreakScreen classCode={cls.class_code} />
               <EditClassDialog
