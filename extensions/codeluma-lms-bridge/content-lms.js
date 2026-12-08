@@ -21,8 +21,10 @@
   let productCommentsByStudent = new Map();
   /** Tập tên học viên (chuẩn hóa) đã có trạng thái Pending/Approved ở cột Comment trên LMS. */
   let lmsCompletedStudentKeys = new Set();
-  /** Mã lớp và số buổi thực tế đang mở trên LMS (đọc từ React props qua lms-page-reader.js). */
+  /** Mã lớp, khóa học và số buổi thực tế đang mở trên LMS (đọc từ React props qua lms-page-reader.js). */
   let activeLmsClassCode = "";
+  let activeLmsCourseName = "";
+  let activeLmsCourseShortName = "";
   let activeLmsSessionFromReader = null;
 
   // Map nhãn tiếng Việt (không phân biệt hoa/thường, bỏ nút extension khác) -> key của CodeLuma
@@ -263,9 +265,13 @@
     const info = await requestLmsPageInfo();
     if (info && info.classCode) {
       activeLmsClassCode = info.classCode;
+      activeLmsCourseName = info.courseName || "";
+      activeLmsCourseShortName = info.courseShortName || "";
       activeLmsSessionFromReader = info.sessionNumber || null;
     } else {
       activeLmsClassCode = "";
+      activeLmsCourseName = "";
+      activeLmsCourseShortName = "";
       activeLmsSessionFromReader = null;
     }
   }
@@ -2014,7 +2020,1895 @@
     }, AUTO_CLEAR_DELAY_MS);
   }
 
+  // =========================================================================
+  // Tab SUBMISSION / MARK SUBMISSION — Chấm bài tập 1-Click & Hàng loạt (v1.4.0)
+  // =========================================================================
+
+  const HW_RESULTS_KEY = "codeluma_lms_hw_results";
+  const CATALOG_KEY = "codeluma_assignment_catalog";
+  const HW_BAR_ATTR = "data-codeluma-hw-modal-bar";
+  const HW_TABLE_BAR_ID = "codeluma-lms-hw-table-bar";
+  const HW_CELL_BADGE_ATTR = "data-codeluma-hw-cell-badge";
+
+  let currentHwQueue = null;
+  let assignmentCatalog = null;
+  let hwGradeInProgress = false;
+  let hwBatchHarvestInProgress = false;
+  let hwBatchCancelRequested = false;
+  let hwAutoClearTimer = null;
+
+  const HW_TASK_LABEL_RE =
+    /^(?:practice|homework|task|exercise|lab|checkpoint|quiz|assignment|project|bai\s*tap|thuc\s*hanh|phan|cau)\b/i;
+
+  function cleanAttachmentFileName(rawName) {
+    const trimmed = String(rawName || "").trim();
+    if (!trimmed) return "bai-lam";
+    let base = trimmed;
+    try {
+      const withoutQuery = trimmed.split(/[?#]/)[0] || trimmed;
+      const last = withoutQuery.split("/").filter(Boolean).pop();
+      if (last) base = decodeURIComponent(last);
+    } catch {
+      base = trimmed;
+    }
+    const stripped = base.replace(/^\d{10,15}[-_]+/, "").trim();
+    return stripped || base;
+  }
+
+  function unsupportedHwFileMessage(fileName) {
+    const parts = String(fileName || "").split(".");
+    if (parts.length < 2) return "";
+    const ext = (parts[parts.length - 1] || "").toLowerCase();
+    if (ext === "doc" || ext === "xls" || ext === "ppt") {
+      return `File "${fileName}" là Office đời cũ (.${ext}) hệ thống không đọc được chữ — cần định dạng .docx hoặc .pdf.`;
+    }
+    if (["rar", "7z", "tar", "gz", "bz2", "xz"].includes(ext)) {
+      return `File "${fileName}" (.${ext}) chưa hỗ trợ tự giải nén — hệ thống chỉ tự giải nén file .zip (hoặc file code/Word/PDF/ảnh lẻ).`;
+    }
+    return "";
+  }
+
+  function extractShortClassCodeForHw(lmsCode) {
+    const upper = String(lmsCode || "")
+      .trim()
+      .toUpperCase();
+    if (!upper) return "";
+    const tokens = upper.match(/[A-Z0-9]+/g) || [];
+    const knownCodes = Array.isArray(assignmentCatalog?.courses)
+      ? assignmentCatalog.courses
+          .map((c) => String(c.code || "").trim().toUpperCase())
+          .filter(Boolean)
+          .sort((a, b) => b.length - a.length)
+      : [];
+
+    for (const code of knownCodes) {
+      const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`^${escaped}\\d{1,3}$`);
+      const hit = tokens.find((t) => re.test(t));
+      if (hit && /^[A-Z]{2,6}\d{1,3}$/.test(hit)) return hit;
+    }
+    return tokens.find((t) => /^[A-Z]{2,6}\d{1,3}$/.test(t)) || "";
+  }
+
+  function parseSubmissionModalTitle(rawTitle) {
+    const cleaned = String(rawTitle || "")
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ");
+    if (!cleaned) {
+      return { classCode: "", sessionNumber: null, studentName: "", taskTitle: "" };
+    }
+
+    const pivotRe =
+      /^(.*?)\s*-\s*(?:lesson|homework|slot|session|buổi|buoi)\s*#?\s*(\d{1,2})\s*(?:-\s*(.*))?$/i;
+    const match = cleaned.match(pivotRe);
+    if (match) {
+      const classCode = (match[1] || "").trim();
+      const sessionNumber = Number(match[2]) || null;
+      const rest = (match[3] || "").trim();
+      if (!rest) {
+        return { classCode, sessionNumber, studentName: "", taskTitle: "" };
+      }
+      const segments = rest
+        .split(/\s*-\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (segments.length === 1) {
+        return { classCode, sessionNumber, studentName: segments[0], taskTitle: "" };
+      }
+      let splitIdx = -1;
+      for (let i = 1; i < segments.length; i++) {
+        if (HW_TASK_LABEL_RE.test(stripDiacritics(segments[i]))) {
+          splitIdx = i;
+          break;
+        }
+      }
+      if (splitIdx === -1) splitIdx = 1;
+      return {
+        classCode,
+        sessionNumber,
+        studentName: segments.slice(0, splitIdx).join(" - "),
+        taskTitle: segments.slice(splitIdx).join(" - "),
+      };
+    }
+
+    const looseSession = cleaned.match(
+      /\b(?:lesson|homework|slot|session|buổi|buoi)\s*#?\s*(\d{1,2})\b/i
+    );
+    const looseClass = cleaned.match(
+      /\b(?:BH|ONL|HN|HCM|DN|HP|CT|SG|BD|NT)-[A-Z0-9-]{2,24}\b/i
+    );
+    return {
+      classCode: looseClass ? looseClass[0].toUpperCase() : "",
+      sessionNumber: looseSession ? Number(looseSession[1]) || null : null,
+      studentName: "",
+      taskTitle: cleaned,
+    };
+  }
+
+  function buildHwStudentLessonKey(classCode, sessionNumber, studentName) {
+    const shortClass =
+      extractShortClassCodeForHw(classCode) || stripDiacritics(classCode || "");
+    const classPart = shortClass.toLowerCase();
+    const sessPart = sessionNumber ? String(sessionNumber) : "0";
+    const studentPart = stripDiacritics(studentName || "");
+    return `${classPart}|s${sessPart}|${studentPart}`;
+  }
+
+  function buildHwSubmissionKey(classCode, sessionNumber, studentName, taskTitle) {
+    const base = buildHwStudentLessonKey(classCode, sessionNumber, studentName);
+    const taskPart = stripDiacritics(taskTitle || "");
+    return taskPart ? `${base}|${taskPart}` : base;
+  }
+
+  function matchCatalogAssignmentForHw(classCode, courseShortName, courseName, sessionNumber) {
+    const courses = Array.isArray(assignmentCatalog?.courses)
+      ? assignmentCatalog.courses
+      : [];
+    const assignments = Array.isArray(assignmentCatalog?.assignments)
+      ? assignmentCatalog.assignments
+      : [];
+    if (!courses.length) return { courseId: "", assignmentId: "" };
+
+    const shortClass = extractShortClassCodeForHw(classCode);
+    const upperShort = String(courseShortName || "").trim().toUpperCase();
+    const upperTokens = String(classCode || "").toUpperCase().match(/[A-Z0-9]+/g) || [];
+    const normCourseName = stripDiacritics(courseName || "");
+
+    const sortedCourses = [...courses].sort(
+      (a, b) => String(b.code || "").length - String(a.code || "").length
+    );
+
+    let matchedCourse = null;
+    if (upperShort) {
+      matchedCourse = sortedCourses.find(
+        (c) => String(c.code || "").trim().toUpperCase() === upperShort
+      );
+    }
+    if (!matchedCourse && shortClass) {
+      matchedCourse = sortedCourses.find((c) => {
+        const code = String(c.code || "").trim().toUpperCase();
+        if (!code) return false;
+        const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`^${escaped}\\d*$`).test(shortClass);
+      });
+    }
+    if (!matchedCourse && upperTokens.length) {
+      matchedCourse = sortedCourses.find((c) => {
+        const code = String(c.code || "").trim().toUpperCase();
+        if (!code) return false;
+        const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(`^${escaped}\\d*$`);
+        return upperTokens.some((tok) => re.test(tok));
+      });
+    }
+    if (!matchedCourse && normCourseName) {
+      matchedCourse = sortedCourses.find((c) => {
+        const cand = stripDiacritics(c.name || "");
+        return cand && (cand === normCourseName || cand.includes(normCourseName) || normCourseName.includes(cand));
+      });
+    }
+    if (!matchedCourse) return { courseId: "", assignmentId: "" };
+
+    let matchedAssignment = null;
+    if (sessionNumber && sessionNumber > 0) {
+      matchedAssignment = assignments.find(
+        (a) => a.courseId === matchedCourse.id && Number(a.sessionNumber) === Number(sessionNumber)
+      );
+    }
+    return {
+      courseId: matchedCourse.id,
+      assignmentId: matchedAssignment?.id || "",
+    };
+  }
+
+  function isHwQueueForCurrentClass(hwQueue) {
+    if (!hwQueue || !Array.isArray(hwQueue.results) || hwQueue.results.length === 0) {
+      return false;
+    }
+    const lmsCode = (activeLmsClassCode || detectActiveLmsClassCode() || "").trim();
+    if (hwQueue.classCode && lmsCode) {
+      return isSameClassCode(hwQueue.classCode, lmsCode);
+    }
+    return true;
+  }
+
+  function findMatchingHwResult(meta) {
+    if (!isHwQueueForCurrentClass(currentHwQueue)) return null;
+    const list = currentHwQueue.results || [];
+    const exactKey = buildHwSubmissionKey(
+      meta.classCode,
+      meta.sessionNumber,
+      meta.studentName,
+      meta.taskTitle
+    );
+    const byExact = list.find((r) => r.key === exactKey);
+    if (byExact) return byExact;
+
+    const baseKey = buildHwStudentLessonKey(
+      meta.classCode,
+      meta.sessionNumber,
+      meta.studentName
+    );
+    const byStudentLesson = list.filter((r) => r.studentLessonKey === baseKey);
+    if (byStudentLesson.length === 1) return byStudentLesson[0];
+
+    // Fallback theo tên học viên + số buổi nếu mã lớp khác tiền tố
+    if (meta.studentName && meta.sessionNumber) {
+      const normName = stripDiacritics(meta.studentName);
+      const candidates = list.filter(
+        (r) =>
+          Number(r.sessionNumber) === Number(meta.sessionNumber) &&
+          stripDiacritics(r.studentName) === normName
+      );
+      if (candidates.length === 1) return candidates[0];
+    }
+    return null;
+  }
+
+  /** Nhận diện các popup chấm bài tập "Mark Submission" đang mở (không đụng popup Nhận xét học sinh). */
+  function findMarkSubmissionDialogs() {
+    const rawContainers = Array.from(
+      document.querySelectorAll(
+        'div.MuiDialog-paper[role="dialog"], div[role="dialog"], div.MuiDrawer-paper'
+      )
+    );
+    return rawContainers.filter((container) => {
+      // Bỏ qua nếu là cha bọc ngoài một container dialog con khác
+      if (
+        rawContainers.some(
+          (other) => other !== container && container.contains(other)
+        )
+      ) {
+        return false;
+      }
+      const hasStudentReviewH3 = Array.from(container.querySelectorAll("h3")).some(
+        (h) => normalizeText(h.textContent).includes("nhận xét học sinh")
+      );
+      if (hasStudentReviewH3) return false;
+
+      const text = normalizeText(container.textContent || "");
+      const hasMarkLabel =
+        text.includes("mark submission") || text.includes("request redo submission");
+      // Khi chuyển sang "Request redo submission", LMS ẩn hẳn ô Score (chỉ còn Note)
+      const hasScoreOrNote = text.includes("score") || text.includes("note");
+      const hasEditorOrInput = Boolean(
+        container.querySelector(
+          '.ql-editor, [contenteditable="true"], textarea, input:not([type="radio"]):not([type="checkbox"])'
+        )
+      );
+      return hasMarkLabel && hasScoreOrNote && hasEditorOrInput;
+    });
+  }
+
+  /** Hỏi lms-page-reader.js (MAIN world) đọc tiêu đề + danh sách URL file đính kèm trong popup. */
+  function requestOpenSubmissionModalInfo(dialog) {
+    const requestId = `sub-modal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    dialog.setAttribute("data-codeluma-sub-modal-probe", "1");
+    return new Promise((resolve) => {
+      let done = false;
+      function finish(info) {
+        if (done) return;
+        done = true;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(timer);
+        dialog.removeAttribute("data-codeluma-sub-modal-probe");
+        resolve(info);
+      }
+      function onMsg(event) {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (
+          !data ||
+          data.source !== "codeluma-lms-page-reader" ||
+          data.type !== "OPEN_SUBMISSION_MODAL_RESULT" ||
+          data.requestId !== requestId
+        ) {
+          return;
+        }
+        finish(data.ok ? data.modalInfo : null);
+      }
+      window.addEventListener("message", onMsg);
+      const timer = setTimeout(() => finish(null), 650);
+      window.postMessage(
+        {
+          source: "codeluma-lms-content",
+          type: "READ_OPEN_SUBMISSION_MODAL",
+          requestId,
+        },
+        "*"
+      );
+    });
+  }
+
+  /** Bắt link tải động (signed URL / blob) trong RAM khi nút [↓] không gắn sẵn URL tĩnh trên props. */
+  function requestCaptureSubmissionDownload(dialog) {
+    const requestId = `sub-cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    dialog.setAttribute("data-codeluma-sub-modal-probe", "1");
+    return new Promise((resolve) => {
+      let done = false;
+      function finish(res) {
+        if (done) return;
+        done = true;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(timer);
+        dialog.removeAttribute("data-codeluma-sub-modal-probe");
+        resolve(res);
+      }
+      function onMsg(event) {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (
+          !data ||
+          data.source !== "codeluma-lms-page-reader" ||
+          data.type !== "CAPTURE_SUBMISSION_DOWNLOAD_RESULT" ||
+          data.requestId !== requestId
+        ) {
+          return;
+        }
+        finish(data);
+      }
+      window.addEventListener("message", onMsg);
+      const timer = setTimeout(
+        () => finish({ ok: false, error: "Quá thời gian bắt link tải file." }),
+        4200
+      );
+      window.postMessage(
+        {
+          source: "codeluma-lms-content",
+          type: "CAPTURE_SUBMISSION_DOWNLOAD",
+          requestId,
+        },
+        "*"
+      );
+    });
+  }
+
+  function requestMainWorldFetch(url) {
+    const requestId = `mw-fetch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    return new Promise((resolve) => {
+      let done = false;
+      function finish(res) {
+        if (done) return;
+        done = true;
+        window.removeEventListener("message", onMsg);
+        clearTimeout(timer);
+        resolve(res);
+      }
+      function onMsg(event) {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (
+          !data ||
+          data.source !== "codeluma-lms-page-reader" ||
+          data.type !== "FETCH_URL_IN_MAIN_WORLD_RESULT" ||
+          data.requestId !== requestId
+        ) {
+          return;
+        }
+        finish(data);
+      }
+      window.addEventListener("message", onMsg);
+      const timer = setTimeout(
+        () => finish({ ok: false, error: "Quá thời gian tải file." }),
+        15000
+      );
+      window.postMessage(
+        {
+          source: "codeluma-lms-content",
+          type: "FETCH_URL_IN_MAIN_WORLD",
+          requestId,
+          url,
+        },
+        "*"
+      );
+    });
+  }
+
+  function fetchFileViaBackground(url) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: "CODELUMA_FETCH_URL_AS_B64", url },
+        (res) => {
+          const runtimeErr = chrome.runtime.lastError?.message;
+          if (runtimeErr || !res?.ok) {
+            resolve({
+              ok: false,
+              error: runtimeErr || res?.error || "Không tải được file.",
+            });
+            return;
+          }
+          resolve(res);
+        }
+      );
+    });
+  }
+
+  /**
+   * Tải toàn bộ file bài nộp của popup đang mở thẳng vào RAM (base64),
+   * KHÔNG chạm ổ cứng Windows -> 0 rác Downloads & 0 lỗi DLP mã hóa file.
+   */
+  async function fetchOpenModalFilesIntoRam(dialog) {
+    const modalInfo = await requestOpenSubmissionModalInfo(dialog);
+    if (!modalInfo) {
+      return { ok: false, error: "Không đọc được thông tin popup bài nộp." };
+    }
+
+    const parsed = parseSubmissionModalTitle(modalInfo.rawTitle);
+    const effectiveClassCode =
+      parsed.classCode ||
+      modalInfo.pageClassCode ||
+      activeLmsClassCode ||
+      detectActiveLmsClassCode() ||
+      "";
+    const meta = {
+      rawTitle: modalInfo.rawTitle || "",
+      classCode: effectiveClassCode,
+      courseName: modalInfo.courseName || activeLmsCourseName || "",
+      courseShortName: modalInfo.courseShortName || activeLmsCourseShortName || "",
+      sessionNumber: parsed.sessionNumber,
+      studentName: parsed.studentName,
+      taskTitle: parsed.taskTitle,
+      submittedLate: normalizeText(dialog.textContent || "").includes("submitted late"),
+    };
+
+    let attachments = Array.isArray(modalInfo.attachments)
+      ? [...modalInfo.attachments]
+      : [];
+    const files = [];
+
+    let captureErrorDetail = "";
+    if (attachments.length === 0 && modalInfo.hasDownloadTrigger) {
+      const captured = await requestCaptureSubmissionDownload(dialog);
+      if (captured?.ok && captured.directFile) {
+        const cleanName = cleanAttachmentFileName(
+          captured.directFile.name || modalInfo.visibleFileName || "bai-lam"
+        );
+        const badMsg = unsupportedHwFileMessage(cleanName);
+        if (badMsg) return { ok: false, meta, error: badMsg };
+        files.push({
+          name: cleanName,
+          mimeType: captured.directFile.mimeType || "",
+          contentB64: captured.directFile.contentB64,
+          size: captured.directFile.size,
+        });
+      } else if (captured?.ok && captured.attachment?.url) {
+        attachments = [captured.attachment];
+      } else if (captured?.error) {
+        captureErrorDetail = captured.error;
+      }
+    }
+
+    if (files.length === 0 && attachments.length === 0) {
+      const seenLabel = modalInfo.visibleFileName
+        ? ` (thấy tên file "${modalInfo.visibleFileName}" nhưng chưa bắt được luồng tải${captureErrorDetail ? `: ${captureErrorDetail}` : ""})`
+        : "";
+      return {
+        ok: false,
+        meta,
+        error: `Không lấy được file đính kèm trong mục Submission${seenLabel} — hãy bấm Reload tiện ích trên chrome://extensions rồi F5 lại trang LMS.`,
+      };
+    }
+
+    for (const att of attachments) {
+      const cleanName = cleanAttachmentFileName(
+        att.name || modalInfo.visibleFileName || att.url
+      );
+      const badMsg = unsupportedHwFileMessage(cleanName);
+      if (badMsg) {
+        return { ok: false, meta, error: badMsg };
+      }
+
+      let dl = await fetchFileViaBackground(att.url);
+      if (!dl?.ok) {
+        // Fallback tải trực tiếp bằng phiên trang LMS nếu link yêu cầu xác thực nội bộ
+        dl = await requestMainWorldFetch(att.url);
+      }
+      if (!dl?.ok || !dl.contentB64) {
+        return {
+          ok: false,
+          meta,
+          error: dl?.error || `Không tải được file "${cleanName}".`,
+        };
+      }
+
+      files.push({
+        name: cleanName,
+        mimeType: dl.mimeType || "",
+        contentB64: dl.contentB64,
+        size: dl.size || 0,
+      });
+    }
+
+    return { ok: true, meta, attachments, files };
+  }
+
+  const HW_REDO_SCORE_THRESHOLD = 50;
+  const HW_REDO_REASON_HEADER =
+    "Bài nộp hiện chưa đạt yêu cầu nên thầy gửi lại để em chỉnh sửa và nộp lại bài. Lý do cần làm lại:";
+
+  function syncHwNoteForScoreThreshold(rawNote, numericScore) {
+    const trimmed = String(rawNote || "").trim();
+    const withoutHeader = trimmed
+      .replace(
+        /^Bài nộp hiện chưa đạt yêu cầu[^\n]*Lý do cần làm lại:\s*/i,
+        ""
+      )
+      .trim();
+
+    if (numericScore >= HW_REDO_SCORE_THRESHOLD) {
+      return withoutHeader;
+    }
+    if (!withoutHeader) {
+      return `${HW_REDO_REASON_HEADER}\n- Bài làm chưa đúng hoặc chưa đủ yêu cầu của đề bài.`;
+    }
+    return `${HW_REDO_REASON_HEADER}\n${withoutHeader}`;
+  }
+
+  /** Tìm đúng nút radio "Mark Submission" hoặc "Request redo submission" (không nhận nhầm thẻ cha chung). */
+  function findSubmissionModeRadio(dialog, wantRedo) {
+    const radios = Array.from(
+      dialog.querySelectorAll('input[type="radio"]')
+    ).filter((r) => !r.closest(`[${HW_BAR_ATTR}]`));
+    if (radios.length === 0) return null;
+
+    const getSingleRadioLabel = (radio) => {
+      const lbl =
+        radio.closest("label") || radio.closest(".MuiFormControlLabel-root");
+      if (lbl && lbl.querySelectorAll('input[type="radio"]').length === 1) {
+        return normalizeText(lbl.textContent || "");
+      }
+      const radioRoot = radio.closest(".MuiRadio-root");
+      const parent = radioRoot?.parentElement || radio.parentElement;
+      if (
+        parent &&
+        parent.querySelectorAll('input[type="radio"]').length === 1
+      ) {
+        return normalizeText(parent.textContent || "");
+      }
+      const nextSibText =
+        radioRoot?.nextSibling?.textContent ||
+        radio.nextSibling?.textContent ||
+        radio.value ||
+        "";
+      return normalizeText(nextSibText);
+    };
+
+    for (const radio of radios) {
+      const txt = getSingleRadioLabel(radio);
+      if (wantRedo && txt.includes("redo")) {
+        return radio;
+      }
+      if (!wantRedo && txt.includes("mark") && !txt.includes("redo")) {
+        return radio;
+      }
+    }
+
+    // Fallback theo thứ tự chuẩn trên popup LMS: [0] Mark Submission, [1] Request redo submission
+    if (radios.length === 2) {
+      return wantRedo ? radios[1] : radios[0];
+    }
+    return null;
+  }
+
+  /**
+   * Điền kết quả chấm vào popup trên MindX LMS (KHÔNG tự bấm Save):
+   * - Nếu điểm < 50: tích chọn "Request redo submission", KHÔNG điền điểm, điền lý do cần làm lại vào ô "Note".
+   * - Nếu điểm >= 50: tích chọn "Mark Submission", điền nhận xét gạch đầu dòng vào "Note" và điền điểm 50–100 vào "Score".
+   */
+  async function fillMarkSubmissionDialog(dialog, scoreValue, noteText) {
+    const clampedScore = Math.min(
+      100,
+      Math.max(0, Math.round(Number(scoreValue) || 0))
+    );
+    const isRedo = clampedScore < HW_REDO_SCORE_THRESHOLD;
+
+    // 1. Chọn chế độ radio tương ứng TRƯỚC để React render đúng form bên dưới
+    const targetRadio = findSubmissionModeRadio(dialog, isRedo);
+    if (targetRadio && !targetRadio.checked) {
+      targetRadio.focus();
+      targetRadio.click();
+      await sleep(160);
+
+      if (!targetRadio.checked) {
+        const clickableLabel =
+          targetRadio.closest("label") ||
+          targetRadio.closest(".MuiFormControlLabel-root") ||
+          targetRadio.closest(".MuiRadio-root");
+        if (clickableLabel) {
+          clickableLabel.click();
+          await sleep(160);
+        }
+      }
+    }
+
+    // 2. Điền ô Note (sau khi React đã chuyển sang form tương ứng)
+    let noteFilled = false;
+    const cleanNote = syncHwNoteForScoreThreshold(noteText, clampedScore);
+    if (cleanNote) {
+      const quillEditor = Array.from(
+        dialog.querySelectorAll('.ql-editor[contenteditable="true"]')
+      ).find((el) => !el.closest(`[${HW_BAR_ATTR}]`));
+
+      if (quillEditor) {
+        noteFilled = await fillQuillEditor(quillEditor, cleanNote);
+      } else {
+        const fallbackTa = Array.from(
+          dialog.querySelectorAll(
+            'textarea:not([readonly]):not([aria-hidden="true"])'
+          )
+        ).find((el) => !el.closest(`[${HW_BAR_ATTR}]`));
+        if (fallbackTa) {
+          fallbackTa.focus();
+          setNativeValue(fallbackTa, cleanNote);
+          await sleep(40);
+          fallbackTa.dispatchEvent(new Event("blur", { bubbles: true }));
+          noteFilled = true;
+        }
+      }
+    }
+
+    // 3. Nếu yêu cầu làm lại (< 50đ) -> KHÔNG điền điểm
+    if (isRedo) {
+      return {
+        isRedo: true,
+        scoreFilled: false,
+        noteFilled,
+        clampedScore,
+      };
+    }
+
+    // 4. Điểm >= 50 -> Điền ô Score (thang 0–100) SAU CÙNG
+    let scoreFilled = false;
+    const formattedScore = String(clampedScore);
+
+    const candidateInputs = Array.from(
+      dialog.querySelectorAll(
+        'input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]):not([disabled])'
+      )
+    ).filter(
+      (inp) => !inp.closest(`[${HW_BAR_ATTR}]`) && !inp.closest(".ql-toolbar")
+    );
+
+    const scoreInput =
+      candidateInputs.find((inp) => {
+        let cur = inp.parentElement;
+        for (let depth = 0; depth < 5 && cur && cur !== dialog; depth++) {
+          const txt = normalizeText(cur.textContent || "");
+          if (txt.includes("score")) return true;
+          cur = cur.parentElement;
+        }
+        return false;
+      }) ||
+      candidateInputs[0] ||
+      null;
+
+    if (scoreInput) {
+      await commitNumericInput(scoreInput, formattedScore);
+      if (scoreInput.value !== formattedScore) {
+        await commitNumericInput(scoreInput, formattedScore);
+      }
+      scoreFilled = scoreInput.value === formattedScore;
+    }
+
+    return {
+      isRedo: false,
+      scoreFilled,
+      noteFilled,
+      clampedScore,
+    };
+  }
+
+  const HW_TITLE_PATTERN_RE =
+    /.+\s*-\s*(?:lesson|homework|slot|session|buổi|buoi)\s*#?\s*\d{1,2}\b/i;
+
+  /** Tìm phần tử tiêu đề popup Mark Submission (bất kể thẻ h1..h6, p, div hay span của MUI). */
+  function findDialogTitleElement(dialog) {
+    const allEls = Array.from(dialog.querySelectorAll("*")).filter(
+      (el) =>
+        !el.closest(`[${HW_BAR_ATTR}]`) &&
+        !el.closest(".ql-container") &&
+        !el.closest(".ql-toolbar") &&
+        el.tagName !== "SCRIPT" &&
+        el.tagName !== "STYLE"
+    );
+
+    // Ưu tiên 1: Phần tử sâu nhất khớp mẫu "<MãLớp> - Lesson/Homework <N> - ..."
+    for (const el of allEls) {
+      const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
+      if (txt.length < 6 || txt.length > 260) continue;
+      if (!HW_TITLE_PATTERN_RE.test(txt)) continue;
+      const hasMatchingChild = Array.from(el.children).some((c) =>
+        HW_TITLE_PATTERN_RE.test((c.textContent || "").trim())
+      );
+      if (!hasMatchingChild) {
+        return el;
+      }
+    }
+
+    // Ưu tiên 2: Dòng TEXT_NODE đầu tiên ở đỉnh modal
+    for (const el of allEls) {
+      const directText = Array.from(el.childNodes)
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.nodeValue || "")
+        .join(" ")
+        .trim()
+        .replace(/\s+/g, " ");
+      if (
+        directText.length >= 8 &&
+        directText.length <= 240 &&
+        !/^(?:submission|submitted|submitted late|submitted on time|mark submission|request redo submission|score|note|exit|save)$/i.test(
+          directText
+        ) &&
+        !/\d{10,15}[-_]/.test(directText)
+      ) {
+        return el;
+      }
+    }
+
+    return null;
+  }
+
+  /** Đọc tiêu đề hiển thị đầu popup Mark Submission (đồng bộ không cần postMessage). */
+  function readDialogTitleSync(dialog) {
+    const titleEl = findDialogTitleElement(dialog);
+    return titleEl
+      ? (titleEl.textContent || "").trim().replace(/\s+/g, " ")
+      : "";
+  }
+
+  let catalogWarmRequested = false;
+
+  /** Gắn thanh công cụ Chấm bài AI ngay đầu popup "Mark Submission" trên MindX LMS. */
+  function attachMarkSubmissionToolbar(dialog) {
+    if (!dialog || hwBatchHarvestInProgress) return;
+
+    // Nếu danh mục đề bài chưa đồng bộ sang Extension -> tự đánh thức tab CodeLuma ngầm 1 lần để nạp sẵn dropdown
+    if (
+      !catalogWarmRequested &&
+      (!assignmentCatalog ||
+        !Array.isArray(assignmentCatalog.assignments) ||
+        assignmentCatalog.assignments.length === 0)
+    ) {
+      catalogWarmRequested = true;
+      chrome.runtime.sendMessage(
+        { type: "CODELUMA_GET_CATALOG", autoWarm: true },
+        (res) => {
+          if (!chrome.runtime.lastError && res?.catalog?.assignments?.length) {
+            assignmentCatalog = res.catalog;
+            scanPage();
+          }
+        }
+      );
+    }
+
+    const rawTitle = readDialogTitleSync(dialog);
+    const parsed = parseSubmissionModalTitle(rawTitle);
+    const effectiveClassCode =
+      parsed.classCode || activeLmsClassCode || detectActiveLmsClassCode() || "";
+    const meta = {
+      rawTitle,
+      classCode: effectiveClassCode,
+      courseName: activeLmsCourseName || "",
+      courseShortName: activeLmsCourseShortName || "",
+      sessionNumber: parsed.sessionNumber,
+      studentName: parsed.studentName,
+      taskTitle: parsed.taskTitle,
+    };
+
+    const queuedMatch = findMatchingHwResult(meta);
+    const catalogVersion = assignmentCatalog?.syncedAt || "";
+    const queueVersion = currentHwQueue?.updatedAt || "";
+    const sig = `${rawTitle}|${effectiveClassCode}|${catalogVersion}|${queueVersion}|${queuedMatch?.key || ""}`;
+
+    const existingBar = dialog.querySelector(`[${HW_BAR_ATTR}]`);
+    if (existingBar && existingBar.getAttribute("data-sig") === sig) {
+      return;
+    }
+    // Không vẽ đè thanh công cụ khi đang chạy chấm AI dở
+    if (existingBar && hwGradeInProgress) {
+      return;
+    }
+    if (existingBar) existingBar.remove();
+
+    const matchedIds = matchCatalogAssignmentForHw(
+      meta.classCode,
+      meta.courseShortName,
+      meta.courseName,
+      meta.sessionNumber
+    );
+
+    const bar = document.createElement("div");
+    bar.setAttribute(HW_BAR_ATTR, "1");
+    bar.setAttribute("data-sig", sig);
+    Object.assign(bar.style, {
+      display: "flex",
+      flexDirection: "column",
+      gap: "8px",
+      margin: "8px 0 12px 0",
+      padding: "10px 14px",
+      borderRadius: "10px",
+      background: queuedMatch
+        ? "linear-gradient(90deg, #ecfdf5 0%, #f0fdf4 100%)"
+        : "linear-gradient(90deg, #eef2ff 0%, #f5f3ff 100%)",
+      border: queuedMatch ? "1px solid #86efac" : "1px solid #c7d2fe",
+      fontFamily: "Inter, system-ui, -apple-system, sans-serif",
+      fontSize: "12.5px",
+      color: "#1e1b4b",
+    });
+
+    // Dòng 1: Huy hiệu + Chọn đề bài + Tick Thực hành / Trắc nghiệm
+    const topRow = document.createElement("div");
+    Object.assign(topRow.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: "8px",
+    });
+
+    const badge = document.createElement("span");
+    const shortCode = extractShortClassCodeForHw(effectiveClassCode) || effectiveClassCode;
+    badge.textContent = `🚀 CodeLuma${shortCode ? ` · ${shortCode}` : ""}${meta.sessionNumber ? ` · Buổi ${meta.sessionNumber}` : ""}`;
+    Object.assign(badge.style, {
+      background: queuedMatch ? "#059669" : "#4f46e5",
+      color: "#ffffff",
+      padding: "2px 9px",
+      borderRadius: "999px",
+      fontSize: "11px",
+      fontWeight: "700",
+    });
+    topRow.appendChild(badge);
+
+    // Chọn phần chấm: Thực hành / Trắc nghiệm
+    const modeWrap = document.createElement("div");
+    Object.assign(modeWrap.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "10px",
+      fontSize: "12px",
+      fontWeight: "600",
+    });
+
+    const makeModeCheck = (labelText, defaultChecked) => {
+      const lbl = document.createElement("label");
+      Object.assign(lbl.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        cursor: "pointer",
+        userSelect: "none",
+      });
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = defaultChecked;
+      cb.style.cursor = "pointer";
+      const sp = document.createElement("span");
+      sp.textContent = labelText;
+      lbl.appendChild(cb);
+      lbl.appendChild(sp);
+      return { lbl, cb };
+    };
+
+    const practiceCheck = makeModeCheck("Thực hành", true);
+    const quizCheck = makeModeCheck("Trắc nghiệm", false);
+    modeWrap.appendChild(practiceCheck.lbl);
+    modeWrap.appendChild(quizCheck.lbl);
+    topRow.appendChild(modeWrap);
+
+    // Dòng 2: Dropdown đề bài CodeLuma + Nút hành động
+    const actionRow = document.createElement("div");
+    Object.assign(actionRow.style, {
+      display: "flex",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: "8px",
+    });
+
+    const assignmentSelect = document.createElement("select");
+    Object.assign(assignmentSelect.style, {
+      flex: "1 1 200px",
+      minWidth: "180px",
+      height: "32px",
+      padding: "0 8px",
+      borderRadius: "7px",
+      border: "1px solid #c7d2fe",
+      background: "#ffffff",
+      fontSize: "12px",
+      color: "#1f2937",
+    });
+
+    const allAssignments = Array.isArray(assignmentCatalog?.assignments)
+      ? assignmentCatalog.assignments
+      : [];
+
+    if (allAssignments.length === 0) {
+      const autoOpt = document.createElement("option");
+      autoOpt.value = "";
+      autoOpt.textContent = meta.sessionNumber
+        ? `Tự động khớp đề Khóa & Buổi ${meta.sessionNumber} trên CodeLuma`
+        : "Tự động khớp đề trên CodeLuma";
+      assignmentSelect.appendChild(autoOpt);
+    } else {
+      const autoPlaceholder = document.createElement("option");
+      autoPlaceholder.value = "";
+      autoPlaceholder.textContent = "-- Chọn đề bài CodeLuma --";
+      assignmentSelect.appendChild(autoPlaceholder);
+
+      // Đưa các đề của khóa khớp lên đầu để dễ chọn nhất
+      const prioritized = [
+        ...allAssignments.filter((a) => a.courseId === matchedIds.courseId),
+        ...allAssignments.filter((a) => a.courseId !== matchedIds.courseId),
+      ];
+
+      for (const item of prioritized) {
+        const opt = document.createElement("option");
+        opt.value = item.id;
+        opt.textContent = `[${item.courseCode}] Buổi ${item.sessionNumber} — ${item.title}`;
+        if (item.id === matchedIds.assignmentId) {
+          opt.selected = true;
+        }
+        assignmentSelect.appendChild(opt);
+      }
+    }
+    actionRow.appendChild(assignmentSelect);
+
+    const statusLine = document.createElement("div");
+    Object.assign(statusLine.style, {
+      fontSize: "12px",
+      lineHeight: "1.4",
+      color: queuedMatch ? "#047857" : "#4338ca",
+    });
+
+    if (queuedMatch) {
+      const queuedIsRedo = Number(queuedMatch.score) < HW_REDO_SCORE_THRESHOLD;
+      statusLine.textContent = queuedIsRedo
+        ? `🔄 Điểm ${queuedMatch.score}/100 (< 50) → Đã chọn "Request redo submission" & điền lý do cần làm lại — Soát lại rồi bấm Save!`
+        : `⚡ Sẵn sàng kết quả từ hàng đợi CodeLuma (${queuedMatch.score}/100) — Kiểm tra lại rồi bấm Save!`;
+      statusLine.style.color = queuedIsRedo ? "#b45309" : "#047857";
+    } else if (allAssignments.length > 0 && matchedIds.courseId && !matchedIds.assignmentId && meta.sessionNumber) {
+      statusLine.textContent = `⚠️ Khóa này chưa có đề Buổi ${meta.sessionNumber} trên CodeLuma — bạn có thể chọn đề buổi khác ở trên.`;
+      statusLine.style.color = "#b45309";
+    } else {
+      statusLine.textContent =
+        "Chấm AI trong RAM → ≥ 50đ tự điền Score + Note; < 50đ tự chọn Request redo & ghi lý do làm lại.";
+    }
+
+    const gradeBtn = document.createElement("button");
+    gradeBtn.type = "button";
+    gradeBtn.textContent = queuedMatch
+      ? "✨ Chấm lại AI"
+      : "✨ Chấm AI & Điền luôn";
+    Object.assign(gradeBtn.style, {
+      height: "32px",
+      padding: "0 12px",
+      borderRadius: "7px",
+      border: "none",
+      background: "#4f46e5",
+      color: "#ffffff",
+      fontSize: "12px",
+      fontWeight: "600",
+      cursor: "pointer",
+      whiteSpace: "nowrap",
+      boxShadow: "0 1px 3px rgba(79, 70, 229, 0.3)",
+    });
+
+    const sendToWebBtn = document.createElement("button");
+    sendToWebBtn.type = "button";
+    sendToWebBtn.textContent = "↗ Mở trên CodeLuma";
+    sendToWebBtn.title = "Đưa bài nộp này sang trang Bài tập hàng ngày trên CodeLuma để xem file / chỉnh sửa";
+    Object.assign(sendToWebBtn.style, {
+      height: "32px",
+      padding: "0 10px",
+      borderRadius: "7px",
+      border: "1px solid #c7d2fe",
+      background: "#ffffff",
+      color: "#4338ca",
+      fontSize: "12px",
+      fontWeight: "600",
+      cursor: "pointer",
+      whiteSpace: "nowrap",
+    });
+
+    if (queuedMatch) {
+      const queuedIsRedo = Number(queuedMatch.score) < HW_REDO_SCORE_THRESHOLD;
+      const refillBtn = document.createElement("button");
+      refillBtn.type = "button";
+      refillBtn.textContent = queuedIsRedo
+        ? `🔄 Điền Làm lại (${queuedMatch.score}đ)`
+        : `⚡ Điền ${queuedMatch.score}đ`;
+      Object.assign(refillBtn.style, {
+        height: "32px",
+        padding: "0 12px",
+        borderRadius: "7px",
+        border: "none",
+        background: queuedIsRedo ? "#d97706" : "#059669",
+        color: "#ffffff",
+        fontSize: "12px",
+        fontWeight: "600",
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+      });
+      refillBtn.addEventListener("click", async () => {
+        const resFill = await fillMarkSubmissionDialog(
+          dialog,
+          queuedMatch.score,
+          queuedMatch.noteText
+        );
+        chrome.runtime.sendMessage(
+          { type: "CODELUMA_MARK_HW_FILLED", key: queuedMatch.key },
+          (res) => {
+            if (res?.hwQueue) currentHwQueue = res.hwQueue;
+          }
+        );
+        statusLine.textContent = resFill.isRedo
+          ? `🔄 Đã chọn "Request redo submission" (${queuedMatch.score}/100 < 50) & điền lý do cần làm lại — Hãy kiểm tra rồi bấm Save!`
+          : `✓ Đã điền ${queuedMatch.score}/100 + nhận xét — Hãy kiểm tra rồi bấm Save!`;
+        statusLine.style.color = resFill.isRedo ? "#b45309" : "#059669";
+      });
+      actionRow.appendChild(refillBtn);
+    }
+
+    gradeBtn.addEventListener("click", async () => {
+      if (hwGradeInProgress) return;
+      const wantPractice = practiceCheck.cb.checked;
+      const wantQuiz = quizCheck.cb.checked;
+      if (!wantPractice && !wantQuiz) {
+        statusLine.textContent = "⚠️ Hãy tick ít nhất 1 phần (Thực hành hoặc Trắc nghiệm).";
+        statusLine.style.color = "#dc2626";
+        return;
+      }
+      const mode =
+        wantPractice && wantQuiz
+          ? "both"
+          : wantQuiz
+            ? "quiz"
+            : "practice";
+
+      hwGradeInProgress = true;
+      gradeBtn.disabled = true;
+      sendToWebBtn.disabled = true;
+      gradeBtn.style.opacity = "0.65";
+      gradeBtn.textContent = "⏳ Đang chấm...";
+
+      try {
+        statusLine.textContent = "⏳ (1/2) Đang tải file bài nộp thẳng vào RAM...";
+        statusLine.style.color = "#4338ca";
+
+        const fetched = await fetchOpenModalFilesIntoRam(dialog);
+        if (!fetched.ok || !fetched.files?.length) {
+          statusLine.textContent = `✕ ${fetched.error || "Không tải được file bài nộp."}`;
+          statusLine.style.color = "#dc2626";
+          return;
+        }
+
+        const namesLabel = fetched.files.map((f) => f.name).join(", ");
+        statusLine.textContent = `⏳ (2/2) AI CodeLuma đang giải nén & chấm (${namesLabel})...`;
+
+        const gradeRes = await new Promise((resolve) => {
+          chrome.runtime.sendMessage(
+            {
+              type: "CODELUMA_GRADE_SINGLE_HOMEWORK",
+              payload: {
+                assignmentId: assignmentSelect.value || "",
+                mode,
+                files: fetched.files,
+                autoMatch: {
+                  classCode: fetched.meta.classCode,
+                  courseName: fetched.meta.courseName,
+                  courseShortName: fetched.meta.courseShortName,
+                  sessionNumber: fetched.meta.sessionNumber,
+                },
+              },
+            },
+            (res) => {
+              const runtimeErr = chrome.runtime.lastError?.message;
+              if (runtimeErr) {
+                resolve({ ok: false, error: runtimeErr });
+                return;
+              }
+              resolve(res || { ok: false, error: "Không nhận được phản hồi." });
+            }
+          );
+        });
+
+        // Xóa ngay tham chiếu buffer base64 trong RAM sau khi chấm
+        fetched.files.length = 0;
+
+        if (gradeRes?.catalog) {
+          assignmentCatalog = {
+            ...gradeRes.catalog,
+            syncedAt: new Date().toISOString(),
+          };
+        }
+
+        if (!gradeRes?.ok) {
+          statusLine.textContent = `✕ ${gradeRes?.error || "Chấm bài thất bại."}`;
+          statusLine.style.color = "#dc2626";
+          return;
+        }
+
+        const fillSummary = await fillMarkSubmissionDialog(
+          dialog,
+          gradeRes.score,
+          gradeRes.noteText
+        );
+
+        // Nếu bài này từng nằm trong hàng đợi batch thì đánh dấu đã điền luôn
+        if (queuedMatch) {
+          chrome.runtime.sendMessage(
+            { type: "CODELUMA_MARK_HW_FILLED", key: queuedMatch.key },
+            (res) => {
+              if (res?.hwQueue) currentHwQueue = res.hwQueue;
+            }
+          );
+        }
+
+        const matchedTitle = gradeRes.assignmentTitle
+          ? ` (${gradeRes.assignmentTitle})`
+          : "";
+        if (fillSummary.isRedo) {
+          statusLine.textContent = `🔄 Điểm ${fillSummary.clampedScore}/100 (< 50) → Đã chọn "Request redo submission" & điền lý do cần làm lại${matchedTitle} — Hãy soát lại rồi bấm Save!`;
+          statusLine.style.color = "#b45309";
+        } else {
+          statusLine.textContent = `✓ Đã điền Score ${fillSummary.clampedScore}/100 + nhận xét${matchedTitle} — Hãy soát lại rồi bấm Save!`;
+          statusLine.style.color = "#059669";
+        }
+      } catch (err) {
+        statusLine.textContent = `✕ Lỗi: ${err instanceof Error ? err.message : String(err)}`;
+        statusLine.style.color = "#dc2626";
+      } finally {
+        hwGradeInProgress = false;
+        gradeBtn.disabled = false;
+        sendToWebBtn.disabled = false;
+        gradeBtn.style.opacity = "1";
+        gradeBtn.textContent = "✨ Chấm lại AI";
+      }
+    });
+
+    sendToWebBtn.addEventListener("click", async () => {
+      if (hwGradeInProgress) return;
+      sendToWebBtn.disabled = true;
+      gradeBtn.disabled = true;
+      sendToWebBtn.textContent = "⏳ Đang chuyển...";
+      try {
+        const fetched = await fetchOpenModalFilesIntoRam(dialog);
+        if (!fetched.ok || !fetched.files?.length) {
+          statusLine.textContent = `✕ ${fetched.error || "Không tải được file bài nộp."}`;
+          statusLine.style.color = "#dc2626";
+          return;
+        }
+
+        const itemKey = buildHwSubmissionKey(
+          fetched.meta.classCode,
+          fetched.meta.sessionNumber,
+          fetched.meta.studentName,
+          fetched.meta.taskTitle
+        );
+        const studentLessonKey = buildHwStudentLessonKey(
+          fetched.meta.classCode,
+          fetched.meta.sessionNumber,
+          fetched.meta.studentName
+        );
+
+        await new Promise((resolve) => {
+          chrome.runtime.sendMessage(
+            {
+              type: "CODELUMA_EXPORT_HW_BATCH",
+              payload: {
+                classCode: fetched.meta.classCode,
+                courseName: fetched.meta.courseName,
+                courseShortName: fetched.meta.courseShortName,
+                items: [
+                  {
+                    key: itemKey,
+                    studentLessonKey,
+                    rawTitle: fetched.meta.rawTitle,
+                    classCode: fetched.meta.classCode,
+                    courseName: fetched.meta.courseName,
+                    courseShortName: fetched.meta.courseShortName,
+                    sessionNumber: fetched.meta.sessionNumber,
+                    studentName: fetched.meta.studentName,
+                    taskTitle: fetched.meta.taskTitle,
+                    submittedLate: fetched.meta.submittedLate,
+                    attachments: fetched.attachments || [],
+                    fetchedFiles: fetched.files,
+                  },
+                ],
+              },
+            },
+            () => resolve(true)
+          );
+        });
+        statusLine.textContent = "✓ Đã mở bài nộp bên trang Chấm bài CodeLuma!";
+        statusLine.style.color = "#059669";
+      } finally {
+        sendToWebBtn.disabled = false;
+        gradeBtn.disabled = false;
+        sendToWebBtn.textContent = "↗ Mở trên CodeLuma";
+      }
+    });
+
+    actionRow.appendChild(gradeBtn);
+    actionRow.appendChild(sendToWebBtn);
+
+    bar.appendChild(topRow);
+    bar.appendChild(actionRow);
+    bar.appendChild(statusLine);
+
+    // Chèn ngay dưới tiêu đề đầu tiên của popup (kể cả khi tiêu đề nằm trong 1 thẻ div header con)
+    const titleNode = findDialogTitleElement(dialog);
+    if (titleNode && titleNode.parentElement) {
+      let anchorBlock = titleNode;
+      while (
+        anchorBlock.parentElement &&
+        anchorBlock.parentElement !== dialog &&
+        anchorBlock.parentElement.children.length <= 2
+      ) {
+        anchorBlock = anchorBlock.parentElement;
+      }
+      anchorBlock.insertAdjacentElement("afterend", bar);
+    } else if (dialog.firstElementChild) {
+      dialog.firstElementChild.insertAdjacentElement("afterend", bar);
+    } else {
+      dialog.prepend(bar);
+    }
+
+    // Nếu đã có kết quả chấm sẵn từ chế độ Hàng loạt -> tự động điền ngay lần đầu mở popup (0ms chờ!)
+    if (
+      queuedMatch &&
+      dialog.getAttribute("data-codeluma-hw-autofilled") !== queuedMatch.key
+    ) {
+      dialog.setAttribute("data-codeluma-hw-autofilled", queuedMatch.key);
+      void (async () => {
+        await sleep(60);
+        await fillMarkSubmissionDialog(
+          dialog,
+          queuedMatch.score,
+          queuedMatch.noteText
+        );
+        chrome.runtime.sendMessage(
+          { type: "CODELUMA_MARK_HW_FILLED", key: queuedMatch.key },
+          (res) => {
+            if (res?.hwQueue) {
+              currentHwQueue = res.hwQueue;
+              decorateHwSubmissionTable();
+              renderHwTableActionBar();
+            }
+          }
+        );
+      })();
+    }
+  }
+
+  // ---------- Bảng tổng hợp Mark Submission (Gom chấm hàng loạt & Huy hiệu ⚡) ----------
+
+  /** Tìm bảng ma trận "Mark Submission" (các cột Homework 1, Homework 2... và các ô Submitted). */
+  function findMarkSubmissionTableInfo() {
+    const tables = Array.from(document.querySelectorAll("table"));
+    for (const table of tables) {
+      // Bỏ qua bảng điểm danh / nhận xét có cột nút "Nhận xét học sinh"
+      if (table.querySelector(".full-name .name-display")) continue;
+
+      const headerCells = Array.from(
+        table.querySelectorAll("thead th, thead td, tr:first-child th")
+      );
+      const columns = [];
+      let homeworkColCount = 0;
+
+      headerCells.forEach((th, colIdx) => {
+        const label = (th.textContent || "").trim();
+        const m = label.match(/(?:homework|lesson|slot|buổi|buoi)\s*#?\s*(\d{1,2})/i);
+        if (m) {
+          homeworkColCount++;
+          columns.push({
+            colIdx,
+            sessionNumber: Number(m[1]),
+            label: `Homework ${m[1]}`,
+          });
+        } else {
+          columns.push({ colIdx, sessionNumber: null, label });
+        }
+      });
+
+      if (homeworkColCount >= 1) {
+        return { table, columns };
+      }
+    }
+    return null;
+  }
+
+  function extractRowStudentName(row) {
+    const firstCell = row.querySelector("td, th");
+    if (!firstCell) return "";
+    const clone = firstCell.cloneNode(true);
+    clone
+      .querySelectorAll(`button, svg, [${HW_CELL_BADGE_ATTR}]`)
+      .forEach((n) => n.remove());
+    return (clone.textContent || "")
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, " ");
+  }
+
+  /** Quét danh sách các ô đang có trạng thái Submitted(...) trên bảng Mark Submission. */
+  function collectSubmittedTableTargets(tableInfo, filterSessionNumber = null) {
+    const targets = [];
+    const rows = Array.from(tableInfo.table.querySelectorAll("tbody tr"));
+
+    for (const row of rows) {
+      const studentName = extractRowStudentName(row);
+      if (!studentName) continue;
+
+      const cells = Array.from(row.querySelectorAll("td"));
+      for (const col of tableInfo.columns) {
+        if (!col.sessionNumber) continue;
+        if (
+          filterSessionNumber !== null &&
+          Number(col.sessionNumber) !== Number(filterSessionNumber)
+        ) {
+          continue;
+        }
+        const cell = cells[col.colIdx];
+        if (!cell) continue;
+
+        // Tìm phần tử bấm mở popup có chữ "Submitted..." (chưa chấm điểm)
+        const candidates = Array.from(
+          cell.querySelectorAll("button, [role='button'], span, div")
+        ).filter((el) => !el.hasAttribute(HW_CELL_BADGE_ATTR));
+
+        const trigger = candidates.find((el) => {
+          if (el.children.length > 1) return false;
+          const t = (el.textContent || "").trim();
+          return /^submitted\b/i.test(t);
+        });
+
+        if (trigger) {
+          targets.push({
+            studentName,
+            sessionNumber: col.sessionNumber,
+            columnLabel: col.label,
+            cell,
+            trigger,
+          });
+        }
+      }
+    }
+    return targets;
+  }
+
+  /** Đóng popup Mark Submission an toàn bằng nút Exit (TUYỆT ĐỐI không chạm nút Save). */
+  async function closeMarkSubmissionDialogSafely(dialog) {
+    const exitBtn = Array.from(dialog.querySelectorAll("button")).find((b) => {
+      if (b.closest(`[${HW_BAR_ATTR}]`)) return false;
+      const txt = normalizeText(b.textContent || "");
+      return txt === "exit" || txt === "close" || txt === "cancel" || txt === "đóng";
+    });
+
+    if (exitBtn) {
+      exitBtn.click();
+    } else {
+      dialog.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    }
+
+    for (let i = 0; i < 20; i++) {
+      await sleep(70);
+      if (!document.body.contains(dialog)) break;
+    }
+  }
+
+  async function waitForMarkSubmissionDialogOpen(timeoutMs = 3500) {
+    const steps = Math.ceil(timeoutMs / 90);
+    for (let i = 0; i < steps; i++) {
+      const dialogs = findMarkSubmissionDialogs();
+      if (dialogs.length > 0) {
+        const dlg = dialogs[dialogs.length - 1];
+        // Chờ tiêu đề & dòng đính kèm render xong
+        const title = readDialogTitleSync(dlg);
+        if (title) {
+          await sleep(140);
+          return dlg;
+        }
+      }
+      await sleep(90);
+    }
+    return null;
+  }
+
+  /**
+   * Gom toàn bộ bài Submitted trên bảng Mark Submission (tải file vào RAM, đóng Exit gọn gàng)
+   * rồi chuyển sang trang Bài tập hàng ngày trên CodeLuma để chấm hàng loạt.
+   */
+  async function harvestBatchSubmissionsToCodeLuma(
+    tableInfo,
+    filterSessionNumber,
+    onProgress
+  ) {
+    if (hwBatchHarvestInProgress) return { ok: false, error: "Đang gom bài." };
+    const targets = collectSubmittedTableTargets(tableInfo, filterSessionNumber);
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        error: "Không có ô Submitted nào chưa chấm trong phạm vi đã chọn.",
+      };
+    }
+
+    hwBatchHarvestInProgress = true;
+    hwBatchCancelRequested = false;
+
+    const collectedItems = [];
+    const seenKeys = new Set();
+    let activeClass = activeLmsClassCode || detectActiveLmsClassCode() || "";
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (hwBatchCancelRequested) break;
+        const target = targets[i];
+        onProgress?.(
+          `⏳ Đang tải bài ${i + 1}/${targets.length}: ${target.studentName} (${target.columnLabel})...`
+        );
+
+        target.trigger.click();
+        let dialog = await waitForMarkSubmissionDialogOpen(2400);
+
+        // Trường hợp bấm Submitted(1/1) làm bung dòng con (Practice task 1) thay vì mở thẳng modal
+        if (!dialog) {
+          const parentRow = target.cell.closest("tr");
+          const nextRow = parentRow?.nextElementSibling;
+          if (nextRow) {
+            const subTrigger = Array.from(
+              nextRow.querySelectorAll("button, [role='button'], a, span")
+            ).find((el) => /submitted|practice|task|homework/i.test(el.textContent || ""));
+            if (subTrigger) {
+              subTrigger.click();
+              dialog = await waitForMarkSubmissionDialogOpen(2400);
+            }
+          }
+        }
+
+        if (!dialog) continue;
+
+        const fetched = await fetchOpenModalFilesIntoRam(dialog);
+        const classCode =
+          fetched.meta?.classCode || activeClass || "";
+        if (classCode) activeClass = classCode;
+
+        const sessionNumber =
+          fetched.meta?.sessionNumber || target.sessionNumber;
+        const studentName =
+          fetched.meta?.studentName || target.studentName;
+        const taskTitle = fetched.meta?.taskTitle || "";
+
+        const key = buildHwSubmissionKey(
+          classCode,
+          sessionNumber,
+          studentName,
+          taskTitle
+        );
+        const studentLessonKey = buildHwStudentLessonKey(
+          classCode,
+          sessionNumber,
+          studentName
+        );
+
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          collectedItems.push({
+            key,
+            studentLessonKey,
+            rawTitle:
+              fetched.meta?.rawTitle ||
+              `${classCode}-Lesson ${sessionNumber}-${studentName}`,
+            classCode,
+            courseName: fetched.meta?.courseName || activeLmsCourseName || "",
+            courseShortName:
+              fetched.meta?.courseShortName || activeLmsCourseShortName || "",
+            sessionNumber,
+            studentName,
+            taskTitle,
+            submittedLate: Boolean(fetched.meta?.submittedLate),
+            attachments: fetched.attachments || [],
+            fetchedFiles: fetched.ok ? fetched.files : [],
+            fetchError: fetched.ok ? "" : fetched.error || "Không tải được file.",
+          });
+        }
+
+        await closeMarkSubmissionDialogSafely(dialog);
+        await sleep(160);
+      }
+
+      if (collectedItems.length === 0) {
+        return {
+          ok: false,
+          error: hwBatchCancelRequested
+            ? "Đã dừng gom bài."
+            : "Không đọc được bài nộp nào từ bảng.",
+        };
+      }
+
+      await new Promise((resolve) => {
+        chrome.runtime.sendMessage(
+          {
+            type: "CODELUMA_EXPORT_HW_BATCH",
+            payload: {
+              classCode: activeClass,
+              courseName: activeLmsCourseName || "",
+              courseShortName: activeLmsCourseShortName || "",
+              items: collectedItems,
+            },
+          },
+          () => resolve(true)
+        );
+      });
+
+      return { ok: true, count: collectedItems.length };
+    } finally {
+      hwBatchHarvestInProgress = false;
+      hwBatchCancelRequested = false;
+    }
+  }
+
+  /** Gắn huy hiệu `⚡ 85đ` / `✅ 85đ` cạnh các ô Submitted trên bảng Mark Submission khi có kết quả từ CodeLuma. */
+  function decorateHwSubmissionTable() {
+    const tableInfo = findMarkSubmissionTableInfo();
+    if (!tableInfo) return;
+
+    const hasValidQueue = isHwQueueForCurrentClass(currentHwQueue);
+    const filledSet = new Set(currentHwQueue?.filledKeys || []);
+    const rows = Array.from(tableInfo.table.querySelectorAll("tbody tr"));
+
+    for (const row of rows) {
+      const studentName = extractRowStudentName(row);
+      const cells = Array.from(row.querySelectorAll("td"));
+
+      for (const col of tableInfo.columns) {
+        if (!col.sessionNumber) continue;
+        const cell = cells[col.colIdx];
+        if (!cell) continue;
+
+        const existingBadge = cell.querySelector(`[${HW_CELL_BADGE_ATTR}]`);
+        if (!hasValidQueue || !studentName) {
+          if (existingBadge) existingBadge.remove();
+          continue;
+        }
+
+        const normStudent = stripDiacritics(studentName);
+        const matches = (currentHwQueue.results || []).filter(
+          (r) =>
+            Number(r.sessionNumber) === Number(col.sessionNumber) &&
+            stripDiacritics(r.studentName) === normStudent
+        );
+
+        if (matches.length === 0) {
+          if (existingBadge) existingBadge.remove();
+          continue;
+        }
+
+        const allFilled = matches.every((m) => filledSet.has(m.key));
+        const singleIsRedo =
+          matches.length === 1 &&
+          Number(matches[0].score) < HW_REDO_SCORE_THRESHOLD;
+        const label =
+          matches.length === 1
+            ? singleIsRedo
+              ? `${allFilled ? "✅" : "🔄"} Làm lại`
+              : `${allFilled ? "✅" : "⚡"} ${matches[0].score}đ`
+            : `${allFilled ? "✅" : "⚡"} ${matches.length} bài`;
+        const desiredSig = `${allFilled ? "done" : singleIsRedo ? "redo" : "ready"}|${label}`;
+
+        if (
+          existingBadge &&
+          existingBadge.getAttribute("data-sig") === desiredSig
+        ) {
+          continue;
+        }
+        if (existingBadge) existingBadge.remove();
+
+        const pill = document.createElement("span");
+        pill.setAttribute(HW_CELL_BADGE_ATTR, "1");
+        pill.setAttribute("data-sig", desiredSig);
+        pill.textContent = label;
+        pill.title = allFilled
+          ? "Đã tự điền từ CodeLuma vào popup"
+          : singleIsRedo
+            ? `Điểm AI ${matches[0].score}/100 (< 50) — bấm mở để tự chọn Request redo submission & điền lý do làm lại!`
+            : "Đã có kết quả chấm AI từ CodeLuma — bấm vào Submitted để tự điền ngay!";
+        Object.assign(pill.style, {
+          display: "inline-flex",
+          alignItems: "center",
+          marginLeft: "6px",
+          padding: "2px 7px",
+          borderRadius: "999px",
+          fontSize: "11px",
+          fontWeight: "700",
+          background: allFilled
+            ? "#dcfce7"
+            : singleIsRedo
+              ? "#fef3c7"
+              : "#eef2ff",
+          color: allFilled
+            ? "#15803d"
+            : singleIsRedo
+              ? "#b45309"
+              : "#4338ca",
+          border: allFilled
+            ? "1px solid #86efac"
+            : singleIsRedo
+              ? "1px solid #fcd34d"
+              : "1px solid #a5b4fc",
+          verticalAlign: "middle",
+          userSelect: "none",
+        });
+        cell.appendChild(pill);
+      }
+    }
+  }
+
+  /** Gắn thanh nút "⚡ Gom bài Submitted sang CodeLuma" ngay phía trên bảng Mark Submission. */
+  function renderHwTableActionBar() {
+    const tableInfo = findMarkSubmissionTableInfo();
+    const existing = document.getElementById(HW_TABLE_BAR_ID);
+
+    if (!tableInfo || !tableInfo.table.parentElement) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    if (hwBatchHarvestInProgress) return;
+
+    const allTargets = collectSubmittedTableTargets(tableInfo, null);
+    const sessionsWithSubmissions = Array.from(
+      new Set(allTargets.map((t) => t.sessionNumber))
+    ).sort((a, b) => a - b);
+
+    const hasQueue = isHwQueueForCurrentClass(currentHwQueue);
+    const queueTotal = hasQueue ? currentHwQueue.results.length : 0;
+    const filledSet = new Set(currentHwQueue?.filledKeys || []);
+    const queueRemaining = hasQueue
+      ? currentHwQueue.results.filter((r) => !filledSet.has(r.key)).length
+      : 0;
+
+    const sig = `${allTargets.length}|${sessionsWithSubmissions.join(",")}|${queueTotal}|${queueRemaining}|${currentHwQueue?.updatedAt || ""}`;
+    if (existing && existing.getAttribute("data-sig") === sig) {
+      return;
+    }
+    if (existing) existing.remove();
+
+    const bar = document.createElement("div");
+    bar.id = HW_TABLE_BAR_ID;
+    bar.setAttribute("data-sig", sig);
+    Object.assign(bar.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: "10px",
+      margin: "6px 0 10px 0",
+      padding: "8px 12px",
+      borderRadius: "10px",
+      background: "linear-gradient(90deg, #f8fafc 0%, #eef2ff 100%)",
+      border: "1px solid #e0e7ff",
+      fontFamily: "Inter, system-ui, -apple-system, sans-serif",
+      fontSize: "12.5px",
+    });
+
+    const leftStatus = document.createElement("div");
+    Object.assign(leftStatus.style, {
+      display: "flex",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: "8px",
+      color: "#1e1b4b",
+      fontWeight: "600",
+    });
+
+    if (hasQueue && queueTotal > 0) {
+      const qSpan = document.createElement("span");
+      qSpan.textContent =
+        queueRemaining === 0
+          ? `✅ Đã điền đủ ${queueTotal}/${queueTotal} bài từ CodeLuma (tự xóa tạm sau khi đóng popup)`
+          : `🚀 CodeLuma đã chấm ${queueTotal} bài (còn ${queueRemaining} bài chờ lưu) — bấm mở ô có nhãn ⚡ để tự điền Score & Note!`;
+      qSpan.style.color = queueRemaining === 0 ? "#047857" : "#4338ca";
+      leftStatus.appendChild(qSpan);
+
+      const clearHwBtn = document.createElement("button");
+      clearHwBtn.type = "button";
+      clearHwBtn.textContent = "✕ Xóa tạm";
+      Object.assign(clearHwBtn.style, {
+        height: "26px",
+        padding: "0 8px",
+        borderRadius: "6px",
+        border: "1px solid #c7d2fe",
+        background: "#ffffff",
+        color: "#4338ca",
+        fontSize: "11.5px",
+        fontWeight: "600",
+        cursor: "pointer",
+      });
+      clearHwBtn.addEventListener("click", () => {
+        chrome.runtime.sendMessage({ type: "CODELUMA_CLEAR_HW_RESULTS" }, () => {
+          currentHwQueue = null;
+          scanPage();
+        });
+      });
+      leftStatus.appendChild(clearHwBtn);
+    } else {
+      leftStatus.textContent =
+        allTargets.length > 0
+          ? `🚀 CodeLuma Chấm Bài: Phát hiện ${allTargets.length} ô Submitted — mở từng bài để chấm 1-click hoặc gom chấm hàng loạt.`
+          : "🚀 CodeLuma Chấm Bài: Mở ô bài nộp bất kỳ để chấm AI 1-click (0 lưu DB).";
+    }
+
+    const rightControls = document.createElement("div");
+    Object.assign(rightControls.style, {
+      display: "flex",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: "8px",
+    });
+
+    if (allTargets.length > 0) {
+      const colSelect = document.createElement("select");
+      Object.assign(colSelect.style, {
+        height: "32px",
+        padding: "0 8px",
+        borderRadius: "7px",
+        border: "1px solid #c7d2fe",
+        background: "#ffffff",
+        fontSize: "12px",
+        color: "#1f2937",
+      });
+
+      const allOpt = document.createElement("option");
+      allOpt.value = "";
+      allOpt.textContent = `Tất cả cột (${allTargets.length} bài Submitted)`;
+      colSelect.appendChild(allOpt);
+
+      for (const sessNum of sessionsWithSubmissions) {
+        const cnt = allTargets.filter((t) => t.sessionNumber === sessNum).length;
+        const opt = document.createElement("option");
+        opt.value = String(sessNum);
+        opt.textContent = `Homework ${sessNum} (${cnt} bài)`;
+        colSelect.appendChild(opt);
+      }
+
+      const batchBtn = document.createElement("button");
+      batchBtn.type = "button";
+      batchBtn.textContent = "⚡ Gom sang CodeLuma chấm hàng loạt";
+      Object.assign(batchBtn.style, {
+        height: "32px",
+        padding: "0 14px",
+        borderRadius: "7px",
+        border: "1px solid #4f46e5",
+        background: "linear-gradient(90deg, #4f46e5 0%, #6366f1 100%)",
+        color: "#ffffff",
+        fontSize: "12.5px",
+        fontWeight: "600",
+        cursor: "pointer",
+        boxShadow: "0 2px 6px rgba(79, 70, 229, 0.25)",
+      });
+
+      batchBtn.addEventListener("click", async () => {
+        if (hwBatchHarvestInProgress) {
+          hwBatchCancelRequested = true;
+          return;
+        }
+        const chosenSess = colSelect.value ? Number(colSelect.value) : null;
+        colSelect.disabled = true;
+        batchBtn.textContent = "⏹ Dừng gom bài";
+        batchBtn.style.background = "#dc2626";
+        batchBtn.style.borderColor = "#dc2626";
+
+        const res = await harvestBatchSubmissionsToCodeLuma(
+          tableInfo,
+          chosenSess,
+          (msg) => {
+            leftStatus.textContent = msg;
+          }
+        );
+
+        colSelect.disabled = false;
+        batchBtn.textContent = "⚡ Gom sang CodeLuma chấm hàng loạt";
+        batchBtn.style.background =
+          "linear-gradient(90deg, #4f46e5 0%, #6366f1 100%)";
+        batchBtn.style.borderColor = "#4f46e5";
+
+        if (!res.ok) {
+          leftStatus.textContent = `⚠️ ${res.error}`;
+          leftStatus.style.color = "#b45309";
+        } else {
+          leftStatus.textContent = `✓ Đã chuyển ${res.count} bài sang trang Bài tập hàng ngày trên CodeLuma!`;
+          leftStatus.style.color = "#059669";
+        }
+      });
+
+      rightControls.appendChild(colSelect);
+      rightControls.appendChild(batchBtn);
+    }
+
+    bar.appendChild(leftStatus);
+    bar.appendChild(rightControls);
+
+    const scrollContainer =
+      tableInfo.table.closest(".MuiTableContainer-root") || tableInfo.table;
+    scrollContainer.insertAdjacentElement("beforebegin", bar);
+  }
+
+  function isHwQueueComplete(hwQueue) {
+    if (
+      !hwQueue ||
+      !Array.isArray(hwQueue.results) ||
+      hwQueue.results.length === 0 ||
+      !Array.isArray(hwQueue.filledKeys) ||
+      hwQueue.filledKeys.length === 0
+    ) {
+      return false;
+    }
+    const filledSet = new Set(hwQueue.filledKeys);
+    return hwQueue.results.every((r) => filledSet.has(r.key));
+  }
+
+  /** Khi tất cả điểm bài tập trong hàng đợi đã điền và popup cuối đã đóng (GV bấm Save), tự xóa sạch bộ nhớ tạm. */
+  function scheduleHwAutoClearIfComplete() {
+    const anyHwDialogOpen = findMarkSubmissionDialogs().length > 0;
+    if (
+      !isHwQueueForCurrentClass(currentHwQueue) ||
+      !isHwQueueComplete(currentHwQueue) ||
+      anyHwDialogOpen
+    ) {
+      if (hwAutoClearTimer) {
+        clearTimeout(hwAutoClearTimer);
+        hwAutoClearTimer = null;
+      }
+      return;
+    }
+    if (hwAutoClearTimer) return;
+
+    const completedVer = currentHwQueue.updatedAt;
+    hwAutoClearTimer = setTimeout(() => {
+      hwAutoClearTimer = null;
+      if (
+        !isHwQueueComplete(currentHwQueue) ||
+        findMarkSubmissionDialogs().length > 0 ||
+        currentHwQueue.updatedAt !== completedVer
+      ) {
+        return;
+      }
+      chrome.runtime.sendMessage({ type: "CODELUMA_CLEAR_HW_RESULTS" }, () => {
+        if (chrome.runtime.lastError) return;
+        currentHwQueue = null;
+        scanPage();
+      });
+    }, 3500);
+  }
+
   function scanPage() {
+    if (hwBatchHarvestInProgress) return;
     isMutatingOwnDom = true;
     try {
       decorateStudentTableRows();
@@ -2022,18 +3916,36 @@
       renderFloatingStatus();
       const dialogs = document.querySelectorAll('div.MuiDialog-paper[role="dialog"]');
       dialogs.forEach((dialog) => attachModalToolbar(dialog));
+
+      // Tab Submission / Mark Submission
+      decorateHwSubmissionTable();
+      renderHwTableActionBar();
+      const hwDialogs = findMarkSubmissionDialogs();
+      hwDialogs.forEach((dlg) => attachMarkSubmissionToolbar(dlg));
     } finally {
       isMutatingOwnDom = false;
     }
     scheduleAutoClearIfComplete();
+    scheduleHwAutoClearIfComplete();
   }
 
   async function scanPageWithProducts() {
+    if (hwBatchHarvestInProgress) return;
     await Promise.all([refreshLmsPageInfo(), refreshStudentProductsCache()]);
     scanPage();
   }
 
   function loadInitialQueue() {
+    chrome.runtime.sendMessage({ type: "CODELUMA_GET_CATALOG" }, (catRes) => {
+      if (!chrome.runtime.lastError && catRes?.catalog) {
+        assignmentCatalog = catRes.catalog;
+      }
+    });
+    chrome.runtime.sendMessage({ type: "CODELUMA_GET_HW_RESULTS" }, (hwRes) => {
+      if (!chrome.runtime.lastError) {
+        currentHwQueue = hwRes?.hwQueue || null;
+      }
+    });
     chrome.runtime.sendMessage({ type: "CODELUMA_GET_QUEUE" }, (res) => {
       if (chrome.runtime.lastError) return;
       currentQueue = res?.queue || null;
@@ -2042,9 +3954,23 @@
   }
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local" || !changes[STORAGE_KEY]) return;
-    currentQueue = changes[STORAGE_KEY].newValue || null;
-    scanPageWithProducts();
+    if (areaName !== "local") return;
+    let shouldRescan = false;
+    if (changes[STORAGE_KEY]) {
+      currentQueue = changes[STORAGE_KEY].newValue || null;
+      shouldRescan = true;
+    }
+    if (changes[HW_RESULTS_KEY]) {
+      currentHwQueue = changes[HW_RESULTS_KEY].newValue || null;
+      shouldRescan = true;
+    }
+    if (changes[CATALOG_KEY]) {
+      assignmentCatalog = changes[CATALOG_KEY].newValue || null;
+      shouldRescan = true;
+    }
+    if (shouldRescan) {
+      scanPageWithProducts();
+    }
   });
 
   function isOwnExtensionNode(node) {
@@ -2052,15 +3978,20 @@
     return Boolean(
       node.id === STATUS_PILL_ID ||
         node.id === TABLE_ACTION_BAR_ID ||
+        node.id === HW_TABLE_BAR_ID ||
         node.hasAttribute?.(ROW_BADGE_ATTR) ||
+        node.hasAttribute?.(HW_CELL_BADGE_ATTR) ||
         node.hasAttribute?.(BAR_ATTR) ||
-        node.closest?.(`#${STATUS_PILL_ID}, #${TABLE_ACTION_BAR_ID}, [${BAR_ATTR}]`)
+        node.hasAttribute?.(HW_BAR_ATTR) ||
+        node.closest?.(
+          `#${STATUS_PILL_ID}, #${TABLE_ACTION_BAR_ID}, #${HW_TABLE_BAR_ID}, [${BAR_ATTR}], [${HW_BAR_ATTR}]`
+        )
     );
   }
 
   let debounceTimer = null;
   const observer = new MutationObserver((mutations) => {
-    if (isMutatingOwnDom) return;
+    if (isMutatingOwnDom || hwBatchHarvestInProgress) return;
     const hasForeignChange = mutations.some((m) => {
       if (isOwnExtensionNode(m.target)) return false;
       for (const n of m.addedNodes) {

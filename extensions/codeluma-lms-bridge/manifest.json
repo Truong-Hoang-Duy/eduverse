@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CodeLuma → MindX LMS Bridge",
-  "version": "1.3.0",
-  "description": "Chuyển nhận xét 2 chiều giữa CodeLuma và MindX LMS (điền tự động cả 14 buổi, 9 ĐNL, điểm Checkpoint, Khảo sát PH, kéo lớp Dạy thay và tạo lớp mới ở Buổi 1 — giáo viên luôn tự soát và bấm Save).",
+  "version": "1.4.0",
+  "description": "Liên kết 2 chiều CodeLuma ↔ MindX LMS: chấm bài tập Mark Submission 1-click & hàng loạt trong RAM (0 lưu DB, tự xóa tạm), điền nhận xét 14 buổi, 9 ĐNL, điểm Checkpoint, kéo lớp Dạy thay và tạo lớp mới ở Buổi 1.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -13,7 +13,8 @@
     "https://lms.mindx.edu.vn/*",
     "https://codeluma.vercel.app/*",
     "http://localhost:3000/*",
-    "http://127.0.0.1:3000/*"
+    "http://127.0.0.1:3000/*",
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"
