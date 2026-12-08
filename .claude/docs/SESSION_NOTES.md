@@ -4,7 +4,23 @@
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
 ## 🎯 Trạng thái hiện tại (cập nhật gần nhất: 2026-12-08, bởi: Gemini)
-**Nhánh đang làm:** `feature/classroom-3d-world` (tạo từ `develop`; migration `supabase/migrations/20261207150000_user_avatars.sql` lưu Avatar 3D **đã được user áp trên Supabase**).
+**Nhánh vừa hoàn thành & deploy production (`main`):** `feature/lms-homework-grading` (tạo từ `develop`, đã merge `develop` → `main` deploy production; **0 migration DB**, **0 dependency mới**).
+**Đã hoàn thành liên kết Chấm bài tập 2 chiều MindX LMS (`Submission / Mark Submission`) ↔ CodeLuma (`/teacher/assignments`) theo kiến trúc Hybrid 0-DB:**
+1. **Hạ tầng cầu nối & chuẩn hóa dữ liệu (`web/src/lib/lms-homework-bridge.ts`, `lms-homework-bridge.test.ts` — 11 unit tests):**
+   - Tách tiêu đề popup `Mark Submission` trên LMS (VD `BH-CSI04-Lesson 1-Đinh Duy Khôi-Practice task 1` hoặc mã lớp nhiều đoạn `BH-C4K-PTB36-ONL-HB-Lesson 10-...`), chuẩn hóa tên file bỏ tiền tố timestamp LMS (`1796534463053-...`), tự khớp chính xác **Khóa học + Đề bài (`Buổi N`)** trên CodeLuma.
+   - Chuẩn hóa kết quả điền vào LMS theo chốt của user: **điểm `≥ 50`** giữ chế độ `Mark Submission` điền **`Score` thang `0–100`** + **`Note` chỉ gồm các gạch đầu dòng nhận xét chi tiết gọn sạch**; **điểm `< 50`** tự động chuyển sang **`Request redo submission`** (không điền điểm, điền câu dẫn yêu cầu làm lại kèm các gạch đầu dòng giải thích lý do tại sao phải làm lại bài vào `Note`).
+2. **Nâng cấp Chrome Extension `CodeLuma → MindX LMS Bridge` lên v1.4.0 (`extensions/codeluma-lms-bridge/`):**
+   - **Tải file bài nộp trực tiếp vào RAM (0 lưu ổ cứng Windows):** `lms-page-reader.js` + `background.js` trích xuất URL file đính kèm (qua `<a href>`, React Fiber props/hooks, hoặc cơ chế bắt signed URL động / `blob:` khi bấm nút tải mà chặn hộp thoại lưu đĩa) rồi `fetch` thẳng thành `base64` trong RAM — loại bỏ hoàn toàn bước Tải về → Giải nén tay, không xả rác thư mục `Downloads` và **né 100% lỗi phần mềm bảo mật DLP công ty tự mã hóa file khi lưu xuống ổ cứng**.
+   - **Luồng 1 — Chấm lẻ 1-Click ngay trong popup `Mark Submission` trên LMS:** gắn thanh công cụ tự chọn sẵn đề bài tương ứng `Khóa + Buổi N` + nút **`✨ Chấm AI & Điền luôn`** (mượn phiên đăng nhập của tab CodeLuma `/teacher/assignments` đang mở hoặc tự mở tab nền `lms_worker=1`, tự giải nén `.zip` trong RAM qua `extractZipForGrading` → gọi `gradeFiles` → tự tích `Mark Submission` + điền `Score` + điền `Note` ReactQuill; GV kiểm tra rồi tự bấm `Save`).
+   - **Luồng 2 — Gom chấm hàng loạt từ bảng `Mark Submission`:** gắn thanh chọn cột `Homework N` / tất cả ô `Submitted` + nút **`⚡ Gom sang CodeLuma chấm hàng loạt`**; khi có kết quả đẩy từ CodeLuma về thì gắn huy hiệu `⚡ <điểm>đ` cạnh ô `Submitted`, mở popup là **tự điền tức thì (`0ms`)**, và khi điền xong bài cuối + đóng popup (`Save`) thì **tự động xóa sạch 100% bộ nhớ tạm** sau 3.5 giây.
+3. **Panel Hàng đợi & Worker trên trang Bài tập hàng ngày (`web/src/app/(teacher)/teacher/assignments/lms-homework-queue-panel.tsx`, `page.tsx`):**
+   - Bình thường ẩn hoàn toàn (`0px`), chạy nền đồng bộ danh mục Khóa/Đề sang Extension và phục vụ yêu cầu chấm 1-click từ popup LMS.
+   - Khi nhận gói bài hàng loạt từ LMS: giữ bytes file duy nhất trong React `useRef` RAM (xóa ngay gói bytes tạm bên Extension), chỉ lưu nháp metadata nhẹ vào `localStorage` (`codeluma_lms_hw_batch_draft_v1`), hỗ trợ **`Chấm tất cả`** kèm thanh tiến trình (tự dừng nếu gặp lỗi quota AI), sửa tay `Score`/`Note` từng em và **`Đẩy điểm sang LMS`** (đẩy xong xóa sạch ngay cả RAM lẫn `localStorage` trên CodeLuma).
+
+Cập nhật bởi: Gemini
+
+---
+**Trước đó (cùng ngày 2026-12-08, nhánh `feature/classroom-3d-world`, đã áp migration `20261207150000_user_avatars.sql` & merge `develop` → `main` deploy production):**
 **Đã hoàn thành trọn vẹn cả 6 giai đoạn Thế giới Lớp học 3D CodeLuma (`three@0.187.0` + `@react-three/fiber@9.8.2` + `@react-three/drei@10.7.9`, nạp động `next/dynamic(..., { ssr: false })` → 0 KB ảnh hưởng trang khác):**
 1. **GĐ 1 — Kiến trúc 4 Phòng Đảo Nổi Diorama tách bạch (0 chồng hình) & Cảm giác Di chuyển Game (`layout.ts`, `classroom-environment.tsx`, `classroom-scene.tsx`):**
    - Tách thành **4 không gian chuyên biệt** chuyển 1 chạm ở thanh đáy (`🏫 Lớp học` · `🚀 Triển lãm` · `⚽ Sân chơi`) + tự động chuyển sang **`🏟️ Đấu trường 3D`** trống sạch 100% (0 bàn ghế cản đường) mỗi khi mở Mini-Game; bỏ tường kín 2 bên/phía trước để góc nhìn thoáng 360°.
