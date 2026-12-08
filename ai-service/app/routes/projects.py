@@ -3,6 +3,8 @@ from fastapi import APIRouter
 from app import prompts
 from app.llm import generate_json
 from app.schemas import (
+    GenerateClassroomQuizRequest,
+    GenerateClassroomQuizResponse,
     SuggestCodeSnippetRequest,
     SuggestCodeSnippetResponse,
     SuggestFeaturesRequest,
@@ -82,4 +84,71 @@ def suggest_code_snippet(
         provider=body.provider,
     )
     return SuggestCodeSnippetResponse(**data)
+
+
+@router.post("/generate-classroom-quiz", response_model=GenerateClassroomQuizResponse)
+def generate_classroom_quiz(
+    body: GenerateClassroomQuizRequest,
+) -> GenerateClassroomQuizResponse:
+    prompt = prompts.build_classroom_quiz_prompt(
+        course_name=body.course_name,
+        course_code=body.course_code,
+        class_code=body.class_code,
+        recent_topics=body.recent_topics,
+        topic_hint=body.topic_hint,
+        count=body.count,
+    )
+    data = generate_json(
+        prompt,
+        response_schema={
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {"type": "string"},
+                            "options": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                            "correct_index": {"type": "integer"},
+                            "explanation": {"type": "string"},
+                        },
+                        "required": [
+                            "question",
+                            "options",
+                            "correct_index",
+                            "explanation",
+                        ],
+                    },
+                }
+            },
+            "required": ["questions"],
+        },
+        api_key=body.api_key,
+        provider=body.provider,
+    )
+    raw_items = data.get("questions") if isinstance(data, dict) else []
+    cleaned = []
+    for item in raw_items or []:
+        if not isinstance(item, dict):
+            continue
+        opts = [str(o).strip() for o in (item.get("options") or []) if str(o).strip()]
+        if len(opts) < 4:
+            continue
+        idx = int(item.get("correct_index", 0))
+        if idx < 0 or idx > 3:
+            idx = 0
+        cleaned.append(
+            {
+                "question": str(item.get("question", "")).strip(),
+                "options": opts[:4],
+                "correct_index": idx,
+                "explanation": str(item.get("explanation", "")).strip(),
+            }
+        )
+    return GenerateClassroomQuizResponse(questions=cleaned[: body.count])
+
 

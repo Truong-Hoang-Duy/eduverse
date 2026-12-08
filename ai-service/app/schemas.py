@@ -392,3 +392,27 @@ class SuggestCodeSnippetResponse(BaseModel):
     usage_guide: str = ""
     category: SnippetCategory = "cs"
 
+
+# ---------- /generate-classroom-quiz ----------
+class GenerateClassroomQuizRequest(AiRequest):
+    """Sinh 5 câu trắc nghiệm 4 đáp án A/B/C/D cho Đấu trường Quiz 3D bám sát buổi học."""
+
+    course_name: str = ""
+    course_code: str = ""
+    class_code: str = ""
+    recent_topics: list[str] = Field(default_factory=list)
+    topic_hint: str | None = None
+    count: int = Field(default=5, ge=3, le=8)
+
+
+class ClassroomQuizItem(BaseModel):
+    question: str
+    options: list[str] = Field(min_length=4, max_length=4)
+    correct_index: int = Field(ge=0, le=3)
+    explanation: str = ""
+
+
+class GenerateClassroomQuizResponse(BaseModel):
+    questions: list[ClassroomQuizItem] = Field(min_length=1)
+
+

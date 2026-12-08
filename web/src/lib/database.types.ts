@@ -927,6 +927,32 @@ export type Database = {
           },
         ]
       }
+      user_avatars: {
+        Row: {
+          config: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          config?: Json
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          config?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_avatars_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       zalo_templates: {
         Row: {
           id: string
