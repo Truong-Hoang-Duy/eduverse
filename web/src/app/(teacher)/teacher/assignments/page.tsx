@@ -23,6 +23,7 @@ import {
   type AssignmentChoice,
   type CourseChoice,
 } from "./grading-tool";
+import { LmsHomeworkQueuePanel } from "./lms-homework-queue-panel";
 import { SavedAssignments, type SavedAssignment } from "./saved-assignments";
 
 export const metadata = { title: "Chấm bài — CodeLuma" };
@@ -101,14 +102,24 @@ export default async function AssignmentsPage() {
       </StudioFadeIn>
 
       {courses.length === 0 ? (
-        <div className="glass-card border-dashed p-10 text-center">
-          <p className="font-semibold">Chưa có khóa học nào</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Tạo khóa học trong trang Lớp học trước.
-          </p>
-        </div>
+        <>
+          <LmsHomeworkQueuePanel
+            courses={courses}
+            assignments={assignmentChoices}
+          />
+          <div className="glass-card border-dashed p-10 text-center">
+            <p className="font-semibold">Chưa có khóa học nào</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Tạo khóa học trong trang Lớp học trước.
+            </p>
+          </div>
+        </>
       ) : (
         <StudioFadeIn delay={0.05} className="space-y-8">
+          <LmsHomeworkQueuePanel
+            courses={courses}
+            assignments={assignmentChoices}
+          />
           <Card>
             <CardHeader className="flex flex-row items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 dark:bg-primary/20">
