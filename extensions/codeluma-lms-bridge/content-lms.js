@@ -2068,6 +2068,88 @@
     return "";
   }
 
+  function decodeB64ToText(contentB64, maxB64Chars = Infinity) {
+    const b64 = String(contentB64 || "");
+    // Cut on a 4-char boundary so atob never sees a partial quantum.
+    const slice =
+      maxB64Chars === Infinity ? b64 : b64.slice(0, maxB64Chars - (maxB64Chars % 4));
+    const bin = atob(slice);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  }
+
+  /**
+   * Sanity-check downloaded bytes against the file name before sending them to AI.
+   * Guards against the bridge grabbing the wrong URL (VD link Google Sheets trong đề,
+   * trang SPA HTML fallback, phản hồi lỗi XML của S3 hoặc file bị DLP mã hóa).
+   * Returns a Vietnamese error message, or "" when the payload looks right.
+   */
+  function wrongHwPayloadMessage(fileName, contentB64) {
+    const ext = (String(fileName || "").split(".").pop() || "").toLowerCase();
+    let rawHead = "";
+    try {
+      rawHead = decodeB64ToText(contentB64, 1024);
+    } catch {
+      return "";
+    }
+
+    if (
+      rawHead.includes("SECURE FILE") ||
+      rawHead.includes("This file is encrypted")
+    ) {
+      return `File "${fileName}" đang bị phần mềm bảo mật (DLP) mã hóa từ lúc học viên nộp lên LMS nên không đọc được nội dung thật.`;
+    }
+
+    const head = rawHead.replace(/^\uFEFF+/, "").trimStart().toLowerCase();
+
+    if (
+      ![
+        "html",
+        "htm",
+        "xhtml",
+        "svg",
+        "xml",
+        "vue",
+        "svelte",
+        "jsx",
+        "tsx",
+        "php",
+        "txt",
+        "md",
+      ].includes(ext) &&
+      (head.startsWith("<!doctype html") || head.startsWith("<html"))
+    ) {
+      return `File "${fileName}" tải về lại là một trang web (HTML), không phải bài làm của học viên — tiện ích có thể đã bắt nhầm link (VD link Google Sheets/Docs trong đề). Hãy F5 trang LMS rồi thử lại, hoặc chấm tay bài này.`;
+    }
+
+    if (
+      !["xml", "svg", "html", "htm", "xhtml", "txt", "md"].includes(ext) &&
+      head.startsWith("<?xml") &&
+      /<error>[\s\S]*<code>/i.test(rawHead)
+    ) {
+      return `Link tải file "${fileName}" trên kho lưu trữ LMS đã hết hạn hoặc từ chối truy cập.`;
+    }
+
+    if (ext === "ipynb") {
+      try {
+        const cleanedJson = decodeB64ToText(contentB64)
+          .replace(/^\uFEFF+/, "")
+          .trim();
+        const nb = JSON.parse(cleanedJson);
+        const validNotebook =
+          nb &&
+          typeof nb === "object" &&
+          !Array.isArray(nb) &&
+          (Array.isArray(nb.cells) || Array.isArray(nb.worksheets));
+        if (!validNotebook) throw new Error("no cells");
+      } catch {
+        return `File "${fileName}" không phải Jupyter Notebook hợp lệ (không đọc được JSON) — có thể file hỏng hoặc tải nhầm. Hãy mở file kiểm tra và chấm tay bài này.`;
+      }
+    }
+    return "";
+  }
+
   function extractShortClassCodeForHw(lmsCode) {
     const upper = String(lmsCode || "")
       .trim()
@@ -2341,8 +2423,12 @@
     });
   }
 
-  /** Bắt link tải động (signed URL / blob) trong RAM khi nút [↓] không gắn sẵn URL tĩnh trên props. */
-  function requestCaptureSubmissionDownload(dialog) {
+  /** Bắt link tải động (signed URL / blob) trong RAM cho đúng dòng file `slotIndex` khi link tĩnh chưa có hoặc bị lỗi. */
+  function requestCaptureSubmissionDownload(
+    dialog,
+    slotIndex = 0,
+    expectedFileName = ""
+  ) {
     const requestId = `sub-cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     dialog.setAttribute("data-codeluma-sub-modal-probe", "1");
     return new Promise((resolve) => {
@@ -2371,13 +2457,15 @@
       window.addEventListener("message", onMsg);
       const timer = setTimeout(
         () => finish({ ok: false, error: "Quá thời gian bắt link tải file." }),
-        4200
+        5400
       );
       window.postMessage(
         {
           source: "codeluma-lms-content",
           type: "CAPTURE_SUBMISSION_DOWNLOAD",
           requestId,
+          slotIndex,
+          expectedFileName,
         },
         "*"
       );
@@ -2444,9 +2532,19 @@
     });
   }
 
+  async function downloadAttachmentUrlWithFallback(url) {
+    let dl = await fetchFileViaBackground(url);
+    if (!dl?.ok) {
+      dl = await requestMainWorldFetch(url);
+    }
+    return dl;
+  }
+
   /**
-   * Tải toàn bộ file bài nộp của popup đang mở thẳng vào RAM (base64),
-   * KHÔNG chạm ổ cứng Windows -> 0 rác Downloads & 0 lỗi DLP mã hóa file.
+   * Tải toàn bộ file bài nộp của popup đang mở thẳng vào RAM (base64) theo TỪNG DÒNG FILE (`slots`):
+   * - Giữ đúng tên file của từng tệp đính kèm (VD `quad.ipynb` + `wth.txt` không bao giờ ghi đè nhau).
+   * - Tự phục hồi (Self-Healing): nếu link tĩnh không có, hết hạn hoặc tải về nhầm trang HTML/API JSON,
+   *   tự động bấm nút tải [↓] của đúng dòng file đó để bắt trực tiếp Blob / presigned URL thật vào RAM.
    */
   async function fetchOpenModalFilesIntoRam(dialog) {
     const modalInfo = await requestOpenSubmissionModalInfo(dialog);
@@ -2472,75 +2570,169 @@
       submittedLate: normalizeText(dialog.textContent || "").includes("submitted late"),
     };
 
-    let attachments = Array.isArray(modalInfo.attachments)
-      ? [...modalInfo.attachments]
-      : [];
-    const files = [];
+    const slots =
+      Array.isArray(modalInfo.slots) && modalInfo.slots.length > 0
+        ? modalInfo.slots
+        : Array.isArray(modalInfo.attachments) && modalInfo.attachments.length > 0
+          ? modalInfo.attachments.map((att, idx) => ({
+              slotIndex: idx,
+              visibleName: att.name || modalInfo.visibleFileName || "",
+              hasDownloadTrigger: Boolean(modalInfo.hasDownloadTrigger),
+              attachment: att,
+            }))
+          : modalInfo.hasDownloadTrigger
+            ? [
+                {
+                  slotIndex: 0,
+                  visibleName: modalInfo.visibleFileName || "",
+                  hasDownloadTrigger: true,
+                  attachment: null,
+                },
+              ]
+            : [];
 
-    let captureErrorDetail = "";
-    if (attachments.length === 0 && modalInfo.hasDownloadTrigger) {
-      const captured = await requestCaptureSubmissionDownload(dialog);
-      if (captured?.ok && captured.directFile) {
-        const cleanName = cleanAttachmentFileName(
-          captured.directFile.name || modalInfo.visibleFileName || "bai-lam"
-        );
-        const badMsg = unsupportedHwFileMessage(cleanName);
-        if (badMsg) return { ok: false, meta, error: badMsg };
-        files.push({
-          name: cleanName,
-          mimeType: captured.directFile.mimeType || "",
-          contentB64: captured.directFile.contentB64,
-          size: captured.directFile.size,
-        });
-      } else if (captured?.ok && captured.attachment?.url) {
-        attachments = [captured.attachment];
-      } else if (captured?.error) {
-        captureErrorDetail = captured.error;
-      }
-    }
-
-    if (files.length === 0 && attachments.length === 0) {
-      const seenLabel = modalInfo.visibleFileName
-        ? ` (thấy tên file "${modalInfo.visibleFileName}" nhưng chưa bắt được luồng tải${captureErrorDetail ? `: ${captureErrorDetail}` : ""})`
-        : "";
+    if (slots.length === 0) {
       return {
         ok: false,
         meta,
-        error: `Không lấy được file đính kèm trong mục Submission${seenLabel} — hãy bấm Reload tiện ích trên chrome://extensions rồi F5 lại trang LMS.`,
+        error:
+          "Không tìm thấy tệp đính kèm nào trong mục Submission — hãy bấm Reload tiện ích trên chrome://extensions rồi F5 lại trang LMS.",
       };
     }
 
-    for (const att of attachments) {
-      const cleanName = cleanAttachmentFileName(
-        att.name || modalInfo.visibleFileName || att.url
-      );
-      const badMsg = unsupportedHwFileMessage(cleanName);
-      if (badMsg) {
-        return { ok: false, meta, error: badMsg };
+    const files = [];
+    const resolvedAttachments = [];
+
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const rawExpectedName =
+        slot.attachment?.name || slot.visibleName || `bai-lam-${i + 1}`;
+      const expectedCleanName = cleanAttachmentFileName(rawExpectedName);
+
+      const unsupportedMsg = unsupportedHwFileMessage(expectedCleanName);
+      if (unsupportedMsg) {
+        return { ok: false, meta, error: unsupportedMsg };
       }
 
-      let dl = await fetchFileViaBackground(att.url);
-      if (!dl?.ok) {
-        // Fallback tải trực tiếp bằng phiên trang LMS nếu link yêu cầu xác thực nội bộ
-        dl = await requestMainWorldFetch(att.url);
+      let resolvedFile = null;
+      let lastSlotError = "";
+
+      // Bước 1: Thử tải qua đường dẫn tĩnh của dòng file này (nếu có)
+      if (slot.attachment?.url) {
+        const dl = await downloadAttachmentUrlWithFallback(slot.attachment.url);
+        if (dl?.ok && dl.contentB64) {
+          const badPayload = wrongHwPayloadMessage(
+            expectedCleanName,
+            dl.contentB64
+          );
+          if (!badPayload) {
+            resolvedFile = {
+              name: expectedCleanName,
+              mimeType: dl.mimeType || "",
+              contentB64: dl.contentB64,
+              size: dl.size || 0,
+            };
+            resolvedAttachments.push({
+              url: slot.attachment.url,
+              name: expectedCleanName,
+            });
+          } else {
+            lastSlotError = badPayload;
+          }
+        } else {
+          lastSlotError =
+            dl?.error || `Không tải được file "${expectedCleanName}".`;
+        }
       }
-      if (!dl?.ok || !dl.contentB64) {
+
+      // Bước 2 (Self-Healing): Nếu chưa có link tĩnh hoặc link tĩnh lỗi / trả nhầm HTML, bấm nút tải [↓] thật của đúng dòng file này
+      if (!resolvedFile && slot.hasDownloadTrigger) {
+        const captured = await requestCaptureSubmissionDownload(
+          dialog,
+          typeof slot.slotIndex === "number" ? slot.slotIndex : i,
+          slot.visibleName || expectedCleanName
+        );
+
+        if (captured?.ok && captured.directFile) {
+          const dynName = cleanAttachmentFileName(
+            captured.directFile.name || slot.visibleName || expectedCleanName
+          );
+          const badMsg =
+            unsupportedHwFileMessage(dynName) ||
+            wrongHwPayloadMessage(dynName, captured.directFile.contentB64);
+          if (badMsg) {
+            return { ok: false, meta, error: badMsg };
+          }
+          resolvedFile = {
+            name: dynName,
+            mimeType: captured.directFile.mimeType || "",
+            contentB64: captured.directFile.contentB64,
+            size: captured.directFile.size || 0,
+          };
+        } else if (captured?.ok && captured.attachment?.url) {
+          const dynName = cleanAttachmentFileName(
+            captured.attachment.name || slot.visibleName || expectedCleanName
+          );
+          const unsup = unsupportedHwFileMessage(dynName);
+          if (unsup) {
+            return { ok: false, meta, error: unsup };
+          }
+          const dl = await downloadAttachmentUrlWithFallback(
+            captured.attachment.url
+          );
+          if (!dl?.ok || !dl.contentB64) {
+            return {
+              ok: false,
+              meta,
+              error: dl?.error || `Không tải được file "${dynName}".`,
+            };
+          }
+          const badPayload = wrongHwPayloadMessage(dynName, dl.contentB64);
+          if (badPayload) {
+            return { ok: false, meta, error: badPayload };
+          }
+          resolvedFile = {
+            name: dynName,
+            mimeType: dl.mimeType || "",
+            contentB64: dl.contentB64,
+            size: dl.size || 0,
+          };
+          resolvedAttachments.push({
+            url: captured.attachment.url,
+            name: dynName,
+          });
+        } else if (captured?.error) {
+          lastSlotError = lastSlotError || captured.error;
+        }
+
+        // Nhịp nghỉ ngắn nếu còn file tiếp theo trong cùng bài nộp để luồng tải trước khép gọn
+        if (resolvedFile && i < slots.length - 1) {
+          await sleep(150);
+        }
+      }
+
+      if (!resolvedFile) {
+        const seenLabel = slot.visibleName
+          ? ` ("${slot.visibleName}")`
+          : "";
         return {
           ok: false,
           meta,
-          error: dl?.error || `Không tải được file "${cleanName}".`,
+          error:
+            lastSlotError ||
+            `Không lấy được tệp đính kèm${seenLabel} trong mục Submission — hãy bấm Reload tiện ích trên chrome://extensions rồi F5 lại trang LMS.`,
         };
       }
 
-      files.push({
-        name: cleanName,
-        mimeType: dl.mimeType || "",
-        contentB64: dl.contentB64,
-        size: dl.size || 0,
-      });
+      files.push(resolvedFile);
     }
 
-    return { ok: true, meta, attachments, files };
+    return {
+      ok: true,
+      meta,
+      attachments: resolvedAttachments,
+      files,
+    };
   }
 
   const HW_REDO_SCORE_THRESHOLD = 50;

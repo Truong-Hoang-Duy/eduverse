@@ -7,7 +7,7 @@
  */
 
 (function initCodeLumaBridge() {
-  const BRIDGE_VERSION = "1.4.0";
+  const BRIDGE_VERSION = "1.4.1";
 
   // Đánh dấu cho web CodeLuma biết Extension đã được cài sẵn
   document.documentElement.dataset.codelumaLmsBridge = BRIDGE_VERSION;

@@ -131,6 +131,32 @@ def test_ipynb_becomes_text_part_with_extracted_cells() -> None:
     assert part.inline_data is None
 
 
+def test_ipynb_with_html_payload_is_flagged_as_invalid_notebook() -> None:
+    html_page = b"<!DOCTYPE html><html><head><title>Google Sheets</title></head></html>"
+    part = bytes_to_part("1795877006066-ls3.ipynb", html_page)
+
+    assert part.text is not None
+    assert "KHÔNG phải Jupyter Notebook hợp lệ" in part.text
+    assert "1795877006066-ls3.ipynb" in part.text
+
+
+def test_ipynb_json_without_cells_is_flagged_as_invalid_notebook() -> None:
+    part = bytes_to_part("lab.ipynb", b'["not", "a", "notebook"]')
+
+    assert part.text is not None
+    assert "KHÔNG phải Jupyter Notebook hợp lệ" in part.text
+
+
+def test_ipynb_with_utf8_bom_and_nbformat_v3_worksheets_is_parsed_cleanly() -> None:
+    bom_notebook = b'\xef\xbb\xbf{"nbformat": 3, "worksheets": [{"cells": [{"cell_type": "code", "input": ["x = 10\\n", "print(x)"]}]}]}'
+    part = bytes_to_part("quad.ipynb", bom_notebook)
+
+    assert part.text is not None
+    assert "KHÔNG phải Jupyter Notebook hợp lệ" not in part.text
+    assert "[Cell 1 - Code]" in part.text
+    assert "print(x)" in part.text
+
+
 # ---------- bytes_to_openai_content: cùng luật phân loại text/binary với
 # bytes_to_part (dùng chung app.storage._classify), chỉ khác kiểu bọc ra. ----------
 
