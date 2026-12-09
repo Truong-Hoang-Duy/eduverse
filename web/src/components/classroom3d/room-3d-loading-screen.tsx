@@ -1,11 +1,25 @@
 "use client";
 
-import { Car, Compass, Gamepad2, Loader2, Sparkles } from "lucide-react";
+import {
+  Car,
+  Compass,
+  Gamepad2,
+  Loader2,
+  Lock,
+  Power,
+  Sparkles,
+  Unlock,
+} from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import {
+  setAllClassesRoom3DEnabledAction,
+  setClassRoom3DEnabledAction,
+} from "@/lib/actions/classroom3d";
+import { broadcastRoom3DAccessSignal } from "@/lib/classroom3d/transport";
 
 const LOADING_STEPS = [
   "Đang kết nối dữ liệu lớp học & danh sách thành viên...",
@@ -150,29 +164,144 @@ function Room3DLinkInner({
   );
 }
 
-/** Nút "Phòng 3D" cho trang Chi tiết Lớp của Giáo viên — bấm vào báo đang tải ngay lập tức (0ms)! */
+/**
+ * Cụm nút "Phòng 3D" + Công tắc "Bật / Tắt Phòng 3D cho Học sinh" trên trang Chi tiết Lớp của Giáo viên:
+ * - Bấm "Phòng 3D": giáo viên luôn vào được để kiểm tra/chuẩn bị.
+ * - Bấm công tắc bên cạnh: tắt ngay Phòng 3D với học sinh (ẩn tab Phòng 3D bên HS + khóa tức thì các em đang ở trong phòng 3D!).
+ */
 export function TeacherRoom3DButton({
   href,
   classCode,
+  classId,
+  initialEnabledForStudents = true,
 }: {
   href: string;
   classCode: string;
+  classId?: string;
+  initialEnabledForStudents?: boolean;
 }) {
   const [clicked, setClicked] = useState(false);
+  const [enabledForStudents, setEnabledForStudents] = useState(
+    initialEnabledForStudents
+  );
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setEnabledForStudents(initialEnabledForStudents);
+  }, [initialEnabledForStudents]);
+
+  const handleToggleAccess = () => {
+    if (!classId || isPending) return;
+    const next = !enabledForStudents;
+    setEnabledForStudents(next);
+    broadcastRoom3DAccessSignal(classId, next);
+    startTransition(async () => {
+      const res = await setClassRoom3DEnabledAction(classId, next);
+      if (!res.ok) {
+        setEnabledForStudents(!next);
+      }
+    });
+  };
+
+  return (
+    <div className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-background/80 p-0.5 shadow-2xs">
+      <Button
+        asChild
+        size="sm"
+        className="h-8 gap-1.5 rounded-full bg-gradient-to-r from-[#0D9488] to-[#0284C7] px-3 text-white shadow-sm shadow-teal-500/25 hover:opacity-95"
+      >
+        <Link href={href} onClick={() => setClicked(true)}>
+          <Room3DLinkInner
+            clicked={clicked}
+            classCode={classCode}
+            variant="teacher-button"
+          />
+        </Link>
+      </Button>
+
+      {classId && (
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={handleToggleAccess}
+          title={
+            enabledForStudents
+              ? "Phòng 3D đang MỞ cho học sinh — bấm để TẮT (tránh học sinh chơi trong giờ học)"
+              : "Phòng 3D đang TẮT với học sinh — bấm để MỞ LẠI cho lớp"
+          }
+          className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+            enabledForStudents
+              ? "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+              : "bg-rose-500/15 text-rose-700 hover:bg-rose-500/25 dark:text-rose-300"
+          }`}
+        >
+          {isPending ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : enabledForStudents ? (
+            <Unlock className="size-3.5" />
+          ) : (
+            <Lock className="size-3.5" />
+          )}
+          <span>{enabledForStudents ? "Mở HS" : "Đã tắt HS"}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Nút Bật / Tắt Phòng 3D hàng loạt cho TẤT CẢ các lớp trên trang Danh sách Lớp của Giáo viên (`/teacher`). */
+export function TeacherGlobalRoom3DToggle({
+  initialAllDisabled,
+  classIds,
+}: {
+  initialAllDisabled: boolean;
+  classIds: string[];
+}) {
+  const [allDisabled, setAllDisabled] = useState(initialAllDisabled);
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setAllDisabled(initialAllDisabled);
+  }, [initialAllDisabled]);
+
+  const handleToggleAll = () => {
+    if (isPending) return;
+    const nextEnabled = allDisabled;
+    setAllDisabled(!nextEnabled);
+    for (const cid of classIds) {
+      broadcastRoom3DAccessSignal(cid, nextEnabled);
+    }
+    startTransition(async () => {
+      const res = await setAllClassesRoom3DEnabledAction(nextEnabled);
+      if (!res.ok) {
+        setAllDisabled(nextEnabled);
+      }
+    });
+  };
 
   return (
     <Button
-      asChild
-      size="sm"
-      className="gap-1.5 rounded-full bg-gradient-to-r from-[#0D9488] to-[#0284C7] text-white shadow-sm shadow-teal-500/25 hover:opacity-95"
+      type="button"
+      variant="outline"
+      disabled={isPending}
+      onClick={handleToggleAll}
+      title={
+        allDisabled
+          ? "Phòng 3D đang TẮT ở toàn bộ các lớp — bấm để MỞ LẠI cho học sinh"
+          : "Bấm để TẮT Phòng 3D ở toàn bộ các lớp (ẩn tab Phòng 3D phía học sinh để tập trung học bài)"
+      }
+      className={
+        allDisabled
+          ? "border-rose-500/35 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:border-rose-400/35 dark:text-rose-300"
+          : "border-teal-500/35 bg-teal-500/8 text-teal-700 hover:bg-teal-500/15 dark:border-teal-400/30 dark:text-teal-300"
+      }
     >
-      <Link href={href} onClick={() => setClicked(true)}>
-        <Room3DLinkInner
-          clicked={clicked}
-          classCode={classCode}
-          variant="teacher-button"
-        />
-      </Link>
+      {isPending ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : (
+        <Power className="size-4" />
+      )}
+      <span>{allDisabled ? "Phòng 3D: Đã tắt hết" : "Tắt Phòng 3D (Tất cả)"}</span>
     </Button>
   );
 }

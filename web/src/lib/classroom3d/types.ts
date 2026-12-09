@@ -17,6 +17,15 @@ export interface AABB {
 }
 
 export type CameraMode = "isometric" | "third_person" | "first_person";
+export type CityVenueHubId =
+  | "basketball_court"
+  | "racquet_court"
+  | "beach_volleyball"
+  | "kart_circuit"
+  | "carnival_hub"
+  | "observatory_hub"
+  | "night_market";
+
 export type CityDistrictId =
   | "central_plaza"
   | "academy"
@@ -24,7 +33,18 @@ export type CityDistrictId =
   | "central_park"
   | "soccer_stadium"
   | "beach_pool"
-  | "expo_stage";
+  | "expo_stage"
+  | "sports_complex"
+  | "carnival_park"
+  | "skate_kart_park"
+  | "marina_market"
+  | "observatory_hill"
+  | "food_street"
+  | "street_vendor_lane"
+  | "sakura_book_alley"
+  | "coastal_food_promenade"
+  | "shopping_mall"
+  | "highrise_tower";
 
 export type RoomZone =
   | "city"
@@ -41,6 +61,13 @@ export type RoomZone =
   | "expo"
   | "playground"
   | "arena";
+export type WeatherKind =
+  | "clear"
+  | "sakura_breeze"
+  | "lofi_rain"
+  | "meteor_shower"
+  | "double_rainbow";
+
 export type TimeOfDay = "morning" | "sunset" | "studio_night";
 export type GraphicsQuality = "low" | "balanced" | "high" | "ultra";
 export type MapThemeId =
@@ -188,7 +215,26 @@ export interface InteractableHint {
     | "soccer_board"
     | "city_door"
     | "city_npc"
-    | "bus_stop";
+    | "bus_stop"
+    | "city_shuttle"
+    | "grabbable_prop"
+    | "city_venue"
+    | "fleet_craft"
+    | "co_ride_vehicle"
+    | "grand_prix_gate"
+    | "bug_monster"
+    | "fishing_spot"
+    | "secret_island"
+    | "jam_stage_pad"
+    | "meteor_wish"
+    | "server_rack"
+    | "underwater_relic"
+    | "underwater_megafauna"
+    | "vietnam_archipelago"
+    | "street_food_stall"
+    | "roaming_vendor"
+    | "building_elevator"
+    | "mall_store";
   id: string;
   label: string;
   distance: number;
@@ -212,6 +258,14 @@ export interface PlayerState {
   isJumping: boolean;
   isDashing: boolean;
   seatedAt: string | null;
+  isDriving?: boolean;
+  isDiving?: boolean;
+  vehicleId?: string | null;
+  heldPropKind?: string | null;
+  passengerOfUserId?: string | null;
+  passengerSeatIndex?: number;
+  petEvolutionTier?: 1 | 2 | 3;
+  starlightAuraUntil?: number;
   emote: EmoteId | null;
   emoteExpiresAt: number;
   speechBubble: string | null;
@@ -389,6 +443,49 @@ export interface CaptureFlagGameState {
   capturesByUser: Record<string, { name: string; team: TeamSide; count: number }>;
 }
 
+export interface GlassBridgeRow {
+  rowIndex: number;
+  z: number;
+  prompt: string;
+  leftLabel: string;
+  rightLabel: string;
+  safeSide: "left" | "right";
+  brokenSide: "left" | "right" | null;
+  revealedSafe: boolean;
+}
+
+export interface GlassBridgeGameState {
+  kind: "glass_bridge";
+  status: "active" | "finished";
+  endsAt: number;
+  rows: GlassBridgeRow[];
+  finishers: { userId: string; name: string; finishedAt: number }[];
+  fallsByUser: Record<string, number>;
+}
+
+export interface ServerRackTask {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  overheating: boolean;
+  heat: number;
+  bugPrompt: string;
+  options: [string, string, string];
+  correctIndex: 0 | 1 | 2;
+}
+
+export interface ServerRescueGameState {
+  kind: "server_rescue";
+  status: "active" | "victory" | "defeat";
+  endsAt: number;
+  coreHeat: number;
+  patchedCount: number;
+  targetPatches: number;
+  racks: ServerRackTask[];
+  fixesByUser: Record<string, { name: string; count: number }>;
+}
+
 export type MiniGameState =
   | QuizArenaGameState
   | BossRaidGameState
@@ -396,7 +493,9 @@ export type MiniGameState =
   | GemRushGameState
   | TurfWarGameState
   | CaptureFlagGameState
-  | CodeFreezeGameState;
+  | CodeFreezeGameState
+  | GlassBridgeGameState
+  | ServerRescueGameState;
 
 export interface SoccerBallState {
   x: number;
@@ -435,6 +534,10 @@ export interface RoomState {
   bellPulseAt: number;
   fireworksAt: number;
   gatherPulseAt: number;
+  weather?: WeatherKind;
+  breakEndsAt?: number | null;
+  oscarCeremonyOpen?: boolean;
+  roomDisabledForStudents?: boolean;
   updatedAt: number;
 }
 
@@ -466,6 +569,7 @@ export interface ClassroomRoomData {
   courseName: string;
   trackKey: CourseTrackKey;
   backHref: string;
+  room3DEnabledForStudents?: boolean;
   currentUser: {
     userId: string;
     fullName: string;

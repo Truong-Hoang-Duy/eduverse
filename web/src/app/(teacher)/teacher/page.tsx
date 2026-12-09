@@ -8,6 +8,7 @@ import {
 import Link from "next/link";
 
 import { StudioFadeIn } from "@/components/motion/studio-motion";
+import { TeacherGlobalRoom3DToggle } from "@/components/classroom3d/room-3d-loading-screen";
 import { PageHeader } from "@/components/page-header";
 import { ProductTutorialTv } from "@/components/product-tutorial-tv";
 import { StatCard } from "@/components/stat-card";
@@ -15,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { listSubstituteClasses } from "@/lib/actions/substitute-classes";
 import { isClassCompleted } from "@/lib/class-completion";
+import { parseTeacherRoom3DAccess } from "@/lib/classroom3d/room-access";
 import { sortCoursesByRoadmap } from "@/lib/course-sort";
 import { isSubstituteSession } from "@/lib/session-substitute";
 import { createClient } from "@/lib/supabase/server";
@@ -57,6 +59,9 @@ export default async function TeacherDashboard({
     { data: classesData },
     { data: sessionsData },
     substituteClasses,
+    {
+      data: { user: teacherUser },
+    },
   ] = await Promise.all([
     supabase.from("courses").select("*").order("code"),
     supabase
@@ -67,7 +72,17 @@ export default async function TeacherDashboard({
       .from("sessions")
       .select("id, class_id, session_number, content, review_context"),
     listSubstituteClasses(),
+    supabase.auth.getUser(),
   ]);
+
+  const { data: teacherAvatarRow } = teacherUser
+    ? await supabase
+        .from("user_avatars")
+        .select("config")
+        .eq("user_id", teacherUser.id)
+        .maybeSingle()
+    : { data: null };
+  const room3DAccess = parseTeacherRoom3DAccess(teacherAvatarRow?.config);
 
   const courses = sortCoursesByRoadmap((coursesData ?? []) as Course[]);
   const classes = (classesData ?? []) as ClassRow[];
@@ -176,6 +191,18 @@ export default async function TeacherDashboard({
           description="Quản lý lộ trình khóa học, tiến độ buổi học và nhận xét học viên"
           action={
             <div className="flex flex-wrap gap-2">
+              {classes.length > 0 && (
+                <TeacherGlobalRoom3DToggle
+                  initialAllDisabled={
+                    room3DAccess.disabledForAllClasses ||
+                    (classes.length > 0 &&
+                      classes.every((c) =>
+                        room3DAccess.disabledClassIds.includes(c.id)
+                      ))
+                  }
+                  classIds={classes.map((c) => c.id)}
+                />
+              )}
               <ProductTutorialTv />
               <Button
                 asChild

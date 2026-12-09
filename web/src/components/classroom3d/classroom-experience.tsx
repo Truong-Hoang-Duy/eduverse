@@ -2,34 +2,34 @@
 
 import {
   ArrowLeft,
+  Anchor,
   Camera,
   Car,
-  ChevronUp,
   Code2,
   Compass,
   Eye,
-  Gamepad2,
+  Hand,
   HelpCircle,
-  LayoutGrid,
   Lock,
+  Maximize2,
   MessageCircle,
   Monitor,
   Music,
   Palette,
   PenTool,
-  School,
+  RotateCcw,
+  RotateCw,
   Send,
   Settings2,
   SlidersHorizontal,
   Smile,
-  Sparkles,
   Sun,
   Swords,
+  Target,
   Trophy,
   Users,
   Volume2,
   VolumeX,
-  Wind,
   X,
   Zap,
 } from "lucide-react";
@@ -37,7 +37,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { generateClassroomQuizAction } from "@/lib/actions/classroom3d";
+import {
+  generateClassroomBugHuntAction,
+  generateClassroomQuizAction,
+  setClassRoom3DEnabledAction,
+} from "@/lib/actions/classroom3d";
 import {
   ARCADE_MACHINE_BY_ID,
   getArcadeMachineBySeatId,
@@ -46,20 +50,54 @@ import {
 import { classroomAudio } from "@/lib/classroom3d/audio";
 import { defaultAvatarForUser, sanitizeAvatarConfig } from "@/lib/classroom3d/avatar";
 import {
+  CITY_ELEVATOR_BY_ID,
+  CITY_INDOOR_STORE_BY_ID,
+  type BuildingElevatorDef,
+  type BuildingFloorOption,
+  type CityIndoorStoreDef,
+  type MallShopOfferItem,
+} from "@/lib/classroom3d/city-buildings";
+import {
+  CITY_FLEET_BY_ID,
+  findNearestHarborDock,
+  findNearestLandingShore,
+  isPositionAtSea,
+  type CityFleetCraftId,
+  type HarborDockDef,
+} from "@/lib/classroom3d/city-fleet";
+import {
+  GRABBABLE_PROP_META,
+  computeThrowVelocityToPoint,
+  createInitialCityGrabbables,
+  getPropSupportHeightAt,
+  type GrabbablePropEntity,
+  type GrabbablePropKind,
+} from "@/lib/classroom3d/city-grabbables";
+import {
   CITY_BUS_STOPS,
   CITY_DOOR_BY_ID,
   CITY_KNOWLEDGE_CRYSTALS,
   CITY_NPC_PEDESTRIANS,
   CITY_VEHICLE_BY_ID,
   createInitialCityPassport,
+  createInitialCityShuttles,
   recordCityQuestStep,
   type CityDoorId,
   type CityNpcPedestrian,
   type CityPassportState,
   type CityQuestId,
+  type CityShuttleState,
   type CityVehicleId,
   type NpcQuizQuestion,
 } from "@/lib/classroom3d/city-life";
+import {
+  CITY_FOOD_STALL_BY_ID,
+  ROAMING_STREET_VENDORS,
+  detectCurrentNamedStreetOrArea,
+  type CityFoodStallDef,
+  type RoamingStreetVendorDef,
+  type StreetFoodDishDef,
+} from "@/lib/classroom3d/city-street-food";
 import {
   DESK_STATIONS,
   getDeskNumberFromSeatId,
@@ -79,6 +117,7 @@ import {
 import {
   CITY_DISTRICTS,
   CITY_LANDMARKS,
+  CITY_POOL_WATER_BOUNDS,
   PODIUM_SPOT_POS,
   ZONE_BOUNDS,
   assignFocusSeatForUser,
@@ -116,15 +155,66 @@ import {
   scoreQuizRound,
 } from "@/lib/classroom3d/minigames";
 import {
+  GRAND_PRIX_TRACKS,
+  advanceGrandPrixCheckpoint,
+  createGrandPrixLobby,
+  formatRaceTimeMs,
+  getCraftPassengerCapacity,
+  type GrandPrixRaceState,
+  type GrandPrixTrackId,
+} from "@/lib/classroom3d/city-multiplayer-plus";
+import {
+  JAM_INSTRUMENT_BY_ID,
+  evaluateBreakTimerStatus,
+  playQuantizedJamNote,
+  type JamInstrumentId,
+} from "@/lib/classroom3d/jam-flycam-director";
+import {
+  applyExpoOscarVote,
+  applyGlassBridgeEvent,
+  applyServerRackPatch,
+  createGlassBridgeState,
+  createServerRescueState,
+  parseCodedDroneFlightPlan,
+  type CityBugHuntState,
+  type CityBugMonster,
+  type CodedDroneShow,
+  type ExpoOscarCategory,
+  type ExpoOscarVoteMap,
+} from "@/lib/classroom3d/pedagogy-upgrades";
+import {
+  SECRET_OFFSHORE_ISLANDS,
+  WEATHER_OPTIONS,
+  computePetEvolutionTier,
+  PET_EVOLUTION_META,
+  type CodingSeaCreature,
+  type SecretOffshoreIslandDef,
+} from "@/lib/classroom3d/world-life-upgrades";
+import {
+  UNDERWATER_MEGAFAUNA,
+  UNDERWATER_RELICS,
+  VIETNAM_ARCHIPELAGO_BY_ID,
+  VIETNAM_SEA_ARCHIPELAGOS,
+  computeSafeDeepDiveEntry,
+  evaluateOceanSurfaceAndShore,
+  findNearestUnderwaterBiome,
+  isPlayerInOceanWater,
+  type UnderwaterMegafaunaDef,
+  type UnderwaterRelicDef,
+  type VietnamArchipelagoDef,
+  type VietnamArchipelagoId,
+} from "@/lib/classroom3d/ocean-diving";
+import {
   type FlagActionPacket,
   type MovePacket,
   type PresencePayload,
   SupabaseClassroomTransport,
+  type WorldUpgradePacket,
 } from "@/lib/classroom3d/transport";
 import type {
   AvatarConfig,
-  CameraMode,
   CityDistrictId,
+  CityVenueHubId,
   ClassroomProjectItem,
   ClassroomRoomData,
   EmoteId,
@@ -140,6 +230,7 @@ import type {
   SparkProjectile,
   TeamSide,
   TimeOfDay,
+  WeatherKind,
   WhiteboardStroke,
 } from "@/lib/classroom3d/types";
 import {
@@ -151,14 +242,38 @@ import { ClassroomCanvas, type SceneCommandApi } from "./classroom-scene";
 import { Room3DLoadingScreen } from "./room-3d-loading-screen";
 import { ArcadeMachineDialog } from "./hud/arcade-machine-dialog";
 import { AvatarStudioDialog } from "./hud/avatar-studio-dialog";
+import { CityExpandedMapDialog } from "./hud/city-expanded-map-dialog";
+import { CityFishingDialog } from "./hud/city-fishing-dialog";
+import { CityFleetDialog } from "./hud/city-fleet-dialog";
 import {
   CityNpcQuizDialog,
   CityPassportDialog,
 } from "./hud/city-game-dialogs";
+import {
+  BreakTimerBanner,
+  FlycamTourHudAndModal,
+  JamBandFloatingDock,
+} from "./hud/city-jam-flycam-hud";
+import {
+  BugCatchQuizDialog,
+  BugDexCollectionDialog,
+  OscarCeremonyDialog,
+  ServerRackPatchDialog,
+} from "./hud/city-pedagogy-dialogs";
+import { CityVenueHubDialog } from "./hud/city-venue-hub-dialog";
 import { DeskStationDialog } from "./hud/desk-station-dialog";
 import { ExpoProjectDialog } from "./hud/expo-project-dialog";
 import { HelpGuideDialog } from "./hud/help-guide-dialog";
 import { MiniGameOverlay } from "./hud/minigame-overlay";
+import {
+  OceanDivingFloatingBar,
+  OceanExplorerJournalDialog,
+} from "./hud/ocean-diving-hud";
+import {
+  BuildingElevatorDialog,
+  IndoorMallStoreDialog,
+} from "./hud/city-building-dialog";
+import { StreetFoodMenuDialog } from "./hud/city-street-food-dialog";
 import {
   PvpDuelDialog,
   createInitialPvpMatch,
@@ -198,9 +313,9 @@ const ZONE_META: Record<
 > = {
   city: {
     emoji: "🏙️",
-    label: "Thành phố Học viện CodeLuma",
+    label: "Thành phố Học viện CodeLuma (12 Điểm đến)",
     short: "Thành phố",
-    desc: "6 Khu phố liên hoàn · Đại lộ lái xe [V] · Học viện · Game · Công viên · Sân bóng · Hồ bơi",
+    desc: "12 Khu phố liên hoàn · Học viện · Game · Sân bóng đá · Bóng rổ · Cầu lông/Pickleball · Carnival · Go-Kart · Đài thiên văn",
   },
   classroom: {
     emoji: "🏫",
@@ -228,9 +343,9 @@ const ZONE_META: Record<
   },
   soccer_field: {
     emoji: "⚽",
-    label: "Sân Bóng Đá 3-5-7",
-    short: "Đá banh 3-5-7",
-    desc: "Sân cỏ lớn · Sút xa [F] · Sút phạt 3-5-7 điểm",
+    label: "Sân Bóng Đá",
+    short: "Sân bóng",
+    desc: "Sân cỏ lớn · Sút xa [F] · Đá giao hữu & Luân lưu 11m",
   },
   library: {
     emoji: "📚",
@@ -379,10 +494,10 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const [connectionStatus, setConnectionStatus] = useState<
     "connecting" | "connected" | "offline"
   >("connecting");
-  // Góc nhìn Isometric 3D cố định chếch từ trên xuống làm mặc định + Đồ họa Ultra GTA trên PC!
-  const [cameraMode, setCameraMode] = useState<CameraMode>("isometric");
+  // Góc nhìn Isometric khóa chuẩn kiểu Play Together (4 góc 90° Bắc · Đông · Nam · Tây) + Đồ họa Cân bằng 60 FPS mặc định!
+  const [cameraAngleIdx, setCameraAngleIdx] = useState(0);
   const [graphicsQuality, setGraphicsQuality] =
-    useState<GraphicsQuality>("ultra");
+    useState<GraphicsQuality>("balanced");
   const [tvMode, setTvMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [lofiOn, setLofiOn] = useState(false);
@@ -392,7 +507,6 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [showEmoteMenu, setShowEmoteMenu] = useState(false);
   const [showChatMenu, setShowChatMenu] = useState(false);
-  const [showControlsHint, setShowControlsHint] = useState(true);
 
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
   const [whiteboardOpen, setWhiteboardOpen] = useState(false);
@@ -407,6 +521,12 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   );
   const [pvpOpen, setPvpOpen] = useState(false);
   const [soccer357Open, setSoccer357Open] = useState(false);
+  const [fleetOpen, setFleetOpen] = useState(false);
+  const [activeCraftId, setActiveCraftId] =
+    useState<CityFleetCraftId>("convertible");
+  const [activeVenueHub, setActiveVenueHub] = useState<CityVenueHubId | null>(
+    null
+  );
   const [pvpMatch, setPvpMatch] = useState<ActivePvpMatch | null>(null);
   const [incomingPvpInvite, setIncomingPvpInvite] = useState<
     Extract<PvpPacket, { action: "invite" }> | null
@@ -428,14 +548,195 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const [nearestHint, setNearestHint] = useState<InteractableHint | null>(null);
   const [chatInput, setChatInput] = useState("");
   const [toastBanner, setToastBanner] = useState<string | null>(null);
-  const [showRoomPicker, setShowRoomPicker] = useState(false);
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [capturedPhotoUrl, setCapturedPhotoUrl] = useState<string | null>(null);
   const [openDoors, setOpenDoors] = useState<
     Partial<Record<CityDoorId, boolean>>
   >({});
   const [passportOpen, setPassportOpen] = useState(false);
+  const [expandedMapOpen, setExpandedMapOpen] = useState(false);
+  const [roomEnabledForStudents, setRoomEnabledForStudents] = useState<boolean>(
+    roomData.room3DEnabledForStudents !== false
+  );
   const [activeNpcId, setActiveNpcId] = useState<string | null>(null);
+  const [liveShuttles, setLiveShuttles] = useState<CityShuttleState[]>(() =>
+    createInitialCityShuttles()
+  );
+  const [liveNpcs, setLiveNpcs] = useState<{ id: string; x: number; z: number }[]>(
+    []
+  );
+  const grabbablesRef = useRef<GrabbablePropEntity[]>(
+    createInitialCityGrabbables()
+  );
+  const [grabbableProps, setGrabbableProps] = useState<GrabbablePropEntity[]>(
+    () => grabbablesRef.current
+  );
+  const [heldPropId, setHeldPropId] = useState<string | null>(null);
+  const [throwAimMode, setThrowAimMode] = useState(false);
+
+  // --- 12 Nâng cấp Thế giới Mở & Sư phạm (Nhóm 1 -> Nhóm 4) ---
+  const petEvolutionTier = useMemo(
+    () => computePetEvolutionTier(roomData.currentUser.progress),
+    [roomData.currentUser.progress]
+  );
+  const [passengerOfUserId, setPassengerOfUserId] = useState<string | null>(
+    null
+  );
+  const [passengerSeatIndex, setPassengerSeatIndex] = useState(0);
+  const propThrowersRef = useRef<
+    Record<
+      string,
+      { userId: string; fullName: string; originX: number; originZ: number }
+    >
+  >({});
+  const catchComboRef = useRef(0);
+
+  const [grandPrixRace, setGrandPrixRace] =
+    useState<GrandPrixRaceState | null>(null);
+  const grandPrixRaceRef = useRef<GrandPrixRaceState | null>(null);
+  useEffect(() => {
+    grandPrixRaceRef.current = grandPrixRace;
+  }, [grandPrixRace]);
+
+  const [droneShows, setDroneShows] = useState<CodedDroneShow[]>([]);
+  const [oscarVotes, setOscarVotes] = useState<ExpoOscarVoteMap>({});
+  const oscarVotesRef = useRef<ExpoOscarVoteMap>({});
+  useEffect(() => {
+    oscarVotesRef.current = oscarVotes;
+  }, [oscarVotes]);
+  const [oscarCeremonyOpen, setOscarCeremonyOpen] = useState(false);
+
+  const [bugHunt, setBugHunt] = useState<CityBugHuntState | null>(null);
+  const bugHuntRef = useRef<CityBugHuntState | null>(null);
+  useEffect(() => {
+    bugHuntRef.current = bugHunt;
+  }, [bugHunt]);
+  const [activeCatchingBug, setActiveCatchingBug] =
+    useState<CityBugMonster | null>(null);
+  const [bugDexOpen, setBugDexOpen] = useState(false);
+  const [isSpawningBugs, setIsSpawningBugs] = useState(false);
+  const [unlockedBugSpecies, setUnlockedBugSpecies] = useState<string[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(
+          `codeluma_bugdex_${roomData.classId}`
+        );
+        if (raw) return JSON.parse(raw) as string[];
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  });
+
+  const [activePatchingRackId, setActivePatchingRackId] = useState<
+    string | null
+  >(null);
+  const [hasStarlightWish, setHasStarlightWish] = useState(false);
+
+  const [fishingOpen, setFishingOpen] = useState(false);
+  const [fishingSpotLabel, setFishingSpotLabel] = useState(
+    "Bến Cảng Sunset Marina"
+  );
+  const [caughtFishIds, setCaughtFishIds] = useState<string[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(
+          `codeluma_fishing_${roomData.classId}`
+        );
+        if (raw) return JSON.parse(raw) as string[];
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  });
+  const [claimedIslandIds, setClaimedIslandIds] = useState<string[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(
+          `codeluma_islands_${roomData.classId}`
+        );
+        if (raw) return JSON.parse(raw) as string[];
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  });
+
+  // --- Khám phá Đại dương & Lặn biển Scuba 3D + Tàu Ngầm Kính Cầu Nautilus ---
+  const [isDiving, setIsDiving] = useState(false);
+  const [seaScooterOn, setSeaScooterOn] = useState(false);
+  const [oceanJournalOpen, setOceanJournalOpen] = useState(false);
+  const [streetFoodModal, setStreetFoodModal] = useState<{
+    stall: CityFoodStallDef | null;
+    vendor: RoamingStreetVendorDef | null;
+  } | null>(null);
+  const [diveTelemetry, setDiveTelemetry] = useState({
+    atSeaWater: false,
+    depthMeters: 0,
+    oxygenPct: 100,
+    x: 0,
+    z: 92,
+  });
+  const lastDiveHudSyncRef = useRef(0);
+  const [collectedRelicIds, setCollectedRelicIds] = useState<string[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(
+          `codeluma_ocean_relics_${roomData.classId}`
+        );
+        if (raw) return JSON.parse(raw) as string[];
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  });
+  const [scannedMegafaunaIds, setScannedMegafaunaIds] = useState<string[]>(
+    () => {
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem(
+            `codeluma_ocean_fauna_${roomData.classId}`
+          );
+          if (raw) return JSON.parse(raw) as string[];
+        } catch {
+          // ignore
+        }
+      }
+      return [];
+    }
+  );
+  const [visitedArchipelagoIds, setVisitedArchipelagoIds] = useState<string[]>(
+    () => {
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem(
+            `codeluma_vn_archipelagos_${roomData.classId}`
+          );
+          if (raw) return JSON.parse(raw) as string[];
+        } catch {
+          // ignore
+        }
+      }
+      return [];
+    }
+  );
+
+  const [activeJamInstrument, setActiveJamInstrument] =
+    useState<JamInstrumentId | null>(null);
+  const [jamPulses, setJamPulses] = useState<
+    Partial<Record<JamInstrumentId, number>>
+  >({});
+
+  const [flycamRecordingCaption, setFlycamRecordingCaption] = useState<
+    string | null
+  >(null);
+  const [flycamProgressPct, setFlycamProgressPct] = useState(0);
+  const [flycamVideoUrl, setFlycamVideoUrl] = useState<string | null>(null);
+  const breakWarned30sRef = useRef(false);
   const [passport, setPassport] = useState<CityPassportState>(() => {
     const fallback = createInitialCityPassport();
     if (typeof window !== "undefined") {
@@ -498,6 +799,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   useEffect(() => {
     if (effectiveZone === prevZoneRef.current) return;
     prevZoneRef.current = effectiveZone;
+    setIsDiving(false);
+    setSeaScooterOn(false);
     if (
       effectiveZone === "city" ||
       effectiveZone === "soccer_field" ||
@@ -555,6 +858,10 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
             transport.sendArcadeScore({
               action: "request_sync",
               requesterId: roomData.currentUser.userId,
+            });
+            transport.sendWorldUpgrade({
+              type: "expo_vote_request",
+              data: { requesterId: roomData.currentUser.userId },
             });
           }
         },
@@ -624,6 +931,12 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
               isRunning: pkt.isRunning,
               isJumping: pkt.isJumping,
               isDashing: Boolean(pkt.isDashing),
+              isDriving: Boolean(pkt.isDriving),
+              isDiving: Boolean(pkt.isDiving),
+              vehicleId: pkt.vehicleId,
+              heldPropKind: pkt.heldPropKind ?? null,
+              passengerOfUserId: pkt.passengerOfUserId ?? null,
+              passengerSeatIndex: pkt.passengerSeatIndex,
               seatedAt: pkt.seatedAt,
               emote: null,
               emoteExpiresAt: 0,
@@ -934,6 +1247,271 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
             });
           }
         },
+        onRoomAccess: (enabled) => {
+          setRoomEnabledForStudents(enabled);
+          if (!enabled && !isTeacher) {
+            classroomAudio.setLofi(false);
+            showToast(
+              "🔒 Thầy giáo vừa tắt Phòng 3D để cả lớp tập trung học bài!",
+              4200
+            );
+          } else if (enabled && !isTeacher) {
+            classroomAudio.play("bell");
+            showToast("🎉 Thầy giáo đã mở lại Phòng 3D cho cả lớp!", 3200);
+          }
+        },
+        onWorldUpgrade: (pkt: WorldUpgradePacket) => {
+          switch (pkt.type) {
+            case "prop_throw": {
+              const d = pkt.data;
+              propThrowersRef.current[d.propId] = {
+                userId: d.throwerId,
+                fullName: d.throwerName,
+                originX: d.x,
+                originZ: d.z,
+              };
+              const nextProps = [...grabbablesRef.current];
+              const idx = nextProps.findIndex((p) => p.id === d.propId);
+              const thrownEntity: GrabbablePropEntity = {
+                id: d.propId,
+                kind: d.kind,
+                x: d.x,
+                y: d.y,
+                z: d.z,
+                vx: d.vx,
+                vy: d.vy,
+                vz: d.vz,
+                yaw: 0,
+                spinVel: 6.5,
+                heldByUserId: null,
+              };
+              if (idx >= 0) nextProps[idx] = thrownEntity;
+              else nextProps.push(thrownEntity);
+              grabbablesRef.current = nextProps;
+              setGrabbableProps(nextProps);
+              break;
+            }
+            case "prop_catch": {
+              const d = pkt.data;
+              delete propThrowersRef.current[d.propId];
+              const nextProps = grabbablesRef.current.map((p) =>
+                p.id === d.propId
+                  ? { ...p, heldByUserId: d.catcherId, vx: 0, vy: 0, vz: 0 }
+                  : p
+              );
+              grabbablesRef.current = nextProps;
+              setGrabbableProps(nextProps);
+              classroomAudio.play("gem_pickup");
+              showToast(
+                `🧤 ${d.catcherName} bắt dính đường chuyền của ${d.throwerName} (Combo x${d.comboCount})!`,
+                2600
+              );
+              break;
+            }
+            case "hoop_score": {
+              classroomAudio.play("goal");
+              showToast(
+                `🏀 SWISH! ${pkt.data.scorerName} ném rổ 3D chuẩn xác từ ${pkt.data.distanceMeters.toFixed(1)}m (+${pkt.data.points}đ)!`,
+                3400
+              );
+              break;
+            }
+            case "grand_prix": {
+              const gp = pkt.data;
+              if (gp.kind === "sync_state") {
+                setGrandPrixRace(gp.state);
+                if (gp.state?.status === "lobby") {
+                  const tr = GRAND_PRIX_TRACKS[gp.state.trackId];
+                  classroomAudio.play("bell");
+                  showToast(
+                    `${tr.emoji} ${gp.state.hostName} vừa mở ${tr.name} — Lái tới cổng bấm [E] tham gia ngay!`,
+                    4500
+                  );
+                }
+              } else if (gp.kind === "join_race") {
+                setGrandPrixRace((prev) => {
+                  if (!prev || prev.raceId !== gp.raceId) return prev;
+                  return {
+                    ...prev,
+                    racers: {
+                      ...prev.racers,
+                      [gp.userId]: {
+                        userId: gp.userId,
+                        fullName: gp.fullName,
+                        lap: 1,
+                        nextCheckpointIndex: 0,
+                        finishedAtMs: null,
+                        elapsedMs: null,
+                      },
+                    },
+                  };
+                });
+              } else if (gp.kind === "checkpoint_hit") {
+                setGrandPrixRace((prev) => {
+                  if (!prev || prev.raceId !== gp.raceId) return prev;
+                  const nextRacers = {
+                    ...prev.racers,
+                    [gp.userId]: {
+                      userId: gp.userId,
+                      fullName: gp.fullName,
+                      lap: gp.lap,
+                      nextCheckpointIndex: gp.nextCheckpointIndex,
+                      finishedAtMs: gp.finishedAtMs,
+                      elapsedMs: gp.elapsedMs,
+                    },
+                  };
+                  if (gp.elapsedMs !== null) {
+                    classroomAudio.play("fireworks");
+                    showToast(
+                      `🏁 ${gp.fullName} cán đích Grand Prix trong ${formatRaceTimeMs(gp.elapsedMs)}!`,
+                      4000
+                    );
+                  }
+                  const allDone = Object.values(nextRacers).every(
+                    (r) => r.finishedAtMs !== null
+                  );
+                  return {
+                    ...prev,
+                    status: allDone ? "finished" : prev.status,
+                    racers: nextRacers,
+                  };
+                });
+              }
+              break;
+            }
+            case "drone_show": {
+              const d = pkt.data;
+              setDroneShows((prev) => [
+                ...prev.filter((s) => s.ownerId !== d.ownerId).slice(-7),
+                { ...d, petDance: false },
+              ]);
+              classroomAudio.play("spark_hit");
+              showToast(
+                `🚁 ${d.ownerName} vừa chạy code Python phóng Drone 3D vẽ ánh sáng trên bầu trời!`,
+                3500
+              );
+              break;
+            }
+            case "expo_vote": {
+              setOscarVotes((prev) =>
+                applyExpoOscarVote(
+                  prev,
+                  pkt.data.voterId,
+                  pkt.data.projectId,
+                  pkt.data.category
+                )
+              );
+              break;
+            }
+            case "expo_vote_request": {
+              if (Object.keys(oscarVotesRef.current).length > 0) {
+                transport.sendWorldUpgrade({
+                  type: "expo_vote_bulk",
+                  data: oscarVotesRef.current,
+                });
+              }
+              if (isTeacher && bugHuntRef.current) {
+                transport.sendWorldUpgrade({
+                  type: "bug_hunt_sync",
+                  data: bugHuntRef.current,
+                });
+              }
+              break;
+            }
+            case "expo_vote_bulk": {
+              setOscarVotes((prev) => ({ ...pkt.data, ...prev }));
+              break;
+            }
+            case "bug_hunt_sync": {
+              setBugHunt(pkt.data);
+              if (pkt.data) {
+                classroomAudio.play("bell");
+                showToast(
+                  `🐛 SỰ KIỆN SĂN BUG! Thầy vừa thả 10 Quái Vật Bug "${pkt.data.sessionTitle}" khắp 12 khu phố!`,
+                  4800
+                );
+              }
+              break;
+            }
+            case "bug_caught": {
+              setBugHunt((prev) => {
+                if (!prev) return null;
+                return {
+                  ...prev,
+                  bugs: prev.bugs.map((b) =>
+                    b.id === pkt.data.bugId
+                      ? { ...b, caughtByName: pkt.data.catcherName }
+                      : b
+                  ),
+                };
+              });
+              showToast(
+                `🎯 ${pkt.data.catcherName} vừa thu phục 1 Quái Vật Bug ngoài phố!`,
+                2400
+              );
+              break;
+            }
+            case "jam_note": {
+              playQuantizedJamNote(
+                pkt.data.instrument,
+                pkt.data.noteIndex,
+                classroomAudio.isMuted()
+              );
+              setJamPulses((prev) => ({
+                ...prev,
+                [pkt.data.instrument]: Date.now(),
+              }));
+              break;
+            }
+            case "glass_step": {
+              setRoomState((prev) => {
+                if (prev.activeGame?.kind !== "glass_bridge") return prev;
+                if (pkt.data.reachedGoal) {
+                  classroomAudio.play("fireworks");
+                  showToast(
+                    `🏆 ${pkt.data.fullName} đã chinh phục Cầu Kính Thuật Toán!`,
+                    3200
+                  );
+                }
+                return {
+                  ...prev,
+                  activeGame: applyGlassBridgeEvent(prev.activeGame, pkt.data),
+                };
+              });
+              break;
+            }
+            case "server_patch": {
+              setRoomState((prev) => {
+                if (prev.activeGame?.kind !== "server_rescue") return prev;
+                const next = applyServerRackPatch(
+                  prev.activeGame,
+                  pkt.data.rackId,
+                  pkt.data.userId,
+                  pkt.data.fullName,
+                  Boolean(pkt.data.coolOnly)
+                );
+                if (!pkt.data.coolOnly) {
+                  classroomAudio.play(
+                    next.status === "victory" ? "fireworks" : "gem_pickup"
+                  );
+                  showToast(
+                    next.status === "victory"
+                      ? "🏆 CHIẾN THẮNG! Cả lớp đã cứu Trạm Server thành công!"
+                      : `🛠️ ${pkt.data.fullName} vừa vá xong 1 Tủ Server (${next.patchedCount}/${next.targetPatches})!`,
+                    2800
+                  );
+                }
+                return {
+                  ...prev,
+                  fireworksAt:
+                    next.status === "victory" ? Date.now() : prev.fireworksAt,
+                  activeGame: next,
+                };
+              });
+              break;
+            }
+          }
+        },
       }
     );
 
@@ -992,6 +1570,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       );
       if (seat) {
         setIsDriving(false);
+        setIsDiving(false);
         setActiveDistrict("academy");
         commandApiRef.current?.teleportSelf(
           seat.x,
@@ -1004,6 +1583,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       }
     } else if (roomState.mode === "demo_day" && !isTeacher) {
       setIsDriving(false);
+      setIsDiving(false);
       setActiveDistrict("academy");
       const podiumPos =
         targetAcademicZone === "city" ? CITY_LANDMARKS.podium : PODIUM_SPOT_POS;
@@ -1055,6 +1635,17 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       prevGatherRef.current = roomState.gatherPulseAt;
       const targetZone: RoomZone = selectedZone === "city" ? "city" : "classroom";
       setIsDriving(false);
+      setIsDiving(false);
+      setSeaScooterOn(false);
+      setPassengerOfUserId(null);
+      setActiveElevator(null);
+      setActiveIndoorStore(null);
+      setStreetFoodModal(null);
+      setActiveVenueHub(null);
+      setFishingOpen(false);
+      setOceanJournalOpen(false);
+      setExpandedMapOpen(false);
+      setOpenDoors((prev) => ({ ...prev, "door-academy": true }));
       setActiveDistrict("academy");
       const allIds = sortRosterIds(
         roomData.roster.map((r) => ({ userId: r.userId, role: r.role }))
@@ -1070,9 +1661,10 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         pos.z,
         pos.yaw,
         null,
-        targetZone
+        targetZone,
+        0
       );
-      showToast("📣 Thầy giáo triệu hồi cả lớp tập hợp tại Tòa Học viện!");
+      showToast("🏫 Thầy giáo triệu hồi cả lớp tập trung về Tòa Học viện!");
     }
   }, [
     roomData.currentUser.role,
@@ -1149,6 +1741,291 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     ]
   );
 
+  const heldPropEntity = useMemo(
+    () => grabbableProps.find((p) => p.id === heldPropId) ?? null,
+    [grabbableProps, heldPropId]
+  );
+  const heldPropKind: GrabbablePropKind | null = heldPropEntity?.kind ?? null;
+  const heldPropMeta = heldPropKind ? GRABBABLE_PROP_META[heldPropKind] : null;
+
+  const updateGrabbables = useCallback(
+    (updater: (prev: GrabbablePropEntity[]) => GrabbablePropEntity[]) => {
+      const next = updater(grabbablesRef.current);
+      grabbablesRef.current = next;
+      setGrabbableProps(next);
+    },
+    []
+  );
+
+  /** Đặt nhẹ đồ vật đang cầm xuống trước mặt (tự khớp lên mặt bàn Cafe / Bàn máy tính nếu đứng cạnh bàn!). */
+  const handleDropHeldProp = useCallback(() => {
+    if (!heldPropId) return;
+    const self = selfPlayerRef.current;
+    const dropX = self.x + Math.sin(self.yaw) * 0.92;
+    const dropZ = self.z + Math.cos(self.yaw) * 0.92;
+    classroomAudio.play("step");
+    updateGrabbables((prev) =>
+      prev.map((p) => {
+        if (p.id !== heldPropId) return p;
+        const sup = getPropSupportHeightAt(
+          dropX,
+          dropZ,
+          p.kind,
+          CITY_POOL_WATER_BOUNDS
+        );
+        return {
+          ...p,
+          heldByUserId: null,
+          x: dropX,
+          y: sup.surfaceY + 0.08,
+          z: dropZ,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          yaw: self.yaw,
+          spinVel: 0,
+        };
+      })
+    );
+    setHeldPropId(null);
+    setThrowAimMode(false);
+    showToast("📦 Đã đặt đồ vật xuống!", 1800);
+  }, [heldPropId, showToast, updateGrabbables]);
+
+  /** Ném đồ vật đang cầm theo quỹ đạo Parabol vật lý tới đúng điểm click chuột (hoặc ném thẳng về phía trước). */
+  const handleThrowHeldPropToPoint = useCallback(
+    (targetX: number, targetZ: number) => {
+      if (!heldPropId) return;
+      const self = selfPlayerRef.current;
+      const item = grabbablesRef.current.find((p) => p.id === heldPropId);
+      if (!item) return;
+      const startX = self.x + Math.sin(self.yaw) * 0.55;
+      const startY = self.y + 1.05;
+      const startZ = self.z + Math.cos(self.yaw) * 0.55;
+      const vel = computeThrowVelocityToPoint(
+        startX,
+        startY,
+        startZ,
+        targetX,
+        targetZ,
+        item.kind
+      );
+      self.yaw = Math.atan2(targetX - self.x, targetZ - self.z);
+      classroomAudio.play("spark_throw");
+      updateGrabbables((prev) =>
+        prev.map((p) =>
+          p.id === heldPropId
+            ? {
+                ...p,
+                heldByUserId: null,
+                x: startX,
+                y: startY,
+                z: startZ,
+                vx: vel.vx,
+                vy: vel.vy,
+                vz: vel.vz,
+                spinVel: 6.8,
+              }
+            : p
+        )
+      );
+      const meta = GRABBABLE_PROP_META[item.kind];
+      propThrowersRef.current[heldPropId] = {
+        userId: self.userId,
+        fullName: self.fullName,
+        originX: startX,
+        originZ: startZ,
+      };
+      transportRef.current?.sendWorldUpgrade({
+        type: "prop_throw",
+        data: {
+          propId: heldPropId,
+          kind: item.kind,
+          throwerId: self.userId,
+          throwerName: self.fullName,
+          x: Number(startX.toFixed(2)),
+          y: Number(startY.toFixed(2)),
+          z: Number(startZ.toFixed(2)),
+          vx: Number(vel.vx.toFixed(2)),
+          vy: Number(vel.vy.toFixed(2)),
+          vz: Number(vel.vz.toFixed(2)),
+          ts: Date.now(),
+        },
+      });
+      setHeldPropId(null);
+      setThrowAimMode(false);
+      showToast(
+        `🎯 Đã ném ${meta.emoji} ${meta.label} — bạn cùng lớp đứng đón sẽ tự bắt dính!`,
+        2200
+      );
+    },
+    [heldPropId, showToast, updateGrabbables]
+  );
+
+  const handleGrabProp = useCallback(
+    (propId: string) => {
+      const self = selfPlayerRef.current;
+      const target = grabbablesRef.current.find((p) => p.id === propId);
+      if (!target || target.heldByUserId) return;
+
+      const dist = Math.hypot(self.x - target.x, self.z - target.z);
+      if (dist > 4.6) {
+        commandApiRef.current?.walkToPoint(target.x, target.z);
+        showToast(
+          `🏃 Đang tiến lại gần để cầm ${GRABBABLE_PROP_META[target.kind].emoji} ${
+            GRABBABLE_PROP_META[target.kind].label
+          }...`,
+          2000
+        );
+        return;
+      }
+
+      classroomAudio.play("gem_pickup");
+      const meta = GRABBABLE_PROP_META[target.kind];
+      updateGrabbables((prev) =>
+        prev.map((p) => {
+          if (p.id === propId) {
+            return { ...p, heldByUserId: self.userId, vx: 0, vy: 0, vz: 0 };
+          }
+          if (p.id === heldPropId) {
+            const sup = getPropSupportHeightAt(
+              self.x,
+              self.z,
+              p.kind,
+              CITY_POOL_WATER_BOUNDS
+            );
+            return {
+              ...p,
+              heldByUserId: null,
+              x: self.x + 0.45,
+              y: sup.surfaceY,
+              z: self.z + 0.45,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+            };
+          }
+          return p;
+        })
+      );
+      setHeldPropId(propId);
+      setThrowAimMode(false);
+      showToast(
+        `✋ Đang cầm ${meta.emoji} ${meta.label} — [G] Đặt xuống · [R] hoặc Shift+Click Chuột để Ném!`,
+        3200
+      );
+    },
+    [heldPropId, showToast, updateGrabbables]
+  );
+
+  const handleFinishMouseDragProp = useCallback(
+    (propId: string, x: number, y: number, z: number) => {
+      classroomAudio.play("step");
+      updateGrabbables((prev) =>
+        prev.map((p) =>
+          p.id === propId
+            ? { ...p, x, y, z, vx: 0, vy: -0.6, vz: 0, heldByUserId: null }
+            : p
+        )
+      );
+    },
+    [updateGrabbables]
+  );
+
+  const equipFreshDrinkProp = useCallback(
+    (kind: GrabbablePropKind, forceReplace: boolean = false) => {
+      if (heldPropId && !forceReplace) return;
+      const self = selfPlayerRef.current;
+      const newId = `prop-fresh-${kind}-${Date.now().toString(36)}`;
+      const fresh: GrabbablePropEntity = {
+        id: newId,
+        kind,
+        x: self.x,
+        y: self.y + 0.9,
+        z: self.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: self.yaw,
+        spinVel: 0,
+        heldByUserId: self.userId,
+      };
+      updateGrabbables((prev) => [
+        ...prev.filter((p) => p.id !== heldPropId).slice(-22),
+        fresh,
+      ]);
+      setHeldPropId(newId);
+    },
+    [heldPropId, updateGrabbables]
+  );
+
+  const handleOpenFoodStallMenu = useCallback((stall: CityFoodStallDef) => {
+    setStreetFoodModal({ stall, vendor: null });
+  }, []);
+
+  const handleOpenRoamingVendorMenu = useCallback(
+    (vendor: RoamingStreetVendorDef) => {
+      setStreetFoodModal({ stall: null, vendor });
+    },
+    []
+  );
+
+  const handleOrderStreetFoodDish = useCallback(
+    (dish: StreetFoodDishDef) => {
+      if (dish.priceCoins > 0 && passport.coins < dish.priceCoins) {
+        showToast(
+          `🪙 Bạn cần thêm ${dish.priceCoins - passport.coins} Xu — hãy chọn món Miễn phí 0 Xu hoặc trả lời NPC nhé!`,
+          3000
+        );
+        return;
+      }
+      if (dish.priceCoins > 0) {
+        setPassport((prev) => ({
+          ...prev,
+          coins: Math.max(0, prev.coins - dish.priceCoins),
+        }));
+      }
+      setStreetFoodModal(null);
+      equipFreshDrinkProp(dish.propKind, true);
+      classroomAudio.play("gem_pickup");
+      triggerEmote("boba");
+      sendSpeech(`😋 Vừa mua ${dish.emoji} ${dish.name} nóng hổi cầm trên tay!`, true);
+      showToast(dish.tasteToast, 3600);
+    },
+    [
+      equipFreshDrinkProp,
+      passport.coins,
+      sendSpeech,
+      showToast,
+      triggerEmote,
+    ]
+  );
+
+  const handleConsumeHeldTreat = useCallback(() => {
+    if (!heldPropId || !heldPropMeta) return;
+    updateGrabbables((prev) => prev.filter((p) => p.id !== heldPropId));
+    setHeldPropId(null);
+    setThrowAimMode(false);
+    classroomAudio.play("quiz_win");
+    triggerEmote("heart");
+    commandApiRef.current?.activateNitroBoost(8000);
+    sendSpeech(
+      `😋 Thưởng thức ${heldPropMeta.emoji} ${heldPropMeta.label} ngon tuyệt — nạp đầy năng lượng!`,
+      true
+    );
+    showToast(
+      `⚡ Ngon tuyệt cú mèo! ${heldPropMeta.emoji} ${heldPropMeta.label} giúp bạn chạy nhanh hơn trong 8 giây!`,
+      3400
+    );
+  }, [
+    heldPropId,
+    heldPropMeta,
+    sendSpeech,
+    showToast,
+    triggerEmote,
+    updateGrabbables,
+  ]);
+
   const handleVendingDrink = useCallback(() => {
     const drinks = [
       "🧋 Trà sữa Trân châu đường đen",
@@ -1158,9 +2035,9 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     ];
     const pick = drinks[Math.floor(Math.random() * drinks.length)];
     classroomAudio.play("gem_pickup");
-    triggerEmote("boba");
-    showToast(`🧃 Máy bán hàng vừa nhả ra 1 ly ${pick}!`);
-  }, [showToast, triggerEmote]);
+    equipFreshDrinkProp("boba_cup");
+    showToast(`🧃 Máy bán hàng vừa nhả ra 1 ly ${pick} trên tay bạn!`);
+  }, [equipFreshDrinkProp, showToast]);
 
   const handleBookshelfTip = useCallback(() => {
     const tips = [
@@ -1227,9 +2104,9 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     ];
     const pick = drinks[Math.floor(Math.random() * drinks.length)];
     classroomAudio.play("gem_pickup");
-    triggerEmote("boba");
+    equipFreshDrinkProp("coffee_cup");
     showToast(pick, 3800);
-  }, [showToast, triggerEmote]);
+  }, [equipFreshDrinkProp, showToast]);
 
   const handlePopcornStand = useCallback(() => {
     classroomAudio.play("gem_pickup");
@@ -1242,6 +2119,133 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     triggerEmote("heart");
     showToast("🐟 Đàn cá Koi vui mừng bơi lại quanh cầu gỗ khi em rải thức ăn!", 3800);
   }, [showToast, triggerEmote]);
+
+  const handleGrandPrixGateInteract = useCallback(
+    (trackId: GrandPrixTrackId) => {
+      const cur = grandPrixRaceRef.current;
+      const track = GRAND_PRIX_TRACKS[trackId];
+      const myId = roomData.currentUser.userId;
+      const myName = roomData.currentUser.fullName;
+
+      if (cur && cur.status === "lobby" && cur.trackId === trackId) {
+        if (cur.racers[myId]) {
+          showToast(
+            "🏎️ Bạn đã có tên trong danh sách xuất phát — chờ đèn xanh nhé!"
+          );
+          return;
+        }
+        setGrandPrixRace((prev) =>
+          prev
+            ? {
+                ...prev,
+                racers: {
+                  ...prev.racers,
+                  [myId]: {
+                    userId: myId,
+                    fullName: myName,
+                    lap: 1,
+                    nextCheckpointIndex: 0,
+                    finishedAtMs: null,
+                    elapsedMs: null,
+                  },
+                },
+              }
+            : null
+        );
+        transportRef.current?.sendWorldUpgrade({
+          type: "grand_prix",
+          data: {
+            kind: "join_race",
+            raceId: cur.raceId,
+            userId: myId,
+            fullName: myName,
+          },
+        });
+        classroomAudio.play("gem_pickup");
+        showToast(
+          `✅ Đã tham gia ${track.name}! Sẵn sàng xuất phát sau vài giây!`
+        );
+        return;
+      }
+
+      const lobby = createGrandPrixLobby(trackId, myId, myName, Date.now());
+      setGrandPrixRace(lobby);
+      transportRef.current?.sendWorldUpgrade({
+        type: "grand_prix",
+        data: { kind: "sync_state", state: lobby },
+      });
+      classroomAudio.play("bell");
+      showToast(
+        `${track.emoji} Đã mở phòng chờ ${track.name} (10 giây cho bạn bè cùng lớp bấm [E] tham gia)!`,
+        4500
+      );
+    },
+    [roomData.currentUser.fullName, roomData.currentUser.userId, showToast]
+  );
+
+  const handleClaimSecretIsland = useCallback(
+    (island: SecretOffshoreIslandDef) => {
+      if (claimedIslandIds.includes(island.id)) {
+        showToast(
+          `${island.emoji} ${island.secretTitle}: "${island.secretWisdom}"`,
+          4600
+        );
+        return;
+      }
+      const next = [...claimedIslandIds, island.id];
+      setClaimedIslandIds(next);
+      try {
+        window.localStorage.setItem(
+          `codeluma_islands_${roomData.classId}`,
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore
+      }
+      setPassport((p) => ({
+        ...p,
+        coins: p.coins + island.rewardCoins,
+        xp: p.xp + island.rewardCoins + 25,
+      }));
+      classroomAudio.play("fireworks");
+      triggerEmote("fireworks");
+      const msg = `🏝️ Khám phá thành công ${island.emoji} ${island.name} ngoài Đại dương (+${island.rewardCoins} Xu)!`;
+      sendSpeech(msg, true);
+      showToast(`${msg} — ${island.secretWisdom}`, 5200);
+    },
+    [claimedIslandIds, roomData.classId, sendSpeech, showToast, triggerEmote]
+  );
+
+  const handleSelectJamInstrument = useCallback(
+    (inst: JamInstrumentId) => {
+      setActiveJamInstrument(inst);
+      const meta = JAM_INSTRUMENT_BY_ID[inst];
+      classroomAudio.play("quiz_tick");
+      showToast(
+        `${meta.emoji} Đã lên bục ${meta.name} — Bấm phím A · S · D · F · G để hòa tấu 120 BPM cùng bạn bè!`,
+        3600
+      );
+    },
+    [showToast]
+  );
+
+  const handleMeteorWish = useCallback(() => {
+    if (hasStarlightWish) return;
+    setHasStarlightWish(true);
+    setPassport((p) => ({ ...p, coins: p.coins + 30, xp: p.xp + 40 }));
+    classroomAudio.play("fireworks");
+    triggerEmote("heart");
+    sendSpeech("🌠 Đã gửi điều ước dưới Mưa Sao Băng CodeLuma!", true);
+    showToast(
+      "🌠 Điều ước Sao Băng thành hiện thực! Nhận Hào Quang Sao Vàng + 30 Xu!",
+      4500
+    );
+  }, [hasStarlightWish, sendSpeech, showToast, triggerEmote]);
+
+  const handleOpenFishingDefault = useCallback(() => {
+    setFishingSpotLabel("Bến Cảng Đại Dương CodeLuma");
+    setFishingOpen(true);
+  }, []);
 
   const advanceCityQuest = useCallback(
     (questId: CityQuestId) => {
@@ -1383,6 +2387,24 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     );
   }, [advanceCityQuest, showToast, triggerEmote]);
 
+  const handleBoardShuttle = useCallback(
+    (shuttleId: string) => {
+      const targetStopId =
+        shuttleId === "shuttle-beach" ? "bus-beach" : "bus-academy";
+      const dest =
+        CITY_BUS_STOPS.find((s) => s.id === targetStopId) ?? CITY_BUS_STOPS[0];
+      classroomAudio.play("turbo");
+      setIsDriving(false);
+      commandApiRef.current?.teleportSelf(dest.dropX, dest.dropZ, 0, null, "city");
+      advanceCityQuest("city_transit");
+      showToast(
+        `🚌 Đã lên Xe Điện Tự Hành đi thẳng tới ${dest.name}!`,
+        2800
+      );
+    },
+    [advanceCityQuest, showToast]
+  );
+
   const handleIceCreamCart = useCallback(() => {
     const flavors = [
       "🍦 Kem Ốc Quế Dâu - Vani mát lạnh",
@@ -1392,9 +2414,9 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     ];
     const pick = flavors[Math.floor(Math.random() * flavors.length)];
     classroomAudio.play("gem_pickup");
-    triggerEmote("boba");
-    showToast(`🍦 Xe Kem Công Viên tặng bạn 1 cây ${pick}!`, 3600);
-  }, [showToast, triggerEmote]);
+    equipFreshDrinkProp("ice_cream");
+    showToast(`🍦 Xe Kem Công Viên tặng bạn 1 cây ${pick} cầm trên tay!`, 3600);
+  }, [equipFreshDrinkProp, showToast]);
 
   const handlePoolBar = useCallback(() => {
     const drinks = [
@@ -1405,14 +2427,154 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     ];
     const pick = drinks[Math.floor(Math.random() * drinks.length)];
     classroomAudio.play("gem_pickup");
-    triggerEmote("boba");
-    showToast(`🏖️ Quầy Bar Hồ Bơi vừa pha 1 phần ${pick}!`, 3600);
-  }, [showToast, triggerEmote]);
+    equipFreshDrinkProp("coconut_drink");
+    showToast(`🏖️ Quầy Bar Hồ Bơi vừa pha 1 phần ${pick} cầm trên tay!`, 3600);
+  }, [equipFreshDrinkProp, showToast]);
+
+  const handleBoardCraft = useCallback(
+    (craftId: CityFleetCraftId, customDock?: HarborDockDef) => {
+      if (effectiveZone !== "city") return;
+      const craft = CITY_FLEET_BY_ID[craftId];
+      if (!craft) return;
+      if (selfPlayerRef.current.seatedAt) {
+        commandApiRef.current?.standUp();
+      }
+      const self = selfPlayerRef.current;
+      const currentlyAtSea = isPositionAtSea(self.x, self.z, ZONE_BOUNDS.city);
+
+      setIsDiving(false);
+      setSeaScooterOn(false);
+      setPassengerOfUserId(null);
+      setActiveCraftId(craftId);
+      setIsDriving(true);
+      classroomAudio.play("turbo");
+      advanceCityQuest("city_transit");
+
+      if (craft.domain === "sea" || craft.domain === "submersible") {
+        const shoreNow = evaluateOceanSurfaceAndShore({
+          x: self.x,
+          z: self.z,
+          islandBounds: ZONE_BOUNDS.city,
+          isDiving: false,
+        });
+        const standingOnDryLandOrIsland =
+          !currentlyAtSea || shoreNow.onDryGround || Boolean(customDock);
+        if (standingOnDryLandOrIsland) {
+          const berth = customDock ?? findNearestLandingShore(self.x, self.z);
+          commandApiRef.current?.teleportSelf(
+            berth.seaX,
+            berth.seaZ,
+            berth.seaYaw,
+            null,
+            "city"
+          );
+          showToast(
+            craft.domain === "submersible"
+              ? `${craft.emoji} Đã hạ thủy ${craft.name} lặn xuống độ sâu -6.2m tại ${berth.name} — Khám phá Đáy Đại Dương & Hoàng Sa – Trường Sa!`
+              : `${craft.emoji} Đã hạ thủy ${craft.name} tại ${berth.name} — WASD hoặc Click trên Biển 360° để ra khơi!`,
+            3600
+          );
+        } else {
+          showToast(
+            craft.domain === "submersible"
+              ? `${craft.emoji} Đã chuyển sang ${craft.name} lặn xuống Đáy Đại Dương (-6.2m)!`
+              : `${craft.emoji} Đã đổi sang ${craft.name} ngay trên biển lớn!`,
+            2600
+          );
+        }
+      } else if (craft.domain === "land" || craft.domain === "rail") {
+        if (currentlyAtSea) {
+          const dock = findNearestHarborDock(self.x, self.z);
+          commandApiRef.current?.teleportSelf(
+            dock.landX,
+            dock.landZ,
+            dock.landYaw,
+            null,
+            "city"
+          );
+        }
+        showToast(
+          `${craft.emoji} Đang cầm lái ${craft.name} — WASD / Click để lướt!`,
+          2400
+        );
+      } else {
+        showToast(
+          `${craft.emoji} Đã kích hoạt ${craft.name} — Bay / Lướt tự do qua cả Thành phố lẫn Đại dương 360°!`,
+          3000
+        );
+      }
+    },
+    [advanceCityQuest, effectiveZone, showToast]
+  );
+
+  const handleDisembarkToShore = useCallback(() => {
+    const self = selfPlayerRef.current;
+    const currentlyAtSea = isPositionAtSea(self.x, self.z, ZONE_BOUNDS.city);
+    setIsDriving(false);
+    setIsDiving(false);
+    setSeaScooterOn(false);
+    if (currentlyAtSea) {
+      const berth = findNearestLandingShore(self.x, self.z);
+      commandApiRef.current?.teleportSelf(
+        berth.landX,
+        berth.landZ,
+        berth.landYaw,
+        null,
+        "city"
+      );
+      classroomAudio.play("step");
+      showToast(
+        berth.isArchipelago
+          ? `🇻🇳 Đã cập Cầu cảng ${berth.name} lên đảo an toàn!`
+          : `⚓ Đã cập bến ${berth.name} lên bờ an toàn!`,
+        2600
+      );
+    } else {
+      showToast("🚶 Đã xuống phương tiện để đi bộ khám phá khu phố", 2000);
+    }
+  }, [showToast]);
+
+  const handleToggleVehicleOrBoat = useCallback(() => {
+    if (effectiveZone !== "city" || selfPlayerRef.current.seatedAt) return;
+    if (isDriving) {
+      handleDisembarkToShore();
+    } else {
+      handleBoardCraft(activeCraftId);
+    }
+  }, [activeCraftId, effectiveZone, handleBoardCraft, handleDisembarkToShore, isDriving]);
+
+  const handleDiscoverSeaBuoy = useCallback(
+    (_buoyId: string, buoyLabel: string) => {
+      setPassport((prev) => ({
+        ...prev,
+        coins: prev.coins + 15,
+        xp: prev.xp + 20,
+      }));
+      triggerEmote("fireworks");
+      showToast(`⚓ Khám phá Hải trình Biển: ${buoyLabel} (+15 Xu · +20 XP)!`, 3600);
+    },
+    [showToast, triggerEmote]
+  );
+
+  const handleOpenVenueHub = useCallback(
+    (venueId: CityVenueHubId) => {
+      setShowEmoteMenu(false);
+      setShowChatMenu(false);
+      setActiveDeskSeatId(null);
+      setArcadeModal(null);
+      setVscodeOpen(false);
+      setActiveSeatActivityId(null);
+      setPvpOpen(false);
+      setSoccer357Open(false);
+      setActiveVenueHub(venueId);
+      advanceCityQuest("outdoor_sport");
+    },
+    [advanceCityQuest]
+  );
 
   const handleOpenSoccerBoard = useCallback(() => {
     setShowEmoteMenu(false);
     setShowChatMenu(false);
-    setShowRoomPicker(false);
     setActiveDeskSeatId(null);
     setArcadeModal(null);
     setVscodeOpen(false);
@@ -1486,11 +2648,11 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         selfPlayerRef.current.seatedAt !== seatId
       ) {
         setIsDriving(false);
+        setIsDiving(false);
         commandApiRef.current?.sitAtNearestOrSeat(seatId);
       }
       setShowEmoteMenu(false);
       setShowChatMenu(false);
-      setShowRoomPicker(false);
       setVscodeOpen(false);
       setActiveDeskSeatId(null);
       setActiveSeatActivityId(null);
@@ -1500,6 +2662,352 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       triggerEmote("speed_coder");
     },
     [advanceCityQuest, effectiveZone, triggerEmote]
+  );
+
+  const handleToggleOceanDive = useCallback(() => {
+    if (effectiveZone !== "city" || selfPlayerRef.current.seatedAt) return;
+
+    if (isDriving && activeCraftId === "nautilus_sub") {
+      handleDisembarkToShore();
+      return;
+    }
+
+    if (isDiving) {
+      setIsDiving(false);
+      setSeaScooterOn(false);
+      classroomAudio.play("jump");
+      showToast("🌊 Đã nổi lên mặt biển — WASD để bơi sóng hoặc đi lên Bãi Cát Vàng!", 2600);
+      return;
+    }
+
+    setPassengerOfUserId(null);
+    if (isDriving) {
+      setIsDriving(false);
+    }
+
+    const self = selfPlayerRef.current;
+    const diveEntry = computeSafeDeepDiveEntry(
+      self.x,
+      self.z,
+      ZONE_BOUNDS.city
+    );
+    if (diveEntry.needTeleport) {
+      commandApiRef.current?.teleportSelf(
+        diveEntry.targetX,
+        diveEntry.targetZ,
+        self.yaw,
+        null,
+        "city"
+      );
+      setDiveTelemetry((prev) => ({
+        ...prev,
+        atSeaWater: true,
+        x: diveEntry.targetX,
+        z: diveEntry.targetZ,
+      }));
+    }
+    setIsDiving(true);
+    classroomAudio.play("turbo");
+    advanceCityQuest("outdoor_sport");
+    showToast(
+      "🤿 Đã mặc Đồ Lặn Scuba lặn xuống Đáy Đại Dương (-6.8m) — Bơi vào bất kỳ bãi cát bờ biển / bờ đảo nào sẽ tự động ngoi lên!",
+      3800
+    );
+  }, [
+    activeCraftId,
+    advanceCityQuest,
+    effectiveZone,
+    handleDisembarkToShore,
+    isDiving,
+    isDriving,
+    showToast,
+  ]);
+
+  const handleCollectUnderwaterRelic = useCallback(
+    (relic: UnderwaterRelicDef) => {
+      let isFirstTime = false;
+      setCollectedRelicIds((prev) => {
+        if (prev.includes(relic.id)) return prev;
+        isFirstTime = true;
+        const next = [...prev, relic.id];
+        try {
+          window.localStorage.setItem(
+            `codeluma_ocean_relics_${roomData.classId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      classroomAudio.play("fireworks");
+      triggerEmote("fireworks");
+      if (isFirstTime) {
+        setPassport((p) => ({
+          ...p,
+          coins: p.coins + relic.rewardCoins,
+          xp: p.xp + relic.rewardXp,
+        }));
+        sendSpeech(
+          `🤿 Vừa trục vớt Cổ vật Đáy biển: ${relic.emoji} ${relic.name} (+${relic.rewardCoins} Xu)!`,
+          true
+        );
+      }
+      showToast(
+        `${relic.emoji} ${relic.name} (+${relic.rewardCoins} Xu): ${relic.knowledgeFact}`,
+        5200
+      );
+    },
+    [roomData.classId, sendSpeech, showToast, triggerEmote]
+  );
+
+  const handleScanUnderwaterMegafauna = useCallback(
+    (mega: UnderwaterMegafaunaDef) => {
+      let isFirstTime = false;
+      setScannedMegafaunaIds((prev) => {
+        if (prev.includes(mega.id)) return prev;
+        isFirstTime = true;
+        const next = [...prev, mega.id];
+        try {
+          window.localStorage.setItem(
+            `codeluma_ocean_fauna_${roomData.classId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      classroomAudio.play("shutter");
+      triggerEmote("heart");
+      if (isFirstTime) {
+        setPassport((p) => ({
+          ...p,
+          coins: p.coins + mega.rewardCoins,
+          xp: p.xp + mega.rewardCoins,
+        }));
+        sendSpeech(
+          `🐋 Đã chụp ảnh & ghi chép ${mega.emoji} ${mega.name} (+${mega.rewardCoins} Xu) dưới Đáy Đại Dương!`,
+          true
+        );
+      }
+      showToast(`${mega.emoji} ${mega.name}: ${mega.bioFact}`, 5200);
+    },
+    [roomData.classId, sendSpeech, showToast, triggerEmote]
+  );
+
+  const handleOceanDiveStatusTick = useCallback(
+    (payload: {
+      atSeaWater: boolean;
+      depthMeters: number;
+      oxygenPct: number;
+      oxygenRefilled: boolean;
+      oxygenDepleted: boolean;
+      x: number;
+      z: number;
+    }) => {
+      if (payload.oxygenRefilled) {
+        classroomAudio.play("gem_pickup");
+        showToast(
+          "🫧 Đã nạp đầy 100% Bình Dưỡng Khí từ Mạch Khí Thủy Nhiệt Đại Dương!",
+          2600
+        );
+      }
+      if (payload.oxygenDepleted) {
+        setIsDiving(false);
+        setSeaScooterOn(false);
+        classroomAudio.play("jump_pad");
+        showToast(
+          "🫧 Bình dưỡng khí đã cạn — Áo phao tự động đưa bạn nổi lên mặt biển an toàn!",
+          3800
+        );
+      }
+      const now = performance.now();
+      if (
+        now - lastDiveHudSyncRef.current > 220 ||
+        payload.oxygenRefilled ||
+        payload.oxygenDepleted
+      ) {
+        lastDiveHudSyncRef.current = now;
+        setDiveTelemetry((prev) => {
+          if (
+            prev.atSeaWater === payload.atSeaWater &&
+            Math.abs(prev.depthMeters - payload.depthMeters) < 0.12 &&
+            Math.abs(prev.oxygenPct - payload.oxygenPct) < 0.8 &&
+            Math.hypot(prev.x - payload.x, prev.z - payload.z) < 1.2
+          ) {
+            return prev;
+          }
+          return {
+            atSeaWater: payload.atSeaWater,
+            depthMeters: payload.depthMeters,
+            oxygenPct: payload.oxygenPct,
+            x: payload.x,
+            z: payload.z,
+          };
+        });
+      }
+    },
+    [showToast]
+  );
+
+  const handleAutoExitDiveToLand = useCallback(() => {
+    setIsDiving(false);
+    setSeaScooterOn(false);
+    classroomAudio.play("jump");
+    showToast(
+      "🏖️ Đã tự động ngoi lên mặt nước khi bơi vào vùng bờ nông!",
+      2400
+    );
+  }, [showToast]);
+
+  const handleWarpToVietnamArchipelago = useCallback(
+    (archId: VietnamArchipelagoId) => {
+      if (effectiveZone !== "city") return;
+      const arch =
+        VIETNAM_ARCHIPELAGO_BY_ID[archId] ?? VIETNAM_SEA_ARCHIPELAGOS[0];
+      if (selfPlayerRef.current.seatedAt) {
+        commandApiRef.current?.standUp();
+      }
+      setPassengerOfUserId(null);
+      setOceanJournalOpen(false);
+      setIsDriving(false);
+      setIsDiving(false);
+      setSeaScooterOn(false);
+      commandApiRef.current?.teleportSelf(
+        arch.pierLandX,
+        arch.pierLandZ,
+        arch.pierYaw,
+        null,
+        "city"
+      );
+      setDiveTelemetry((prev) => ({
+        ...prev,
+        atSeaWater: true,
+        x: arch.pierLandX,
+        z: arch.pierLandZ,
+      }));
+      classroomAudio.play("bell");
+      showToast(
+        `${arch.emoji} Đã đặt chân lên ${arch.name} (${arch.coordBadge}) — Tiến tới Cột Mốc Chủ Quyền nhấn [E] để chào cờ!`,
+        4400
+      );
+    },
+    [effectiveZone, showToast]
+  );
+
+  const handleVisitVietnamArchipelago = useCallback(
+    (arch: VietnamArchipelagoDef) => {
+      let isFirstVisit = false;
+      setVisitedArchipelagoIds((prev) => {
+        if (prev.includes(arch.id)) return prev;
+        isFirstVisit = true;
+        const next = [...prev, arch.id];
+        try {
+          window.localStorage.setItem(
+            `codeluma_vn_archipelagos_${roomData.classId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      classroomAudio.play("fireworks");
+      triggerEmote("fireworks");
+      if (isFirstVisit) {
+        setPassport((p) => ({
+          ...p,
+          coins: p.coins + arch.rewardCoins,
+          xp: p.xp + arch.rewardXp,
+        }));
+        sendSpeech(
+          `🇻🇳 Em vừa đặt chân chào cờ tại ${arch.sovereigntyTitle} (${arch.coordBadge})!`,
+          true
+        );
+      }
+      showToast(
+        `${arch.emoji} ${arch.sovereigntyTitle} (+${arch.rewardCoins} Xu): ${arch.heritageFact}`,
+        5800
+      );
+    },
+    [roomData.classId, sendSpeech, showToast, triggerEmote]
+  );
+
+  const [activeElevator, setActiveElevator] =
+    useState<BuildingElevatorDef | null>(null);
+  const [activeIndoorStore, setActiveIndoorStore] =
+    useState<CityIndoorStoreDef | null>(null);
+
+  const handleOpenElevator = useCallback(
+    (elevatorId: BuildingElevatorDef["id"]) => {
+      const elev = CITY_ELEVATOR_BY_ID[elevatorId];
+      if (!elev) return;
+      classroomAudio.play("quiz_tick");
+      setActiveElevator(elev);
+    },
+    []
+  );
+
+  const handleSelectElevatorFloor = useCallback(
+    (elev: BuildingElevatorDef, floor: BuildingFloorOption) => {
+      setActiveElevator(null);
+      setIsDriving(false);
+      setIsDiving(false);
+      setPassengerOfUserId(null);
+      commandApiRef.current?.teleportSelf(
+        floor.landingX,
+        floor.landingZ,
+        floor.landingYaw,
+        null,
+        "city",
+        floor.y
+      );
+      classroomAudio.play("bell");
+      showToast(
+        `🛗 Đã lên ${floor.shortLabel} · ${elev.emoji} ${elev.buildingName} (${floor.title})!`,
+        3200
+      );
+    },
+    [showToast]
+  );
+
+  const handleOpenIndoorStore = useCallback((storeId: string) => {
+    const store = CITY_INDOOR_STORE_BY_ID[storeId];
+    if (!store) return;
+    if (store.actionKind === "open_avatar_studio") {
+      classroomAudio.play("gem_pickup");
+      setAvatarStudioOpen(true);
+      return;
+    }
+    if (store.actionKind === "open_vscode_ide") {
+      classroomAudio.play("quiz_tick");
+      setVscodeOpen(true);
+      return;
+    }
+    classroomAudio.play("quiz_tick");
+    setActiveIndoorStore(store);
+  }, []);
+
+  const handleClaimMallOffer = useCallback(
+    (store: CityIndoorStoreDef, offer: MallShopOfferItem) => {
+      if (passport.coins < offer.priceCoins) {
+        showToast("🪙 Chưa đủ Xu — hãy chọn món Miễn phí 0 Xu hoặc giải đố NPC nhận thêm Xu nhé!");
+        return;
+      }
+      if (offer.priceCoins > 0) {
+        setPassport((prev) => ({
+          ...prev,
+          coins: Math.max(0, prev.coins - offer.priceCoins),
+        }));
+      }
+      equipFreshDrinkProp(offer.propKind);
+      setActiveIndoorStore(null);
+      classroomAudio.play("gem_pickup");
+      showToast(offer.toast, 3400);
+      sendSpeech(`${offer.emoji} Vừa ghé ${store.name} rinh ${offer.name}!`, true);
+    },
+    [equipFreshDrinkProp, passport.coins, sendSpeech, showToast]
   );
 
   const handleInteract = useCallback(() => {
@@ -1519,11 +3027,26 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       handleOpenSoccerBoard();
       return;
     }
+    if (self.seatedAt?.startsWith("seat-bball-")) {
+      handleOpenVenueHub("basketball_court");
+      return;
+    }
+    if (self.seatedAt?.startsWith("seat-racquet-")) {
+      handleOpenVenueHub("racquet_court");
+      return;
+    }
+    if (self.seatedAt?.startsWith("seat-carnival-")) {
+      handleOpenVenueHub("carnival_hub");
+      return;
+    }
+    if (self.seatedAt?.startsWith("seat-market-")) {
+      handleOpenVenueHub("night_market");
+      return;
+    }
     // Đang ngồi tại bất kỳ vị trí nào khác (Bàn đọc sách, Lab AI, Cafe, Hội trường, Sân thượng, Sofa, Bàn GV) → bấm E mở hoạt động tương tác riêng!
     if (self.seatedAt && getSeatActivity(self.seatedAt)) {
       setShowEmoteMenu(false);
       setShowChatMenu(false);
-      setShowRoomPicker(false);
       setActiveSeatActivityId(self.seatedAt);
       return;
     }
@@ -1542,6 +3065,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     switch (nearestHint.kind) {
       case "seat": {
         setIsDriving(false);
+        setIsDiving(false);
         commandApiRef.current?.sitAtNearestOrSeat(nearestHint.id);
         if (nearestHint.id.startsWith("seat-desk-")) {
           const station = getDeskStationBySeatId(nearestHint.id);
@@ -1558,7 +3082,16 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           }
         } else if (nearestHint.id.startsWith("seat-soccer-")) {
           showToast(
-            "⚽ Đã ngồi vào Khu Kỹ Thuật — nhấn [E] lần nữa để mở Bảng Đá Banh 3-5-7!"
+            "⚽ Đã ngồi vào Khu Kỹ Thuật — nhấn [E] lần nữa để mở Bảng Sân Bóng Đá!"
+          );
+        } else if (
+          nearestHint.id.startsWith("seat-bball-") ||
+          nearestHint.id.startsWith("seat-racquet-") ||
+          nearestHint.id.startsWith("seat-carnival-") ||
+          nearestHint.id.startsWith("seat-market-")
+        ) {
+          showToast(
+            "🏟️ Đã ngồi xuống — nhấn [E] lần nữa để mở hoạt động Thể thao / Giải trí tại đây!"
           );
         } else {
           const act = getSeatActivity(nearestHint.id);
@@ -1579,8 +3112,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         setWhiteboardOpen(true);
         break;
       case "boba":
-        triggerEmote("boba");
-        showToast("🧋 Đã lấy 1 ly trà sữa CodeLuma cực mát!");
+        equipFreshDrinkProp("boba_cup");
+        showToast("🧋 Đã cầm 1 ly trà sữa CodeLuma cực mát trên tay!");
         break;
       case "vending":
         handleVendingDrink();
@@ -1630,27 +3163,149 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       case "bus_stop":
         handleTakeBusStop(nearestHint.id);
         break;
+      case "city_shuttle":
+        handleBoardShuttle(nearestHint.id);
+        break;
+      case "grabbable_prop":
+        handleGrabProp(nearestHint.id);
+        break;
+      case "city_venue":
+        handleOpenVenueHub(nearestHint.id as CityVenueHubId);
+        break;
+      case "fleet_craft":
+        handleBoardCraft(nearestHint.id as CityFleetCraftId);
+        break;
+      case "co_ride_vehicle": {
+        const driver = remotePlayersRef.current[nearestHint.id];
+        if (driver && driver.isDriving && driver.vehicleId) {
+          const cap = getCraftPassengerCapacity(driver.vehicleId);
+          const currentPassengers = Object.values(
+            remotePlayersRef.current
+          ).filter((p) => p.passengerOfUserId === driver.userId).length;
+          if (currentPassengers >= cap) {
+            showToast("😅 Phương tiện này đã kín ghế hành khách mất rồi!");
+          } else {
+            setIsDriving(false);
+            setIsDiving(false);
+            setPassengerOfUserId(driver.userId);
+            setPassengerSeatIndex(currentPassengers);
+            classroomAudio.play("turbo");
+            const meta =
+              CITY_FLEET_BY_ID[driver.vehicleId as CityFleetCraftId];
+            showToast(
+              `${meta?.emoji ?? "🚗"} Đã lên đi chung ${meta?.shortName ?? "phương tiện"} với ${driver.fullName}! (Bấm W/A/S/D hoặc Space để xuống)`,
+              3500
+            );
+          }
+        }
+        break;
+      }
+      case "grand_prix_gate":
+        handleGrandPrixGateInteract(nearestHint.id as GrandPrixTrackId);
+        break;
+      case "bug_monster": {
+        const found = bugHuntRef.current?.bugs.find(
+          (b) => b.id === nearestHint.id && !b.caughtByName
+        );
+        if (found) setActiveCatchingBug(found);
+        break;
+      }
+      case "fishing_spot":
+        setFishingSpotLabel(nearestHint.label);
+        setFishingOpen(true);
+        break;
+      case "secret_island": {
+        const foundIsl = SECRET_OFFSHORE_ISLANDS.find(
+          (i) => i.id === nearestHint.id
+        );
+        if (foundIsl) handleClaimSecretIsland(foundIsl);
+        break;
+      }
+      case "jam_stage_pad":
+        handleSelectJamInstrument(nearestHint.id as JamInstrumentId);
+        break;
+      case "meteor_wish":
+        handleMeteorWish();
+        break;
+      case "server_rack":
+        setActivePatchingRackId(nearestHint.id);
+        break;
+      case "underwater_relic": {
+        const foundRelic = UNDERWATER_RELICS.find(
+          (r) => r.id === nearestHint.id
+        );
+        if (foundRelic) handleCollectUnderwaterRelic(foundRelic);
+        break;
+      }
+      case "underwater_megafauna": {
+        const foundMega = UNDERWATER_MEGAFAUNA.find(
+          (m) => m.id === nearestHint.id
+        );
+        if (foundMega) handleScanUnderwaterMegafauna(foundMega);
+        break;
+      }
+      case "vietnam_archipelago": {
+        const foundArch = VIETNAM_SEA_ARCHIPELAGOS.find(
+          (a) => a.id === nearestHint.id
+        );
+        if (foundArch) handleVisitVietnamArchipelago(foundArch);
+        break;
+      }
+      case "street_food_stall": {
+        const stall = CITY_FOOD_STALL_BY_ID[nearestHint.id];
+        if (stall) handleOpenFoodStallMenu(stall);
+        break;
+      }
+      case "roaming_vendor": {
+        const vendor = ROAMING_STREET_VENDORS.find(
+          (v) => v.id === nearestHint.id
+        );
+        if (vendor) handleOpenRoamingVendorMenu(vendor);
+        break;
+      }
+      case "building_elevator":
+        handleOpenElevator(nearestHint.id as BuildingElevatorDef["id"]);
+        break;
+      case "mall_store":
+        handleOpenIndoorStore(nearestHint.id);
+        break;
       case "photo_booth":
         triggerEmote("dance");
         showToast("📸 Sẵn sàng tạo dáng chụp ảnh kỷ niệm!");
         break;
     }
   }, [
+    equipFreshDrinkProp,
     handleAiCore,
+    handleBoardCraft,
+    handleBoardShuttle,
     handleBookshelfTip,
+    handleClaimSecretIsland,
+    handleCollectUnderwaterRelic,
     handleCoffeeBar,
     handleFountainWish,
+    handleGrabProp,
+    handleGrandPrixGateInteract,
     handleIceCreamCart,
     handleKoiPond,
     handleLibraryKiosk,
+    handleMeteorWish,
+    handleOpenElevator,
+    handleOpenFoodStallMenu,
+    handleOpenIndoorStore,
+    handleOpenRoamingVendorMenu,
     handleOpenSoccerBoard,
+    handleOpenVenueHub,
     handlePoolBar,
     handlePopcornStand,
+    handleScanUnderwaterMegafauna,
+    handleSelectJamInstrument,
     handleTakeBusStop,
     handleTalkNpc,
     handleToggleDoor,
     handleToggleJukebox,
     handleVendingDrink,
+    handleVisitVietnamArchipelago,
     isTeacher,
     nearestHint,
     openArcadeMachine,
@@ -1661,7 +3316,27 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     triggerEmote,
   ]);
 
-  // Phím tắt toàn cục: 1–9 Emote, E Tương tác, C Đổi Camera, Enter mở Chat, Esc đóng popup
+  const handleRotateCamera90 = useCallback(
+    (dir: 1 | -1, announce = false) => {
+      const labels = ["Bắc 0°", "Đông 90°", "Nam 180°", "Tây 270°"] as const;
+      const nextIdx =
+        commandApiRef.current?.rotateCamera90(dir) ??
+        (cameraAngleIdx + dir + 4) % 4;
+      setCameraAngleIdx(nextIdx);
+      if (announce) {
+        showToast(`🧭 Góc nhìn Isometric: ${labels[nextIdx]}`, 1400);
+      }
+    },
+    [cameraAngleIdx, showToast]
+  );
+
+  const handleResetCameraView = useCallback(() => {
+    commandApiRef.current?.resetCameraView();
+    setCameraAngleIdx(0);
+    showToast("🧭 Đã về góc nhìn chuẩn: Bắc 0°", 1400);
+  }, [showToast]);
+
+  // Phím tắt toàn cục: 1–9 Emote, E Tương tác, C / [ / ] Xoay góc 90°, Enter mở Chat, Esc đóng popup
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1685,7 +3360,11 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         setArcadeModal(null);
         setPvpOpen(false);
         setSoccer357Open(false);
+        setFleetOpen(false);
+        setActiveVenueHub(null);
         setPassportOpen(false);
+        setExpandedMapOpen(false);
+        setThrowAimMode(false);
         setActiveNpcId(null);
         setActiveSeatActivityId(null);
         setHelpOpen(false);
@@ -1695,8 +3374,15 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         setShowSettingsMenu(false);
         setShowEmoteMenu(false);
         setShowChatMenu(false);
-        setShowRoomPicker(false);
         setFocusUserId(null);
+        setFishingOpen(false);
+        setActiveCatchingBug(null);
+        setBugDexOpen(false);
+        setOscarCeremonyOpen(false);
+        setActivePatchingRackId(null);
+        setActiveJamInstrument(null);
+        setOceanJournalOpen(false);
+        setStreetFoodModal(null);
         return;
       }
       if (
@@ -1707,12 +3393,32 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         Boolean(arcadeModal) ||
         pvpOpen ||
         soccer357Open ||
+        fleetOpen ||
+        Boolean(activeVenueHub) ||
         passportOpen ||
+        expandedMapOpen ||
         Boolean(activeNpcId) ||
         Boolean(activeSeatActivityId) ||
-        activeExpoProjectId
+        activeExpoProjectId ||
+        fishingOpen ||
+        Boolean(activeCatchingBug) ||
+        bugDexOpen ||
+        oscarCeremonyOpen ||
+        Boolean(activePatchingRackId) ||
+        oceanJournalOpen ||
+        Boolean(streetFoodModal)
       )
         return;
+      if (
+        activeJamInstrument &&
+        (e.code === "KeyA" ||
+          e.code === "KeyS" ||
+          e.code === "KeyD" ||
+          e.code === "KeyF" ||
+          e.code === "KeyG")
+      ) {
+        return;
+      }
 
       if (e.code === "KeyQ") {
         e.preventDefault();
@@ -1738,38 +3444,71 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         handleInteract();
         return;
       }
+      if (e.code === "KeyB") {
+        if (effectiveZone === "city") {
+          e.preventDefault();
+          setFleetOpen((v) => !v);
+        }
+        return;
+      }
       if (e.code === "KeyV") {
         if (effectiveZone === "city" && !selfPlayerRef.current.seatedAt) {
           e.preventDefault();
-          const veh = CITY_VEHICLE_BY_ID[passport.selectedVehicle];
-          setIsDriving((prev) => {
-            const next = !prev;
-            classroomAudio.play("turbo");
-            showToast(
-              next
-                ? `${veh.emoji} Đã gọi ${veh.name} — WASD / Click để lướt trên phố!`
-                : "🚶 Đã cất phương tiện để đi bộ khám phá khu phố",
-              2200
-            );
-            return next;
-          });
+          handleToggleVehicleOrBoat();
+        }
+        return;
+      }
+      if (e.code === "KeyX") {
+        if (effectiveZone === "city" && !selfPlayerRef.current.seatedAt) {
+          e.preventDefault();
+          handleToggleOceanDive();
         }
         return;
       }
       if (e.code === "KeyM") {
         e.preventDefault();
-        setShowMinimap((v) => !v);
+        setExpandedMapOpen((v) => !v);
         return;
       }
-      if (e.code === "KeyC") {
+      if (e.code === "KeyG") {
         e.preventDefault();
-        setCameraMode((prev) =>
-          prev === "isometric"
-            ? "third_person"
-            : prev === "third_person"
-              ? "first_person"
-              : "isometric"
+        if (heldPropId) {
+          handleDropHeldProp();
+        } else {
+          const self = selfPlayerRef.current;
+          let bestProp: GrabbablePropEntity | null = null;
+          let bestD = 3.2;
+          for (const p of grabbablesRef.current) {
+            if (p.heldByUserId) continue;
+            const d = Math.hypot(self.x - p.x, self.z - p.z);
+            if (d < bestD) {
+              bestD = d;
+              bestProp = p;
+            }
+          }
+          if (bestProp) {
+            handleGrabProp(bestProp.id);
+          }
+        }
+        return;
+      }
+      if (e.code === "KeyR" && heldPropId) {
+        e.preventDefault();
+        const self = selfPlayerRef.current;
+        handleThrowHeldPropToPoint(
+          self.x + Math.sin(self.yaw) * 7.8,
+          self.z + Math.cos(self.yaw) * 7.8
         );
+        return;
+      }
+      if (e.code === "KeyC" || e.code === "BracketRight") {
+        e.preventDefault();
+        handleRotateCamera90(1, true);
+        return;
+      }
+      if (e.code === "BracketLeft") {
+        e.preventDefault();
+        handleRotateCamera90(-1, true);
         return;
       }
       const numMatch = /^Digit([1-9])$/.exec(e.code);
@@ -1787,21 +3526,39 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   }, [
     activeDeskSeatId,
     activeExpoProjectId,
+    activeJamInstrument,
     activeNpcId,
+    activePatchingRackId,
     activeSeatActivityId,
+    activeVenueHub,
     arcadeModal,
     avatarStudioOpen,
+    bugDexOpen,
     effectiveZone,
+    expandedMapOpen,
+    fishingOpen,
+    fleetOpen,
+    handleDropHeldProp,
+    handleGrabProp,
     handleInteract,
+    handleRotateCamera90,
+    handleThrowHeldPropToPoint,
+    handleToggleOceanDive,
+    handleToggleVehicleOrBoat,
+    heldPropId,
     helpOpen,
+    oceanJournalOpen,
+    oscarCeremonyOpen,
     passport.selectedVehicle,
     passportOpen,
     pvpOpen,
     showToast,
     soccer357Open,
+    streetFoodModal,
     triggerEmote,
     vscodeOpen,
     whiteboardOpen,
+    activeCatchingBug,
   ]);
 
   // Tự xếp đội hình vào khu Photo Booth (ngay tại Công viên Thành phố!) khi Thầy bấm chụp ảnh
@@ -1809,6 +3566,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     if (roomState.photoBoothCountdown === null) return;
     const targetZone: RoomZone = selectedZone === "city" ? "city" : "playground";
     setIsDriving(false);
+    setIsDiving(false);
     const allIds = sortRosterIds(
       roomData.roster.map((r) => ({ userId: r.userId, role: r.role }))
     );
@@ -1903,7 +3661,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
 
     if (
       (roomState.activeGame.kind === "turf_war" ||
-        roomState.activeGame.kind === "capture_flag") &&
+        roomState.activeGame.kind === "capture_flag" ||
+        roomState.activeGame.kind === "glass_bridge") &&
       roomState.activeGame.status === "active"
     ) {
       const kind = roomState.activeGame.kind;
@@ -1923,8 +3682,159 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       return () => window.clearTimeout(t);
     }
 
+    if (
+      roomState.activeGame.kind === "server_rescue" &&
+      roomState.activeGame.status === "active"
+    ) {
+      const tickTimer = window.setInterval(() => {
+        broadcastRoomState((prev) => {
+          if (
+            prev.activeGame?.kind !== "server_rescue" ||
+            prev.activeGame.status !== "active"
+          ) {
+            return prev;
+          }
+          const g = prev.activeGame;
+          const now = Date.now();
+          const burning = g.racks.filter((r) => r.overheating).length;
+          const nextHeat = Math.min(100, g.coreHeat + burning * 1.4);
+          if (now >= g.endsAt || nextHeat >= 100) {
+            return {
+              ...prev,
+              activeGame: {
+                ...g,
+                coreHeat: nextHeat,
+                status:
+                  g.patchedCount >= g.targetPatches ? "victory" : "defeat",
+              },
+            };
+          }
+          return {
+            ...prev,
+            activeGame: { ...g, coreHeat: nextHeat },
+          };
+        });
+      }, 1600);
+      return () => window.clearInterval(tickTimer);
+    }
+
     return undefined;
   }, [broadcastRoomState, isTeacher, roomState.activeGame]);
+
+  // Chuyển pha tự động cho Đường đua F1 & Ca nô Grand Prix (Lobby -> 3-2-1 Countdown -> GO!)
+  useEffect(() => {
+    if (!grandPrixRace) return undefined;
+    const isHost = grandPrixRace.hostId === roomData.currentUser.userId;
+    const amInRace = Boolean(
+      grandPrixRace.racers[roomData.currentUser.userId]
+    );
+
+    if (grandPrixRace.status === "lobby") {
+      const waitMs = Math.max(80, grandPrixRace.lobbyEndsAt - Date.now());
+      const t = window.setTimeout(() => {
+        const track = GRAND_PRIX_TRACKS[grandPrixRace.trackId];
+        if (amInRace) {
+          setPassengerOfUserId(null);
+          setActiveCraftId(track.defaultCraftId);
+          setIsDriving(true);
+          commandApiRef.current?.teleportSelf(
+            track.startGate.x,
+            track.startGate.z,
+            track.startGate.yaw,
+            null,
+            "city"
+          );
+          classroomAudio.play("quiz_tick");
+          showToast("🚦 CHUẨN BỊ XUẤT PHÁT: 3... 2... 1...", 2800);
+        }
+        if (isHost) {
+          const nextState: GrandPrixRaceState = {
+            ...grandPrixRace,
+            status: "countdown",
+          };
+          setGrandPrixRace(nextState);
+          transportRef.current?.sendWorldUpgrade({
+            type: "grand_prix",
+            data: { kind: "sync_state", state: nextState },
+          });
+        }
+      }, waitMs);
+      return () => window.clearTimeout(t);
+    }
+
+    if (grandPrixRace.status === "countdown") {
+      const waitMs = Math.max(80, grandPrixRace.raceStartsAt - Date.now());
+      const t = window.setTimeout(() => {
+        if (amInRace) {
+          classroomAudio.play("turbo");
+          commandApiRef.current?.activateNitroBoost(2400);
+          showToast("🟢 XUẤT PHÁT!! Lướt qua các Vòm Cổng Hologram!", 3400);
+        }
+        if (isHost) {
+          const nextState: GrandPrixRaceState = {
+            ...grandPrixRace,
+            status: "racing",
+          };
+          setGrandPrixRace(nextState);
+          transportRef.current?.sendWorldUpgrade({
+            type: "grand_prix",
+            data: { kind: "sync_state", state: nextState },
+          });
+        }
+      }, waitMs);
+      return () => window.clearTimeout(t);
+    }
+
+    if (grandPrixRace.status === "finished" && isHost) {
+      const t = window.setTimeout(() => {
+        setGrandPrixRace(null);
+        transportRef.current?.sendWorldUpgrade({
+          type: "grand_prix",
+          data: { kind: "sync_state", state: null },
+        });
+      }, 9000);
+      return () => window.clearTimeout(t);
+    }
+
+    return undefined;
+  }, [grandPrixRace, roomData.currentUser.userId, showToast]);
+
+  // Đồng hồ Hẹn Giờ Giải Lao: cảnh báo còn 30s & tự động khóa Phòng 3D khi hết giờ (phía Giáo viên)
+  useEffect(() => {
+    if (!roomState.breakEndsAt) {
+      breakWarned30sRef.current = false;
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      const st = evaluateBreakTimerStatus(roomState.breakEndsAt, Date.now());
+      if (st.isUrgentLast30s && !breakWarned30sRef.current) {
+        breakWarned30sRef.current = true;
+        classroomAudio.play("bell");
+        showToast(
+          "🔔 Còn 30 giây hết giờ giải lao Phòng 3D — chuẩn bị quay lại bài học nhé!",
+          4200
+        );
+      }
+      if (st.isExpired && isTeacher) {
+        broadcastRoomState((p) => ({ ...p, breakEndsAt: null }));
+        setRoomEnabledForStudents(false);
+        transportRef.current?.sendRoomAccess(false);
+        void setClassRoom3DEnabledAction(roomData.classId, false);
+        classroomAudio.play("bell");
+        showToast(
+          "⏰ Đã hết giờ giải lao — Hệ thống tự động đóng Phòng 3D cho học sinh!",
+          4500
+        );
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [
+    broadcastRoomState,
+    isTeacher,
+    roomData.classId,
+    roomState.breakEndsAt,
+    showToast,
+  ]);
 
   // --- Các lệnh quyền năng của Giáo viên ---
   const handleStartQuizAi = async (topicHint: string) => {
@@ -2343,7 +4253,28 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     ? roomData.projects.find((p) => p.id === activeExpoProjectId) ?? null
     : null;
 
-  const isLockedForStudent = !isTeacher && roomState.mode === "locked";
+  const handleToggleRoom3DForStudents = useCallback(async () => {
+    if (!isTeacher) return;
+    const nextEnabled = !roomEnabledForStudents;
+    setRoomEnabledForStudents(nextEnabled);
+    transportRef.current?.sendRoomAccess(nextEnabled);
+    classroomAudio.play(nextEnabled ? "bell" : "quiz_tick");
+    showToast(
+      nextEnabled
+        ? "🟢 Đã mở lại Phòng 3D cho học sinh vào trải nghiệm!"
+        : "🔴 Đã tắt Phòng 3D với học sinh (đã ẩn tab Phòng 3D & khóa truy cập)!",
+      3600
+    );
+    const res = await setClassRoom3DEnabledAction(roomData.classId, nextEnabled);
+    if (!res.ok) {
+      setRoomEnabledForStudents(!nextEnabled);
+      transportRef.current?.sendRoomAccess(!nextEnabled);
+      showToast(res.error ?? "Không lưu được cài đặt Phòng 3D.");
+    }
+  }, [isTeacher, roomData.classId, roomEnabledForStudents, showToast]);
+
+  const isLockedForStudent =
+    !isTeacher && (roomState.mode === "locked" || !roomEnabledForStudents);
   const inputBlocked =
     isLockedForStudent ||
     avatarStudioOpen ||
@@ -2353,12 +4284,24 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     Boolean(arcadeModal) ||
     pvpOpen ||
     soccer357Open ||
+    fleetOpen ||
+    Boolean(activeVenueHub) ||
     passportOpen ||
+    expandedMapOpen ||
     Boolean(activeNpcId) ||
     Boolean(activeSeatActivityId) ||
     helpOpen ||
     Boolean(activeExpoProject) ||
-    Boolean(capturedPhotoUrl);
+    Boolean(capturedPhotoUrl) ||
+    fishingOpen ||
+    Boolean(activeCatchingBug) ||
+    bugDexOpen ||
+    oscarCeremonyOpen ||
+    Boolean(activePatchingRackId) ||
+    oceanJournalOpen ||
+    Boolean(streetFoodModal) ||
+    Boolean(flycamVideoUrl) ||
+    flycamRecordingCaption !== null;
 
   const selfSeatedAt =
     onlinePlayers.find((p) => p.userId === roomData.currentUser.userId)
@@ -2402,6 +4345,15 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       if (selectedZone !== "city") {
         setSelectedZone("city");
       }
+      const curCraft = CITY_FLEET_BY_ID[activeCraftId];
+      if (
+        isDriving &&
+        (curCraft?.domain === "sea" || curCraft?.domain === "submersible")
+      ) {
+        setIsDriving(false);
+      }
+      setIsDiving(false);
+      setSeaScooterOn(false);
       const meta =
         CITY_DISTRICTS.find((d) => d.id === districtId) ?? CITY_DISTRICTS[0];
       const pt = getCityDistrictSpawnPoint(
@@ -2409,13 +4361,651 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         roomData.currentUser.userId
       );
       setActiveDistrict(districtId);
-      setShowRoomPicker(false);
       commandApiRef.current?.teleportSelf(pt.x, pt.z, pt.yaw, null, "city");
       classroomAudio.play("step");
       showToast(`🧭 Đã đến: ${meta.emoji} ${meta.label}`, 2200);
     },
-    [canSwitchZones, roomData.currentUser.userId, selectedZone, showToast]
+    [
+      activeCraftId,
+      canSwitchZones,
+      isDriving,
+      roomData.currentUser.userId,
+      selectedZone,
+      showToast,
+    ]
   );
+
+  const handleEmitMove = useCallback(
+    (pkt: MovePacket) => transportRef.current?.sendMove(pkt),
+    []
+  );
+  const handleEmitBall = useCallback(
+    (ball: SoccerBallState) => transportRef.current?.sendBallState(ball),
+    []
+  );
+  const handleEmitSpark = useCallback(
+    (spark: SparkProjectile) => transportRef.current?.sendSpark(spark),
+    []
+  );
+  const handleSparkHitPlayer = useCallback(
+    (attacker: string) =>
+      showToast(`✨ Bạn vừa bị ${attacker} bắn tia pháo hoa Luma!`, 1800),
+    [showToast]
+  );
+  const handleLaserHit = useCallback(
+    () => showToast("⚡ Trúng tia Laser Boss! Bấm Space nhảy qua nhé!", 2000),
+    [showToast]
+  );
+  const handleTurboActivated = useCallback(
+    () => showToast("🚀 SÀN TĂNG TỐC TURBO!", 1400),
+    [showToast]
+  );
+  const handleOpenWhiteboard = useCallback(() => setWhiteboardOpen(true), []);
+  const handleOpenDeskIde = useCallback(
+    (seatId: string) => openDeskStation(seatId),
+    [openDeskStation]
+  );
+  const handleTakeBoba = useCallback(() => {
+    equipFreshDrinkProp("boba_cup");
+    showToast("🧋 Đã cầm ly trà sữa mát lạnh trên tay!");
+  }, [equipFreshDrinkProp, showToast]);
+  const handleSelectArcadeMachine = useCallback(
+    (mId: ArcadeMachineId) =>
+      openArcadeMachine(mId, ARCADE_MACHINE_BY_ID[mId].seatId),
+    [openArcadeMachine]
+  );
+  const handleOpenHallOfFame = useCallback(
+    () => openArcadeMachine("turbo_racer", undefined, true),
+    [openArcadeMachine]
+  );
+  const handleSwimmingStarted = useCallback(
+    () => advanceCityQuest("outdoor_sport"),
+    [advanceCityQuest]
+  );
+  const handleCityEntitiesTick = useCallback(
+    ({
+      shuttles,
+      npcs,
+    }: {
+      shuttles: CityShuttleState[];
+      npcs: { id: string; x: number; z: number }[];
+    }) => {
+      setLiveShuttles(shuttles);
+      setLiveNpcs(npcs);
+    },
+    []
+  );
+  const handleCodeFreezeCaught = useCallback(
+    () =>
+      showToast("🔴 Bạn vừa nhúc nhích lúc Đèn Đỏ — về lại vạch xuất phát!"),
+    [showToast]
+  );
+  const handleCodeFreezeFinish = useCallback(
+    () => showToast("🏆 Tuyệt vời! Em đã về đích Đèn Đỏ – Đèn Xanh!"),
+    [showToast]
+  );
+  const handleGoalScored = useCallback(
+    (kicker: string) => {
+      advanceCityQuest("outdoor_sport");
+      showToast(`⚽ VÀO RỒI!! Cú sút siêu phẩm của ${kicker}!`, 3500);
+    },
+    [advanceCityQuest, showToast]
+  );
+  const handleSceneReady = useCallback(() => setSceneReady(true), []);
+  const handleSelectPlayer = useCallback(
+    (uid: string) => {
+      if (uid === roomData.currentUser.userId) return;
+      setFocusUserId(uid);
+      window.setTimeout(() => setFocusUserId(null), 3500);
+    },
+    [roomData.currentUser.userId]
+  );
+
+  // --- Handlers cho 12 nâng cấp Thế giới mở & Sư phạm ---
+  const handleHopOffPassenger = useCallback(() => {
+    setPassengerOfUserId(null);
+    setPassengerSeatIndex(0);
+  }, []);
+
+  const handleCatchFlyingProp = useCallback(
+    (
+      propId: string,
+      kind: GrabbablePropKind,
+      throwerId: string,
+      throwerName: string
+    ) => {
+      catchComboRef.current += 1;
+      const combo = catchComboRef.current;
+      const self = selfPlayerRef.current;
+      updateGrabbables((prev) =>
+        prev.map((p) =>
+          p.id === propId
+            ? { ...p, heldByUserId: self.userId, vx: 0, vy: 0, vz: 0 }
+            : p
+        )
+      );
+      setHeldPropId(propId);
+      classroomAudio.play("gem_pickup");
+      const meta = GRABBABLE_PROP_META[kind];
+      showToast(
+        `🧤 BẮT DÍNH ${meta.emoji} ${meta.label} từ ${throwerName}! (Combo Catch x${combo} · +10 Xu)`,
+        3200
+      );
+      setPassport((p) => ({ ...p, coins: p.coins + 10, xp: p.xp + 12 }));
+      transportRef.current?.sendWorldUpgrade({
+        type: "prop_catch",
+        data: {
+          propId,
+          kind,
+          catcherId: self.userId,
+          catcherName: self.fullName,
+          throwerId,
+          throwerName,
+          comboCount: combo,
+          ts: Date.now(),
+        },
+      });
+    },
+    [showToast, updateGrabbables]
+  );
+
+  const handleStreetBasketballScored = useCallback(
+    (hoopId: string, distanceMeters: number) => {
+      const pts: 2 | 3 = distanceMeters >= 7.5 ? 3 : 2;
+      classroomAudio.play("goal");
+      triggerEmote("fireworks");
+      setPassport((p) => ({
+        ...p,
+        coins: p.coins + pts * 10,
+        xp: p.xp + pts * 12,
+      }));
+      const msg = `🏀 ÚP RỔ 3D NGOÀI SÂN! Cự ly ${distanceMeters.toFixed(1)}m (+${pts} điểm · +${pts * 10} Xu)!`;
+      sendSpeech(msg, true);
+      showToast(msg, 3800);
+      transportRef.current?.sendWorldUpgrade({
+        type: "hoop_score",
+        data: {
+          scorerId: roomData.currentUser.userId,
+          scorerName: roomData.currentUser.fullName,
+          distanceMeters,
+          points: pts,
+          hoopId,
+          ts: Date.now(),
+        },
+      });
+    },
+    [
+      roomData.currentUser.fullName,
+      roomData.currentUser.userId,
+      sendSpeech,
+      showToast,
+      triggerEmote,
+    ]
+  );
+
+  const handleGrandPrixFramePos = useCallback(
+    (px: number, pz: number) => {
+      const cur = grandPrixRaceRef.current;
+      if (!cur || cur.status !== "racing") return;
+      const myId = roomData.currentUser.userId;
+      const myName = roomData.currentUser.fullName;
+      const res = advanceGrandPrixCheckpoint(
+        cur,
+        myId,
+        myName,
+        { x: px, z: pz },
+        Date.now()
+      );
+      if (!res.hitCheckpoint) return;
+
+      grandPrixRaceRef.current = res.updatedRace;
+      setGrandPrixRace(res.updatedRace);
+      const myProg = res.updatedRace.racers[myId];
+
+      if (res.gotBoost) {
+        commandApiRef.current?.activateNitroBoost(3200);
+        showToast("⚡ HỘP CODE BOOST O(1): Bứt tốc Nitro 3.2 giây!", 2000);
+      } else {
+        classroomAudio.play("gem_pickup");
+      }
+
+      if (res.justFinished && myProg.elapsedMs !== null) {
+        classroomAudio.play("fireworks");
+        triggerEmote("fireworks");
+        setPassport((p) => ({ ...p, coins: p.coins + 45, xp: p.xp + 60 }));
+        handleReportLiveScore(
+          `gp:${cur.trackId}`,
+          GRAND_PRIX_TRACKS[cur.trackId].name,
+          GRAND_PRIX_TRACKS[cur.trackId].emoji,
+          Math.max(100, Math.round(180_000 - myProg.elapsedMs / 10))
+        );
+        showToast(
+          `🏆 VỀ ĐÍCH GRAND PRIX! Thời gian: ${formatRaceTimeMs(myProg.elapsedMs)} (+45 Xu)!`,
+          4800
+        );
+      }
+
+      transportRef.current?.sendWorldUpgrade({
+        type: "grand_prix",
+        data: {
+          kind: "checkpoint_hit",
+          raceId: cur.raceId,
+          userId: myId,
+          fullName: myName,
+          lap: myProg.lap,
+          nextCheckpointIndex: myProg.nextCheckpointIndex,
+          finishedAtMs: myProg.finishedAtMs,
+          elapsedMs: myProg.elapsedMs,
+        },
+      });
+    },
+    [
+      handleReportLiveScore,
+      roomData.currentUser.fullName,
+      roomData.currentUser.userId,
+      showToast,
+      triggerEmote,
+    ]
+  );
+
+  const handleLaunchDroneShow = useCallback(
+    (code: string) => {
+      const parsed = parseCodedDroneFlightPlan(code);
+      if (!parsed.hasDroneCommands) {
+        showToast(
+          "💡 Hãy mở file drone_3d.py có lệnh drone.takeoff() / drone.forward() để phóng Drone 3D nhé!",
+          3600
+        );
+        return;
+      }
+      const self = selfPlayerRef.current;
+      const show: CodedDroneShow = {
+        ownerId: self.userId,
+        ownerName: self.fullName,
+        originX: self.x,
+        originZ: self.z,
+        trailColor: parsed.trailColor,
+        bannerText: parsed.bannerText,
+        waypoints: parsed.waypoints,
+        petDance: parsed.petDance,
+        startedAt: Date.now(),
+      };
+      setDroneShows((prev) => [
+        ...prev.filter((s) => s.ownerId !== self.userId).slice(-7),
+        show,
+      ]);
+      setVscodeOpen(false);
+      if (parsed.petDance) triggerEmote("dance");
+      classroomAudio.play("fireworks");
+      setPassport((p) => ({ ...p, coins: p.coins + 20, xp: p.xp + 30 }));
+      sendSpeech(
+        `🚁 Em vừa lập trình Python điều khiển Drone 3D (${parsed.commandCount} lệnh) bay trên bầu trời!`,
+        true
+      );
+      showToast(
+        "🚁 Drone Python 3D đã cất cánh ngoài bầu trời Thành phố — cả lớp đang cùng nhìn thấy!",
+        4500
+      );
+      transportRef.current?.sendWorldUpgrade({
+        type: "drone_show",
+        data: {
+          ownerId: show.ownerId,
+          ownerName: show.ownerName,
+          originX: show.originX,
+          originZ: show.originZ,
+          trailColor: show.trailColor,
+          bannerText: show.bannerText,
+          waypoints: show.waypoints,
+          startedAt: show.startedAt,
+        },
+      });
+    },
+    [sendSpeech, showToast, triggerEmote]
+  );
+
+  const handleVoteOscar = useCallback(
+    (projectId: string, category: ExpoOscarCategory) => {
+      const voterId = roomData.currentUser.userId;
+      setOscarVotes((prev) =>
+        applyExpoOscarVote(prev, voterId, projectId, category)
+      );
+      classroomAudio.play("gem_pickup");
+      transportRef.current?.sendWorldUpgrade({
+        type: "expo_vote",
+        data: {
+          voterId,
+          voterName: roomData.currentUser.fullName,
+          projectId,
+          category,
+        },
+      });
+    },
+    [roomData.currentUser.fullName, roomData.currentUser.userId]
+  );
+
+  const handleSolvedBugMonster = useCallback(
+    (bug: CityBugMonster) => {
+      setActiveCatchingBug(null);
+      const myName = roomData.currentUser.fullName;
+      setBugHunt((prev) =>
+        prev
+          ? {
+              ...prev,
+              bugs: prev.bugs.map((b) =>
+                b.id === bug.id ? { ...b, caughtByName: myName } : b
+              ),
+            }
+          : null
+      );
+      setUnlockedBugSpecies((prev) => {
+        if (prev.includes(bug.species)) return prev;
+        const next = [...prev, bug.species];
+        try {
+          window.localStorage.setItem(
+            `codeluma_bugdex_${roomData.classId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      setPassport((p) => ({ ...p, coins: p.coins + 25, xp: p.xp + 35 }));
+      classroomAudio.play("quiz_win");
+      triggerEmote("done");
+      sendSpeech(`🐛 Đã Fix gọn & thu phục ${bug.name} vào Sổ BugDex!`, true);
+      showToast(
+        `🏆 Đã thu phục ${bug.name} vào Sổ BugDex (+25 Xu · +35 XP)!`,
+        3800
+      );
+      transportRef.current?.sendWorldUpgrade({
+        type: "bug_caught",
+        data: { bugId: bug.id, catcherName: myName },
+      });
+    },
+    [
+      roomData.classId,
+      roomData.currentUser.fullName,
+      sendSpeech,
+      showToast,
+      triggerEmote,
+    ]
+  );
+
+  const handleCaughtSeaCreature = useCallback(
+    (creature: CodingSeaCreature) => {
+      setCaughtFishIds((prev) => {
+        if (prev.includes(creature.id)) return prev;
+        const next = [...prev, creature.id];
+        try {
+          window.localStorage.setItem(
+            `codeluma_fishing_${roomData.classId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      setPassport((p) => ({
+        ...p,
+        coins: p.coins + creature.coins,
+        xp: p.xp + creature.coins,
+      }));
+      if (creature.rarity === "SSR" || creature.rarity === "UR") {
+        const msg = `🎣 Vừa câu được hàng hiếm [${creature.rarity}] ${creature.emoji} ${creature.name} (${creature.weightKg})!`;
+        sendSpeech(msg, true);
+        triggerEmote("fireworks");
+      }
+    },
+    [roomData.classId, sendSpeech, triggerEmote]
+  );
+
+  const handleTriggerJamNote = useCallback(
+    (instrument: JamInstrumentId, noteIndex: number) => {
+      playQuantizedJamNote(instrument, noteIndex, muted);
+      setJamPulses((prev) => ({ ...prev, [instrument]: Date.now() }));
+      transportRef.current?.sendWorldUpgrade({
+        type: "jam_note",
+        data: {
+          userId: roomData.currentUser.userId,
+          fullName: roomData.currentUser.fullName,
+          instrument,
+          noteIndex,
+          ts: Date.now(),
+        },
+      });
+    },
+    [muted, roomData.currentUser.fullName, roomData.currentUser.userId]
+  );
+
+  const handleGlassBridgeStepLocal = useCallback(
+    (rowIndex: number, side: "left" | "right", reachedGoal: boolean) => {
+      const evt = {
+        rowIndex,
+        side,
+        userId: roomData.currentUser.userId,
+        fullName: roomData.currentUser.fullName,
+        reachedGoal,
+      };
+      if (reachedGoal) {
+        showToast("🏆 ĐỈNH CAO! Bạn đã vượt qua Cầu Kính Thuật Toán!", 4200);
+      }
+      setRoomState((prev) =>
+        prev.activeGame?.kind === "glass_bridge"
+          ? { ...prev, activeGame: applyGlassBridgeEvent(prev.activeGame, evt) }
+          : prev
+      );
+      transportRef.current?.sendWorldUpgrade({
+        type: "glass_step",
+        data: evt,
+      });
+    },
+    [roomData.currentUser.fullName, roomData.currentUser.userId, showToast]
+  );
+
+  const handleServerSparkCoolLocal = useCallback(
+    (rackId: string) => {
+      const evt = {
+        rackId,
+        userId: roomData.currentUser.userId,
+        fullName: roomData.currentUser.fullName,
+        coolOnly: true,
+      };
+      setRoomState((prev) =>
+        prev.activeGame?.kind === "server_rescue"
+          ? {
+              ...prev,
+              activeGame: applyServerRackPatch(
+                prev.activeGame,
+                rackId,
+                evt.userId,
+                evt.fullName,
+                true
+              ),
+            }
+          : prev
+      );
+      transportRef.current?.sendWorldUpgrade({
+        type: "server_patch",
+        data: evt,
+      });
+      showToast("❄️ Đã bắn tia Luma hạ bớt nhiệt Tủ Server — tiến lại bấm [E] để vá Bug!", 2000);
+    },
+    [roomData.currentUser.fullName, roomData.currentUser.userId, showToast]
+  );
+
+  const handleServerPatchedLocal = useCallback(
+    (rackId: string) => {
+      setActivePatchingRackId(null);
+      const myId = roomData.currentUser.userId;
+      const myName = roomData.currentUser.fullName;
+      classroomAudio.play("quiz_win");
+      setRoomState((prev) => {
+        if (prev.activeGame?.kind !== "server_rescue") return prev;
+        const next = applyServerRackPatch(
+          prev.activeGame,
+          rackId,
+          myId,
+          myName,
+          false
+        );
+        if (next.status === "victory") {
+          classroomAudio.play("fireworks");
+          showToast("🏆 CHIẾN THẮNG! Cả lớp đã giải cứu Trạm Server!", 4600);
+        } else {
+          showToast(
+            `🛠️ Đã vá xong Tủ Server (${next.patchedCount}/${next.targetPatches})!`,
+            2400
+          );
+        }
+        return {
+          ...prev,
+          fireworksAt:
+            next.status === "victory" ? Date.now() : prev.fireworksAt,
+          activeGame: next,
+        };
+      });
+      transportRef.current?.sendWorldUpgrade({
+        type: "server_patch",
+        data: { rackId, userId: myId, fullName: myName },
+      });
+    },
+    [roomData.currentUser.fullName, roomData.currentUser.userId, showToast]
+  );
+
+  const handleStartGlassBridge = () => {
+    const state = createGlassBridgeState(roomData.trackKey, Date.now());
+    classroomAudio.play("bell");
+    showToast(
+      "🌉 CẦU KÍNH THUẬT TOÁN 6 BẬC! Chọn đúng tấm kính chứa đáp án đúng để tới Đích Vàng!",
+      4500
+    );
+    broadcastRoomState((prev) => ({
+      ...prev,
+      mode: "free",
+      randomGroups: null,
+      activeGame: state,
+    }));
+  };
+
+  const handleStartServerRescue = () => {
+    const state = createServerRescueState(
+      Math.max(2, onlinePlayers.length),
+      Date.now()
+    );
+    classroomAudio.play("bell");
+    showToast(
+      "🛠️ GIẢI CỨU TRẠM SERVER! Chạy tới các tủ Server đỏ lửa nhấn [E] để vá Bug trước khi quá nhiệt!",
+      4500
+    );
+    broadcastRoomState((prev) => ({
+      ...prev,
+      mode: "free",
+      randomGroups: null,
+      activeGame: state,
+    }));
+  };
+
+  const handleSpawnLessonBugs = async () => {
+    setIsSpawningBugs(true);
+    const res = await generateClassroomBugHuntAction(roomData.classId);
+    setIsSpawningBugs(false);
+    setBugHunt(res.hunt);
+    classroomAudio.play("bell");
+    transportRef.current?.sendWorldUpgrade({
+      type: "bug_hunt_sync",
+      data: res.hunt,
+    });
+    showToast(
+      res.notice ??
+        `🐛 Đã thả 10 Quái Vật Bug "${res.hunt.sessionTitle}" ra khắp 12 khu phố!`,
+      4800
+    );
+  };
+
+  const handleSetWeather = useCallback(
+    (weather: WeatherKind) => {
+      const meta = WEATHER_OPTIONS.find((w) => w.id === weather);
+      if (isTeacher) {
+        broadcastRoomState((p) => ({
+          ...p,
+          weather,
+          timeOfDay: weather === "meteor_shower" ? "studio_night" : p.timeOfDay,
+        }));
+      } else {
+        setRoomState((p) => ({
+          ...p,
+          weather,
+          timeOfDay: weather === "meteor_shower" ? "studio_night" : p.timeOfDay,
+        }));
+      }
+      if (meta) {
+        showToast(`${meta.emoji} Thời tiết: ${meta.label} — ${meta.desc}`, 2800);
+      }
+    },
+    [broadcastRoomState, isTeacher, showToast]
+  );
+
+  const handleSetBreakTimerMinutes = useCallback(
+    async (minutes: number | null) => {
+      if (!isTeacher) return;
+      if (minutes === null) {
+        broadcastRoomState((p) => ({ ...p, breakEndsAt: null }));
+        showToast("⏱️ Đã hủy đồng hồ hẹn giờ giải lao.");
+        return;
+      }
+      breakWarned30sRef.current = false;
+      const endsAt = Date.now() + minutes * 60_000;
+      broadcastRoomState((p) => ({ ...p, mode: "free", breakEndsAt: endsAt }));
+      if (!roomEnabledForStudents) {
+        setRoomEnabledForStudents(true);
+        transportRef.current?.sendRoomAccess(true);
+        await setClassRoom3DEnabledAction(roomData.classId, true);
+      }
+      classroomAudio.play("bell");
+      showToast(
+        `☕ Đã mở Phòng 3D giải lao ${minutes} phút — Hết giờ hệ thống sẽ tự động khóa lại!`,
+        4500
+      );
+    },
+    [
+      broadcastRoomState,
+      isTeacher,
+      roomData.classId,
+      roomEnabledForStudents,
+      showToast,
+    ]
+  );
+
+  const handleStartFlycamTour = useCallback(() => {
+    if (flycamRecordingCaption !== null) return;
+    setFlycamVideoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setFlycamProgressPct(0);
+    setFlycamRecordingCaption("🎥 Đang khởi động đường bay Drone Flycam 360°...");
+    classroomAudio.play("turbo");
+    commandApiRef.current?.startFlycamTour({
+      onProgress: (pct, caption) => {
+        setFlycamProgressPct(pct);
+        setFlycamRecordingCaption(caption);
+      },
+      onFinished: (videoUrl) => {
+        setFlycamRecordingCaption(null);
+        classroomAudio.play("fireworks");
+        if (videoUrl) {
+          setFlycamVideoUrl(videoUrl);
+        } else {
+          showToast(
+            "🎥 Đã hoàn tất chuyến bay Flycam toàn cảnh Thành phố! (Trình duyệt hiện tại không hỗ trợ xuất WebM)",
+            4200
+          );
+        }
+      },
+    });
+  }, [flycamRecordingCaption, showToast]);
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-slate-950 select-none">
@@ -2426,13 +5016,32 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           zone={effectiveZone}
           layout={layout}
           roomState={roomState}
-          cameraMode={cameraMode}
           graphicsQuality={graphicsQuality}
           tvMode={tvMode}
+          expandedMapOpen={expandedMapOpen}
           isDriving={isDriving}
-          vehicleId={passport.selectedVehicle}
+          isDiving={isDiving}
+          seaScooterOn={seaScooterOn}
+          vehicleId={activeCraftId}
           openDoors={openDoors}
           collectedCrystals={passport.collectedCrystals}
+          grabbableProps={grabbableProps}
+          grabbablesRef={grabbablesRef}
+          propThrowersRef={propThrowersRef}
+          heldPropKind={heldPropKind}
+          passengerOfUserId={passengerOfUserId}
+          passengerSeatIndex={passengerSeatIndex}
+          petEvolutionTier={petEvolutionTier}
+          hasStarlightWish={hasStarlightWish}
+          grandPrixRace={grandPrixRace}
+          droneShows={droneShows}
+          bugHunt={bugHunt}
+          claimedIslandIds={claimedIslandIds}
+          visitedArchipelagoIds={visitedArchipelagoIds}
+          collectedRelicIds={collectedRelicIds}
+          scannedMegafaunaIds={scannedMegafaunaIds}
+          jamPulses={jamPulses}
+          throwAimMode={throwAimMode}
           inputBlocked={inputBlocked}
           focusUserId={focusUserId}
           selfPlayerRef={selfPlayerRef}
@@ -2444,43 +5053,32 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           lofiPlaying={lofiOn}
           arcadeChampionLabel={arcadeTopChampion}
           commandApiRef={commandApiRef}
-          onEmitMove={(pkt) => transportRef.current?.sendMove(pkt)}
-          onEmitBall={(ball) => transportRef.current?.sendBallState(ball)}
-          onEmitSpark={(spark) => transportRef.current?.sendSpark(spark)}
+          onEmitMove={handleEmitMove}
+          onEmitBall={handleEmitBall}
+          onEmitSpark={handleEmitSpark}
           onBossHit={handleBossHitLocal}
           onClaimGem={handleClaimGemLocal}
           onLavaEliminated={handleLavaEliminatedLocal}
           onTurfPaint={handleTurfPaintLocal}
           onFlagAction={handleFlagActionLocal}
-          onSparkHitPlayer={(attacker) =>
-            showToast(`✨ Bạn vừa bị ${attacker} bắn tia pháo hoa Luma!`, 1800)
-          }
-          onLaserHit={() =>
-            showToast("⚡ Trúng tia Laser Boss! Bấm Space nhảy qua nhé!", 2000)
-          }
-          onTurboActivated={() => showToast("🚀 SÀN TĂNG TỐC TURBO!", 1400)}
+          onSparkHitPlayer={handleSparkHitPlayer}
+          onLaserHit={handleLaserHit}
+          onTurboActivated={handleTurboActivated}
           onNearestInteractable={setNearestHint}
-          onOpenProject={(pid) => setActiveExpoProjectId(pid)}
-          onOpenWhiteboard={() => setWhiteboardOpen(true)}
-          onOpenDeskIde={(seatId) => openDeskStation(seatId)}
+          onOpenProject={setActiveExpoProjectId}
+          onOpenWhiteboard={handleOpenWhiteboard}
+          onOpenDeskIde={handleOpenDeskIde}
           onVendingDrink={handleVendingDrink}
           onBookshelfTip={handleBookshelfTip}
           onToggleJukebox={handleToggleJukebox}
-          onTakeBoba={() => {
-            triggerEmote("boba");
-            showToast("🧋 Đã lấy ly trà sữa mát lạnh!");
-          }}
+          onTakeBoba={handleTakeBoba}
           onLibraryKiosk={handleLibraryKiosk}
           onAiCore={handleAiCore}
           onCoffeeBar={handleCoffeeBar}
           onPopcornStand={handlePopcornStand}
           onKoiPond={handleKoiPond}
-          onSelectArcadeMachine={(mId) =>
-            openArcadeMachine(mId, ARCADE_MACHINE_BY_ID[mId].seatId)
-          }
-          onOpenHallOfFame={() =>
-            openArcadeMachine("turbo_racer", undefined, true)
-          }
+          onSelectArcadeMachine={handleSelectArcadeMachine}
+          onOpenHallOfFame={handleOpenHallOfFame}
           onFountainWish={handleFountainWish}
           onIceCreamCart={handleIceCreamCart}
           onPoolBar={handlePoolBar}
@@ -2488,25 +5086,42 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           onToggleDoor={handleToggleDoor}
           onTalkNpc={handleTalkNpc}
           onTakeBusStop={handleTakeBusStop}
+          onBoardShuttle={handleBoardShuttle}
+          onGrabProp={handleGrabProp}
+          onFinishMouseDragProp={handleFinishMouseDragProp}
+          onThrowHeldPropToPoint={handleThrowHeldPropToPoint}
+          onOpenVenueHub={handleOpenVenueHub}
+          onBoardCraft={handleBoardCraft}
+          onDiscoverSeaBuoy={handleDiscoverSeaBuoy}
           onCollectCrystal={handleCollectCrystal}
-          onSwimmingStarted={() => advanceCityQuest("outdoor_sport")}
-          onCodeFreezeCaught={() =>
-            showToast("🔴 Bạn vừa nhúc nhích lúc Đèn Đỏ — về lại vạch xuất phát!")
-          }
-          onCodeFreezeFinish={() =>
-            showToast("🏆 Tuyệt vời! Em đã về đích Đèn Đỏ – Đèn Xanh!")
-          }
-          onGoalScored={(kicker) => {
-            advanceCityQuest("outdoor_sport");
-            showToast(`⚽ VÀO RỒI!! Cú sút siêu phẩm của ${kicker}!`, 3500);
-          }}
+          onSwimmingStarted={handleSwimmingStarted}
+          onCityEntitiesTick={handleCityEntitiesTick}
+          onCodeFreezeCaught={handleCodeFreezeCaught}
+          onCodeFreezeFinish={handleCodeFreezeFinish}
+          onGoalScored={handleGoalScored}
           onPlayerPositionsTick={setOnlinePlayers}
-          onSceneReady={() => setSceneReady(true)}
-          onSelectPlayer={(uid) => {
-            if (uid === roomData.currentUser.userId) return;
-            setFocusUserId(uid);
-            window.setTimeout(() => setFocusUserId(null), 3500);
-          }}
+          onSceneReady={handleSceneReady}
+          onSelectPlayer={handleSelectPlayer}
+          onHopOffPassenger={handleHopOffPassenger}
+          onCatchFlyingProp={handleCatchFlyingProp}
+          onStreetBasketballScored={handleStreetBasketballScored}
+          onGrandPrixGateInteract={handleGrandPrixGateInteract}
+          onGrandPrixFramePos={handleGrandPrixFramePos}
+          onCatchBugMonster={setActiveCatchingBug}
+          onOpenFishing={handleOpenFishingDefault}
+          onClaimSecretIsland={handleClaimSecretIsland}
+          onSelectJamInstrument={handleSelectJamInstrument}
+          onGlassBridgeStep={handleGlassBridgeStepLocal}
+          onServerSparkCool={handleServerSparkCoolLocal}
+          onOceanDiveStatusTick={handleOceanDiveStatusTick}
+          onAutoExitDiveToLand={handleAutoExitDiveToLand}
+          onCollectUnderwaterRelic={handleCollectUnderwaterRelic}
+          onScanUnderwaterMegafauna={handleScanUnderwaterMegafauna}
+          onVisitVietnamArchipelago={handleVisitVietnamArchipelago}
+          onOpenFoodStallMenu={handleOpenFoodStallMenu}
+          onOpenRoamingVendorMenu={handleOpenRoamingVendorMenu}
+          onOpenElevator={handleOpenElevator}
+          onOpenIndoorStore={handleOpenIndoorStore}
         />
       </div>
 
@@ -2557,24 +5172,29 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
               <ArrowLeft className="size-3.5" />
             </Link>
             <span className="px-1.5 font-bold">Lớp {roomData.classCode}</span>
-            <span className="hidden rounded-full bg-teal-500/20 px-2 py-0.5 text-[11px] font-semibold text-teal-200 sm:inline">
+            <span className="hidden rounded-full bg-teal-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-teal-200 sm:inline">
               {effectiveZone === "city"
-                ? `🏙️ ${
-                    CITY_DISTRICTS.find((d) => d.id === activeDistrict)
-                      ?.shortLabel ?? "Thành phố"
-                  }`
+                ? (() => {
+                    const me =
+                      onlinePlayers.find(
+                        (p) => p.userId === roomData.currentUser.userId
+                      ) ?? selfPlayerRef.current;
+                    const area = detectCurrentNamedStreetOrArea(
+                      me.x,
+                      me.z,
+                      ZONE_BOUNDS.city,
+                      me.y
+                    );
+                    return `${area.emoji} ${area.label}`;
+                  })()
                 : ZONE_META[effectiveZone].short}
             </span>
             {effectiveZone === "city" && (
               <button
                 type="button"
-                onClick={() => setShowMinimap((v) => !v)}
-                title="Ẩn / Hiện Bản đồ Radar Thành phố (Phím M)"
-                className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold transition-colors ${
-                  showMinimap
-                    ? "bg-teal-500/30 text-teal-100"
-                    : "bg-white/10 text-slate-300 hover:bg-white/20"
-                }`}
+                onClick={() => setExpandedMapOpen(true)}
+                title="Mở Bản đồ Toàn cảnh Thành phố (Phím M)"
+                className="flex items-center gap-1 rounded-full bg-teal-500/25 px-2 py-1 text-[11px] font-semibold text-teal-100 transition-colors hover:bg-teal-500/40"
               >
                 <Compass className="size-3" />
                 <span className="hidden md:inline">Bản đồ</span>
@@ -2638,61 +5258,133 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
             )}
           </div>
 
-          {/* 🗺️ BẢN ĐỒ RADAR THÀNH PHỐ TRỰC TIẾP (Click biểu tượng khu phố để bay tới ngay, thấy chấm bạn bè trực tiếp!) */}
+          {/* 🗺️ BẢN ĐỒ RADAR THÀNH PHỐ TRỰC TIẾP — Click thẳng vào bản đồ để MỞ RỘNG TOÀN MÀN HÌNH! */}
           {effectiveZone === "city" && showMinimap && (
-            <div className="pointer-events-auto relative hidden h-[132px] w-[178px] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/82 shadow-2xl backdrop-blur-md sm:block">
-              <div className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2 bg-slate-700/80" />
-              <div className="absolute top-0 bottom-1/2 left-1/2 w-2.5 -translate-x-1/2 bg-slate-700/80" />
-              <div className="absolute top-1/2 left-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-300/60 bg-cyan-500/30" />
+            <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+              <div
+                role="button"
+                tabIndex={0}
+                title="Bấm vào bản đồ để mở rộng toàn cảnh Thành phố (Phím M)"
+                onClick={() => setExpandedMapOpen(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setExpandedMapOpen(true);
+                  }
+                }}
+                className="group relative hidden h-[132px] w-[178px] cursor-pointer overflow-hidden rounded-2xl border border-white/15 bg-slate-950/82 shadow-2xl backdrop-blur-md transition hover:border-cyan-300/70 hover:ring-2 hover:ring-cyan-400/25 sm:block"
+              >
+                <div className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2 bg-slate-700/80" />
+                <div className="absolute top-0 bottom-1/2 left-1/2 w-2.5 -translate-x-1/2 bg-slate-700/80" />
+                <div className="absolute top-1/2 left-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-300/60 bg-cyan-500/30" />
 
-              {[
-                { id: "academy" as CityDistrictId, emoji: "🏫", left: "22%", top: "24%", title: "Tòa Học viện · Thư viện · Lab AI" },
-                { id: "arcade_downtown" as CityDistrictId, emoji: "🕹️", left: "68%", top: "24%", title: "Phố Game Arcade & Cafe" },
-                { id: "expo_stage" as CityDistrictId, emoji: "🚀", left: "88%", top: "26%", title: "Triển lãm & Sân khấu" },
-                { id: "central_park" as CityDistrictId, emoji: "🌳", left: "22%", top: "76%", title: "Công viên · Hồ Koi · Guitar" },
-                { id: "soccer_stadium" as CityDistrictId, emoji: "⚽", left: "50%", top: "80%", title: "Sân Vận Động Bóng Đá 3-5-7" },
-                { id: "beach_pool" as CityDistrictId, emoji: "🏊", left: "80%", top: "76%", title: "Hồ Bơi Resort Bờ Biển" },
-              ].map((pin) => (
+                {[
+                  { id: "coastal_food_promenade" as CityDistrictId, emoji: "🥐", left: "30%", top: "9%" },
+                  { id: "highrise_tower" as CityDistrictId, emoji: "🏙️", left: "20%", top: "20%" },
+                  { id: "carnival_park" as CityDistrictId, emoji: "🎡", left: "50%", top: "20%" },
+                  { id: "shopping_mall" as CityDistrictId, emoji: "🏬", left: "78%", top: "20%" },
+                  { id: "street_vendor_lane" as CityDistrictId, emoji: "🚲", left: "9%", top: "55%" },
+                  { id: "sports_complex" as CityDistrictId, emoji: "🏀", left: "22%", top: "48%" },
+                  { id: "academy" as CityDistrictId, emoji: "🏫", left: "37%", top: "36%" },
+                  { id: "arcade_downtown" as CityDistrictId, emoji: "🕹️", left: "60%", top: "36%" },
+                  { id: "expo_stage" as CityDistrictId, emoji: "🚀", left: "72%", top: "36%" },
+                  { id: "skate_kart_park" as CityDistrictId, emoji: "🏎️", left: "80%", top: "44%" },
+                  { id: "sakura_book_alley" as CityDistrictId, emoji: "🏮", left: "91%", top: "42%" },
+                  { id: "central_park" as CityDistrictId, emoji: "🌳", left: "36%", top: "64%" },
+                  { id: "soccer_stadium" as CityDistrictId, emoji: "⚽", left: "50%", top: "65%" },
+                  { id: "beach_pool" as CityDistrictId, emoji: "🏊", left: "66%", top: "64%" },
+                  { id: "observatory_hill" as CityDistrictId, emoji: "🔭", left: "26%", top: "80%" },
+                  { id: "food_street" as CityDistrictId, emoji: "🍜", left: "66%", top: "88%" },
+                  { id: "marina_market" as CityDistrictId, emoji: "⚓", left: "82%", top: "86%" },
+                ].map((pin) => (
+                  <span
+                    key={pin.id}
+                    style={{ left: pin.left, top: pin.top }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-md bg-slate-900/80 px-1 py-0.5 text-[10px] leading-none"
+                  >
+                    {pin.emoji}
+                  </span>
+                ))}
+
+                {onlinePlayers
+                  .filter((p) => p.zone === "city")
+                  .map((p) => {
+                    const cb = ZONE_BOUNDS.city;
+                    const nx = Math.max(
+                      4,
+                      Math.min(96, ((p.x - cb.minX) / (cb.maxX - cb.minX)) * 100)
+                    );
+                    const nz = Math.max(
+                      5,
+                      Math.min(95, ((p.z - cb.minZ) / (cb.maxZ - cb.minZ)) * 100)
+                    );
+                    const isMe = p.userId === roomData.currentUser.userId;
+                    return (
+                      <span
+                        key={p.userId}
+                        title={p.fullName}
+                        style={{ left: `${nx}%`, top: `${nz}%` }}
+                        className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                          isMe
+                            ? "z-10 size-2.5 bg-cyan-300 ring-2 ring-white"
+                            : p.role === "teacher"
+                              ? "size-2 bg-amber-400 ring-1 ring-slate-950"
+                              : "size-2 bg-emerald-400"
+                        }`}
+                      />
+                    );
+                  })}
+
+                {/* Nhãn Phóng to bản đồ khi rê chuột + Nút thu gọn nhỏ góc phải */}
+                <span className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-1 rounded-md bg-slate-950/85 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 opacity-85 transition group-hover:bg-cyan-500 group-hover:text-slate-950 group-hover:opacity-100">
+                  <Maximize2 className="size-2.5" />
+                  Mở rộng [M]
+                </span>
                 <button
-                  key={pin.id}
                   type="button"
-                  title={`Bay tới: ${pin.title}`}
-                  onClick={() => teleportToCityDistrict(pin.id)}
-                  style={{ left: pin.left, top: pin.top }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 rounded-md bg-slate-900/85 px-1 py-0.5 text-[11px] leading-none shadow transition-transform hover:scale-125 hover:bg-teal-600"
+                  title="Thu gọn Radar góc"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowMinimap(false);
+                  }}
+                  className="absolute top-1 right-1 rounded-full bg-slate-950/75 p-0.5 text-slate-400 opacity-0 transition group-hover:opacity-100 hover:text-white"
                 >
-                  {pin.emoji}
+                  <X className="size-2.5" />
                 </button>
-              ))}
+              </div>
 
-              {onlinePlayers
-                .filter((p) => p.zone === "city")
-                .map((p) => {
-                  const cb = ZONE_BOUNDS.city;
-                  const nx = Math.max(
-                    4,
-                    Math.min(96, ((p.x - cb.minX) / (cb.maxX - cb.minX)) * 100)
-                  );
-                  const nz = Math.max(
-                    5,
-                    Math.min(95, ((p.z - cb.minZ) / (cb.maxZ - cb.minZ)) * 100)
-                  );
-                  const isMe = p.userId === roomData.currentUser.userId;
-                  return (
-                    <span
-                      key={p.userId}
-                      title={p.fullName}
-                      style={{ left: `${nx}%`, top: `${nz}%` }}
-                      className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
-                        isMe
-                          ? "z-10 size-2.5 bg-cyan-300 ring-2 ring-white"
-                          : p.role === "teacher"
-                            ? "size-2 bg-amber-400 ring-1 ring-slate-950"
-                            : "size-2 bg-emerald-400"
-                      }`}
-                    />
-                  );
-                })}
+              {/* Thanh xoay nhanh 4 góc Isometric 90° (Bắc · Đông · Nam · Tây) kiểu Play Together — 0 lag chuột! */}
+              <div className="hidden items-center gap-0.5 rounded-full border border-white/12 bg-slate-950/75 p-0.5 text-[10px] text-slate-200 shadow backdrop-blur-md sm:flex">
+                <button
+                  type="button"
+                  onClick={() => handleRotateCamera90(-1)}
+                  title="Xoay góc nhìn sang trái 90° (Phím [)"
+                  className="flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold text-slate-200 transition hover:bg-white/12 hover:text-white"
+                >
+                  <RotateCcw className="size-2.5 text-teal-300" />
+                  <span>90°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetCameraView}
+                  title="Đặt lại góc chuẩn Hướng Bắc 0° (hoặc nháy đúp chuột phải, cuộn chuột để Zoom)"
+                  className="rounded-full bg-teal-600/85 px-2.5 py-0.5 font-bold text-white transition hover:bg-teal-500"
+                >
+                  🧭{" "}
+                  {(["Bắc 0°", "Đông 90°", "Nam 180°", "Tây 270°"] as const)[
+                    cameraAngleIdx
+                  ]}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRotateCamera90(1)}
+                  title="Xoay góc nhìn sang phải 90° (Phím C hoặc ])"
+                  className="flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold text-slate-200 transition hover:bg-white/12 hover:text-white"
+                >
+                  <span>90°</span>
+                  <RotateCw className="size-2.5 text-teal-300" />
+                </button>
+              </div>
             </div>
           )}
           </div>
@@ -2737,43 +5429,6 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
 
             <Button
               size="xs"
-              variant="ghost"
-              onClick={() => {
-                const nextTime: TimeOfDay =
-                  roomState.timeOfDay === "morning"
-                    ? "sunset"
-                    : roomState.timeOfDay === "sunset"
-                      ? "studio_night"
-                      : "morning";
-                if (isTeacher) {
-                  broadcastRoomState((p) => ({ ...p, timeOfDay: nextTime }));
-                } else {
-                  setRoomState((p) => ({ ...p, timeOfDay: nextTime }));
-                }
-                showToast(
-                  nextTime === "sunset"
-                    ? "🌅 Hoàng Hôn Vice (Golden Hour GTA)"
-                    : nextTime === "studio_night"
-                      ? "🌃 Đêm Đô Thị Biển Neon"
-                      : "☀️ Nắng Nhiệt Đới Trong Trẻo",
-                  2200
-                );
-              }}
-              title="Đổi thời tiết & ánh sáng mặt trời (Nắng Nhiệt Đới / Hoàng Hôn Vice / Đêm Neon)"
-              className="gap-1.5 rounded-full border border-amber-300/30 bg-slate-950/75 text-amber-200 backdrop-blur-md hover:bg-slate-900 hover:text-white"
-            >
-              <Sun className="size-3.5" />
-              <span className="hidden md:inline">
-                {roomState.timeOfDay === "morning"
-                  ? "Nắng Nhiệt Đới"
-                  : roomState.timeOfDay === "sunset"
-                    ? "Hoàng Hôn Vice"
-                    : "Đêm Neon"}
-              </span>
-            </Button>
-
-            <Button
-              size="xs"
               onClick={() => setAvatarStudioOpen(true)}
               className="gap-1.5 rounded-full bg-teal-600/95 text-white shadow-md backdrop-blur-md hover:bg-teal-500"
             >
@@ -2800,27 +5455,19 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                 <div className="absolute top-10 right-0 w-60 space-y-1.5 rounded-2xl border border-white/15 bg-slate-950/95 p-2.5 text-xs text-white shadow-2xl backdrop-blur-md">
                   <button
                     type="button"
-                    onClick={() =>
-                      setCameraMode((prev) =>
-                        prev === "isometric"
-                          ? "third_person"
-                          : prev === "third_person"
-                            ? "first_person"
-                            : "isometric"
-                      )
-                    }
+                    onClick={() => handleRotateCamera90(1, true)}
                     className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
                   >
                     <span className="flex items-center gap-2">
                       <Eye className="size-3.5 text-teal-300" />
-                      Góc nhìn (C)
+                      Xoay góc 90° (C)
                     </span>
                     <span className="font-bold text-teal-200">
-                      {cameraMode === "isometric"
-                        ? "Isometric"
-                        : cameraMode === "third_person"
-                          ? "Thứ 3"
-                          : "Thứ 1"}
+                      {
+                        (["Bắc 0°", "Đông 90°", "Nam 180°", "Tây 270°"] as const)[
+                          cameraAngleIdx
+                        ]
+                      }
                     </span>
                   </button>
 
@@ -2910,6 +5557,116 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                   <button
                     type="button"
                     onClick={() => {
+                      const curIdx = WEATHER_OPTIONS.findIndex(
+                        (w) => w.id === (roomState.weather ?? "clear")
+                      );
+                      const nextW =
+                        WEATHER_OPTIONS[(curIdx + 1) % WEATHER_OPTIONS.length];
+                      handleSetWeather(nextW.id);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>🌦️</span>
+                      Thời tiết động
+                    </span>
+                    <span className="font-bold text-pink-200">
+                      {WEATHER_OPTIONS.find(
+                        (w) => w.id === (roomState.weather ?? "clear")
+                      )?.label ?? "Trời Quang"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBugDexOpen(true);
+                      setShowSettingsMenu(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>🐛</span>
+                      Sổ Bách Khoa BugDex
+                    </span>
+                    <span className="font-bold text-rose-300">
+                      {unlockedBugSpecies.length}/10
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFishingSpotLabel("Sổ Thủy Cung & Câu Cá Biển");
+                      setFishingOpen(true);
+                      setShowSettingsMenu(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Anchor className="size-3.5 text-cyan-300" />
+                      Câu cá & Thủy cung
+                    </span>
+                    <span className="font-bold text-cyan-200">
+                      {caughtFishIds.length}/12
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOceanJournalOpen(true);
+                      setShowSettingsMenu(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>🇻🇳</span>
+                      Biển Đảo & Sổ Đại Dương
+                    </span>
+                    <span className="font-bold text-sky-300">
+                      {visitedArchipelagoIds.length +
+                        collectedRelicIds.length +
+                        scannedMegafaunaIds.length}
+                      /
+                      {VIETNAM_SEA_ARCHIPELAGOS.length +
+                        UNDERWATER_RELICS.length +
+                        UNDERWATER_MEGAFAUNA.length}
+                    </span>
+                  </button>
+
+                  {myAvatar.pet !== "none" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        classroomAudio.play("gem_pickup");
+                        triggerEmote("heart");
+                        const meta = PET_EVOLUTION_META[petEvolutionTier];
+                        sendSpeech(
+                          `🐾 Đang thưởng Bánh Quy Byte cho Thú cưng (${meta.title})!`,
+                          true
+                        );
+                        showToast(
+                          `🐾 Thú cưng của bạn ở ${meta.title} — ${meta.desc}`,
+                          4200
+                        );
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span>🐾</span>
+                        Cưng nựng Thú cưng
+                      </span>
+                      <span className="font-bold text-amber-300">
+                        {PET_EVOLUTION_META[petEvolutionTier].badge}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       setWhiteboardOpen(true);
                       setShowSettingsMenu(false);
                     }}
@@ -2984,6 +5741,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                 players={onlinePlayers}
                 projects={roomData.projects}
                 isGeneratingQuiz={isGeneratingQuiz}
+                room3DEnabledForStudents={roomEnabledForStudents}
+                onToggleRoom3DForStudents={handleToggleRoom3DForStudents}
                 onSetMode={(mode: RoomMode) =>
                   broadcastRoomState((p) => ({ ...p, mode }))
                 }
@@ -2998,7 +5757,25 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                 }
                 onGatherClass={() => {
                   classroomAudio.play("bell");
-                  broadcastRoomState((p) => ({ ...p, gatherPulseAt: Date.now() }));
+                  broadcastRoomState((p) => ({
+                    ...p,
+                    activeGame: null,
+                    mode: p.mode === "locked" ? "free" : p.mode,
+                    gatherPulseAt: Date.now(),
+                  }));
+                  showToast("🏫 Đã phát lệnh triệu hồi toàn bộ học viên về Tòa Học viện!");
+                }}
+                onGatherAndFocusDesk={() => {
+                  classroomAudio.play("bell");
+                  broadcastRoomState((p) => ({
+                    ...p,
+                    activeGame: null,
+                    mode: "focus_code",
+                    gatherPulseAt: Date.now(),
+                  }));
+                  showToast(
+                    "💻 Đã triệu hồi cả lớp về Tòa Học viện & khóa ngồi vào ghế máy tính!"
+                  );
                 }}
                 onTriggerFireworks={() => {
                   classroomAudio.play("fireworks");
@@ -3072,11 +5849,20 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                 onStartLavaFloor={handleStartLavaFloor}
                 onStartGemRush={handleStartGemRush}
                 onStartCodeFreeze={handleStartCodeFreeze}
+                onStartGlassBridge={handleStartGlassBridge}
+                onStartServerRescue={handleStartServerRescue}
                 onToggleCodeFreezeLight={handleToggleCodeFreezeLight}
                 onStopMiniGame={() =>
                   broadcastRoomState((p) => ({ ...p, activeGame: null }))
                 }
                 onStartPhotoBooth={handleStartPhotoBooth}
+                onStartFlycamTour={handleStartFlycamTour}
+                isRecordingFlycam={flycamRecordingCaption !== null}
+                onSetWeather={handleSetWeather}
+                onSetBreakTimerMinutes={handleSetBreakTimerMinutes}
+                onSpawnLessonBugs={handleSpawnLessonBugs}
+                isSpawningBugs={isSpawningBugs}
+                onOpenOscarCeremony={() => setOscarCeremonyOpen(true)}
               />
             )}
           </div>
@@ -3263,7 +6049,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                 className="flex items-center gap-2 rounded-full border border-emerald-300/50 bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white shadow-xl backdrop-blur-md transition-transform hover:scale-105 hover:bg-emerald-500"
               >
                 <span>⚽</span>
-                <span>Mở Đá Banh 3-5-7</span>
+                <span>Mở Sân Bóng Đá</span>
                 <span className="rounded-md bg-black/25 px-1.5 py-0.5 font-mono text-[11px]">
                   E
                 </span>
@@ -3385,161 +6171,32 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
             </div>
           )}
 
-          {/* Popover Bản đồ GPS 7 Khu Phố trong Thành Phố Liên Hoàn (không còn phòng lẻ!) */}
-          {showRoomPicker && effectiveZone !== "arena" && (
-            <div className="pointer-events-auto max-h-[72dvh] w-[580px] max-w-[95vw] overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/94 p-3 text-white shadow-2xl backdrop-blur-md">
-              <div className="mb-2 flex items-center justify-between px-1">
-                <span className="text-xs font-bold text-teal-200">
-                  🧭 GPS Thành Phố CodeLuma — Dịch chuyển nhanh tới các Khu phố (cả lớp chung 1 Thành phố!)
+          {/* Dải Dock đáy TỐI GIẢN CỰC GỌN: chỉ giữ Biểu cảm · Chat · Phương tiện [V]/[B] (di chuyển qua Bản đồ [M], đồ ăn mua trực tiếp tại cửa tiệm!) */}
+          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/82 px-2 py-1 text-xs text-white shadow-2xl backdrop-blur-md">
+            {effectiveZone === "arena" && (
+              <>
+                <span className="flex items-center gap-1.5 rounded-full bg-rose-500/25 px-3 py-1 font-bold text-rose-200">
+                  <Swords className="size-3.5" />
+                  Đấu trường 3D
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowRoomPicker(false)}
-                  className="rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-                  aria-label="Đóng bản đồ khu phố"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                {CITY_DISTRICTS.map((dist) => {
-                  const active =
-                    effectiveZone === "city" && activeDistrict === dist.id;
-                  return (
-                    <button
-                      key={dist.id}
-                      type="button"
-                      disabled={!canSwitchZones && !active}
-                      onClick={() => teleportToCityDistrict(dist.id)}
-                      className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all ${
-                        active
-                          ? "border-teal-400 bg-teal-600/35 text-white shadow-sm"
-                          : canSwitchZones
-                            ? "border-white/10 bg-white/[0.04] text-slate-200 hover:border-teal-400/60 hover:bg-white/10"
-                            : "cursor-not-allowed border-white/5 bg-white/[0.02] text-slate-500"
-                      }`}
-                    >
-                      <span className="text-lg leading-none">{dist.emoji}</span>
-                      <span className="text-xs font-bold leading-tight">
-                        {dist.shortLabel}
-                      </span>
-                      <span className="line-clamp-2 text-[10px] leading-snug text-slate-400">
-                        {dist.desc}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Dải Dock đáy cực gọn: GPS Khu phố trên cùng 1 Thành phố + Nút Lái xe [V] + Sút bóng & Tương tác */}
-          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 p-1.5 text-xs text-white shadow-2xl backdrop-blur-md">
-            {effectiveZone === "arena" ? (
-              <span className="flex items-center gap-1.5 rounded-full bg-rose-500/25 px-3 py-1 font-bold text-rose-200">
-                <Swords className="size-3.5" />
-                Đấu trường 3D
-              </span>
-            ) : (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={!canSwitchZones}
-                  onClick={() => teleportToCityDistrict("academy")}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 font-semibold transition-colors ${
-                    activeDistrict === "academy"
-                      ? "bg-teal-600 text-white shadow-sm"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <School className="size-3.5" />
-                  <span>Học viện</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!canSwitchZones}
-                  onClick={() => teleportToCityDistrict("arcade_downtown")}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 font-semibold transition-colors ${
-                    activeDistrict === "arcade_downtown"
-                      ? "bg-teal-600 text-white shadow-sm"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <Gamepad2 className="size-3.5 text-cyan-300" />
-                  <span>Phố Game</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!canSwitchZones}
-                  onClick={() => teleportToCityDistrict("soccer_stadium")}
-                  className={`hidden items-center gap-1 rounded-full px-2.5 py-1.5 font-semibold transition-colors md:flex ${
-                    activeDistrict === "soccer_stadium"
-                      ? "bg-teal-600 text-white shadow-sm"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <span>⚽</span>
-                  <span>Sân bóng</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!canSwitchZones}
-                  onClick={() => teleportToCityDistrict("beach_pool")}
-                  className={`hidden items-center gap-1 rounded-full px-2.5 py-1.5 font-semibold transition-colors md:flex ${
-                    activeDistrict === "beach_pool"
-                      ? "bg-teal-600 text-white shadow-sm"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <span>🏊</span>
-                  <span>Hồ bơi</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!canSwitchZones}
-                  onClick={() => {
-                    setShowRoomPicker((v) => !v);
-                    setShowEmoteMenu(false);
-                    setShowChatMenu(false);
-                  }}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 font-semibold transition-colors ${
-                    showRoomPicker
-                      ? "bg-teal-500/35 text-teal-100 ring-1 ring-teal-400/60"
-                      : "bg-white/10 text-slate-100 hover:bg-white/20"
-                  }`}
-                >
-                  <LayoutGrid className="size-3.5 text-teal-300" />
-                  <span>7 Khu phố</span>
-                  <ChevronUp
-                    className={`size-3 transition-transform ${
-                      showRoomPicker ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-              </div>
+                <div className="mx-0.5 h-4 w-px bg-white/15" />
+              </>
             )}
-
-            <div className="mx-0.5 h-5 w-px bg-white/15" />
 
             <button
               type="button"
               onClick={() => {
                 setShowEmoteMenu((v) => !v);
                 setShowChatMenu(false);
-                setShowRoomPicker(false);
               }}
               title="Biểu cảm 1–9"
-              className={`flex size-8 items-center justify-center rounded-full transition-colors ${
+              className={`flex size-7 items-center justify-center rounded-full transition-colors ${
                 showEmoteMenu
                   ? "bg-teal-600 text-white"
                   : "bg-white/10 text-amber-200 hover:bg-white/20"
               }`}
             >
-              <Smile className="size-4" />
+              <Smile className="size-3.5" />
             </button>
 
             <button
@@ -3547,107 +6204,155 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
               onClick={() => {
                 setShowChatMenu((v) => !v);
                 setShowEmoteMenu(false);
-                setShowRoomPicker(false);
               }}
               title="Trò chuyện nhanh (Enter)"
-              className={`flex size-8 items-center justify-center rounded-full transition-colors ${
+              className={`flex size-7 items-center justify-center rounded-full transition-colors ${
                 showChatMenu
                   ? "bg-teal-600 text-white"
                   : "bg-white/10 text-sky-200 hover:bg-white/20"
               }`}
             >
-              <MessageCircle className="size-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => commandApiRef.current?.triggerDash()}
-              title="Lướt nhanh Dash (Shift)"
-              className="flex size-8 items-center justify-center rounded-full bg-white/10 text-emerald-300 hover:bg-white/20"
-            >
-              <Wind className="size-4" />
+              <MessageCircle className="size-3.5" />
             </button>
 
             {effectiveZone === "city" && (
-              <button
-                type="button"
-                disabled={Boolean(selfSeatedAt)}
-                onClick={() => {
-                  if (selfSeatedAt) return;
-                  const veh = CITY_VEHICLE_BY_ID[passport.selectedVehicle];
-                  setIsDriving((prev) => {
-                    const next = !prev;
-                    classroomAudio.play("turbo");
-                    showToast(
-                      next
-                        ? `${veh.emoji} Đã gọi ${veh.name} — WASD / Click để lướt trên phố!`
-                        : "🚶 Đã cất phương tiện đi bộ",
-                      2000
-                    );
-                    return next;
-                  });
-                }}
-                title="Gọi / Cất Phương tiện Đô thị (Phím V · Đổi xe tại Nhiệm vụ [Q])"
-                className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 font-bold transition-colors ${
-                  isDriving && !selfSeatedAt
-                    ? "bg-amber-500 text-slate-950 shadow"
-                    : "bg-amber-500/20 text-amber-200 hover:bg-amber-500/35"
-                }`}
-              >
-                <Car className="size-3.5" />
-                <span className="hidden sm:inline">
-                  {isDriving && !selfSeatedAt
-                    ? CITY_VEHICLE_BY_ID[passport.selectedVehicle].emoji
-                    : "Xe"}
-                </span>
-                <span className="font-mono text-[10px]">V</span>
-              </button>
+              <>
+                <div className="mx-0.5 h-4 w-px bg-white/15" />
+                <button
+                  type="button"
+                  disabled={Boolean(selfSeatedAt)}
+                  onClick={handleToggleVehicleOrBoat}
+                  title="Lên / Xuống phương tiện hoặc Cập bến lên bờ (Phím V)"
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-bold transition-colors ${
+                    isDriving && !selfSeatedAt
+                      ? "bg-amber-500 text-slate-950 shadow"
+                      : "bg-amber-500/20 text-amber-200 hover:bg-amber-500/35"
+                  }`}
+                >
+                  {isDriving &&
+                  !selfSeatedAt &&
+                  isPositionAtSea(
+                    selfPlayerRef.current.x,
+                    selfPlayerRef.current.z,
+                    ZONE_BOUNDS.city
+                  ) ? (
+                    <>
+                      <Anchor className="size-3" />
+                      <span>Lên bờ</span>
+                    </>
+                  ) : isDriving && !selfSeatedAt ? (
+                    <span>{CITY_FLEET_BY_ID[activeCraftId].emoji}</span>
+                  ) : (
+                    <Car className="size-3.5" />
+                  )}
+                  <span className="font-mono text-[10px]">V</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFleetOpen(true)}
+                  title="Chọn Phương Tiện (Phím B)"
+                  className="flex items-center gap-1 rounded-full bg-cyan-500/25 px-2.5 py-1 font-bold text-cyan-100 transition-colors hover:bg-cyan-500/40"
+                >
+                  <span>{CITY_FLEET_BY_ID[activeCraftId].emoji}</span>
+                  <span className="hidden sm:inline">Xe & Tàu</span>
+                  <span className="font-mono text-[10px]">B</span>
+                </button>
+              </>
             )}
 
-            {(effectiveZone === "city" || effectiveZone === "soccer_field") && (
-              <button
-                type="button"
-                onClick={handleOpenSoccerBoard}
-                title="Mở Sút Phạt 3-5-7 điểm & Chia kèo Sân 3 · 5 · 7"
-                className="flex items-center gap-1 rounded-full bg-emerald-500/25 px-2.5 py-1.5 font-bold text-emerald-200 hover:bg-emerald-500/40"
-              >
-                <span>⚽</span>
-                <span className="hidden lg:inline">3-5-7</span>
-              </button>
+            {/* Thanh điều khiển Đồ vật / Món ăn đang cầm trên tay (có nút Thưởng thức khi đang cầm đồ ăn/thức uống!) */}
+            {heldPropMeta && (
+              <>
+                <div className="mx-0.5 h-4 w-px bg-white/15" />
+                {[
+                  "banh_mi",
+                  "pho_bowl",
+                  "skewer_bbq",
+                  "grilled_corn",
+                  "sugarcane_cup",
+                  "burger_box",
+                  "boba_cup",
+                  "coffee_cup",
+                  "coconut_drink",
+                  "ice_cream",
+                ].includes(heldPropMeta.kind) && (
+                  <button
+                    type="button"
+                    onClick={handleConsumeHeldTreat}
+                    title="Thưởng thức món đang cầm trên tay (+Tăng tốc năng lượng 8s!)"
+                    className="flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 font-black text-slate-950 shadow hover:bg-amber-300"
+                  >
+                    <span>😋 Ăn ngon</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDropHeldProp}
+                  title="Đặt đồ vật xuống trước mặt / lên bàn (Phím G)"
+                  className="flex items-center gap-1 rounded-full bg-cyan-500/25 px-2.5 py-1 font-bold text-cyan-100 hover:bg-cyan-500/40"
+                >
+                  <Hand className="size-3" />
+                  <span>{heldPropMeta.emoji} Đặt</span>
+                  <span className="font-mono text-[10px]">G</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThrowAimMode((v) => {
+                      const next = !v;
+                      if (next) {
+                        showToast(
+                          "🎯 Click chuột trái vào bất kỳ điểm nào trên sân để ném đồ vật tới đó! (Hoặc nhấn phím R)",
+                          2600
+                        );
+                      }
+                      return next;
+                    });
+                  }}
+                  title="Click chọn điểm ném bằng chuột (hoặc giữ Shift+Click / Phím R)"
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-bold transition ${
+                    throwAimMode
+                      ? "bg-rose-500 text-white ring-2 ring-rose-300"
+                      : "bg-rose-500/25 text-rose-200 hover:bg-rose-500/40"
+                  }`}
+                >
+                  <Target className="size-3" />
+                  <span>{throwAimMode ? "Chấm điểm ném..." : "Ném"}</span>
+                  <span className="font-mono text-[10px]">R</span>
+                </button>
+              </>
             )}
 
-            {(effectiveZone === "city" ||
-              effectiveZone === "playground" ||
-              effectiveZone === "arena" ||
-              effectiveZone === "soccer_field") && (
-              <button
-                type="button"
-                onClick={() => commandApiRef.current?.fireSpark()}
-                title="Sút bóng căng trên sân 3-5-7 & Tia Luma (Phím F)"
-                className="flex items-center gap-1 rounded-full bg-cyan-500/25 px-2.5 py-1.5 font-bold text-cyan-200 hover:bg-cyan-500/40"
-              >
-                <Zap className="size-3.5" />
-                <span className="hidden lg:inline">Sút</span>
-                <span className="font-mono text-[10px]">F</span>
-              </button>
+            {/* Nút Sân Bóng chỉ hiện gọn theo ngữ cảnh khi đứng gần Sân Vận Động 3-5-7 hoặc Đấu trường */}
+            {((effectiveZone === "city" &&
+              selfPlayerRef.current.z > 10.5 &&
+              Math.abs(selfPlayerRef.current.x) < 18.5) ||
+              effectiveZone === "arena") && (
+              <>
+                <div className="mx-0.5 h-4 w-px bg-white/15" />
+                {effectiveZone === "city" && (
+                  <button
+                    type="button"
+                    onClick={handleOpenSoccerBoard}
+                    title="Mở Bảng Sân Bóng Đá & Luân lưu 11m"
+                    className="flex items-center gap-1 rounded-full bg-emerald-500/25 px-2 py-1 font-bold text-emerald-200 hover:bg-emerald-500/40"
+                  >
+                    <span>⚽ Sân bóng</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => commandApiRef.current?.fireSpark()}
+                  title="Sút mạnh / Bắn Tia Luma (Phím F)"
+                  className="flex items-center gap-1 rounded-full bg-cyan-500/25 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-500/40"
+                >
+                  <Zap className="size-3" />
+                  <span className="font-mono text-[10px]">F</span>
+                </button>
+              </>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Mẹo phím tắt nhỏ góc dưới trái (tắt được bằng dấu ×) */}
-      {!tvMode && !isLockedForStudent && showControlsHint && (
-        <div className="pointer-events-auto fixed bottom-3 left-3 z-10 hidden items-center gap-2 rounded-full border border-white/10 bg-slate-950/60 px-3 py-1 text-[10px] text-slate-300 backdrop-blur-xs lg:flex">
-          <Sparkles className="size-3 text-teal-300" />
-          <span>WASD / Click đi · E mở cửa / hỏi NPC · Q nhiệm vụ & gara xe · V gọi xe · M bản đồ · H hướng dẫn</span>
-          <button
-            type="button"
-            onClick={() => setShowControlsHint(false)}
-            className="rounded-full p-0.5 text-slate-400 hover:text-white"
-            aria-label="Ẩn gợi ý phím"
-          >
-            <X className="size-3" />
-          </button>
         </div>
       )}
 
@@ -3667,6 +6372,9 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         classId={roomData.classId}
         currentUserId={roomData.currentUser.userId}
         isTeacher={isTeacher}
+        oscarVotes={oscarVotes}
+        onVoteOscar={handleVoteOscar}
+        onOpenOscarCeremony={() => setOscarCeremonyOpen(true)}
         onClose={() => setActiveExpoProjectId(null)}
         onPresentOnStage={
           isTeacher
@@ -3693,6 +6401,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         studentName={roomData.currentUser.fullName}
         deskLabel={currentDeskLabel}
         onClose={() => setVscodeOpen(false)}
+        onLaunchDroneShow={handleLaunchDroneShow}
         onShareResult={(fileName) => {
           sendSpeech(`💻 Em vừa chạy thành công ${fileName} trên VS Code!`, true);
           triggerEmote("done");
@@ -3702,6 +6411,222 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           triggerEmote("done");
           showToast(`🏆 Tuyệt đỉnh! Hoàn thành thử thách: ${title}`, 4000);
         }}
+      />
+
+      {/* HUD Nổi cho Giờ Giải Lao, Đua F1/Ca Nô Grand Prix, Sân Khấu Ban Nhạc & Flycam */}
+      <BreakTimerBanner
+        breakEndsAt={roomState.breakEndsAt}
+        isTeacher={isTeacher}
+        onCancelBreak={() => void handleSetBreakTimerMinutes(null)}
+      />
+
+      {grandPrixRace && effectiveZone === "city" && (
+        <div className="pointer-events-auto fixed top-14 right-3 z-20 w-64 rounded-2xl border border-amber-400/45 bg-slate-950/88 p-3 text-xs text-white shadow-2xl backdrop-blur-md">
+          <div className="flex items-center justify-between font-black text-amber-300">
+            <span>
+              {GRAND_PRIX_TRACKS[grandPrixRace.trackId].emoji}{" "}
+              {GRAND_PRIX_TRACKS[grandPrixRace.trackId].name}
+            </span>
+            {grandPrixRace.hostId === roomData.currentUser.userId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGrandPrixRace(null);
+                  transportRef.current?.sendWorldUpgrade({
+                    type: "grand_prix",
+                    data: { kind: "sync_state", state: null },
+                  });
+                }}
+                className="text-[10px] text-slate-400 hover:text-white"
+              >
+                Đóng
+              </button>
+            )}
+          </div>
+          <div className="mt-1 text-[11px] text-cyan-200">
+            {grandPrixRace.status === "lobby"
+              ? `Đang chờ tay đua (${Object.keys(grandPrixRace.racers).length} bạn) — tới cổng bấm [E]!`
+              : grandPrixRace.status === "countdown"
+                ? "🚦 CHUẨN BỊ XUẤT PHÁT: 3 - 2 - 1..."
+                : grandPrixRace.status === "racing"
+                  ? "🟢 ĐANG ĐUA! Băng qua các Vòm Hologram!"
+                  : "🏁 ĐÃ KẾT THÚC CHẶNG ĐUA!"}
+          </div>
+          <div className="mt-2 space-y-1">
+            {Object.values(grandPrixRace.racers)
+              .sort((a, b) => {
+                if (a.elapsedMs !== null && b.elapsedMs !== null) {
+                  return a.elapsedMs - b.elapsedMs;
+                }
+                if (a.elapsedMs !== null) return -1;
+                if (b.elapsedMs !== null) return 1;
+                return (
+                  b.lap * 100 +
+                  b.nextCheckpointIndex -
+                  (a.lap * 100 + a.nextCheckpointIndex)
+                );
+              })
+              .slice(0, 5)
+              .map((r, idx) => (
+                <div
+                  key={r.userId}
+                  className="flex items-center justify-between rounded-lg bg-white/8 px-2 py-1 text-[11px]"
+                >
+                  <span className="truncate font-bold">
+                    #{idx + 1} {r.fullName}
+                  </span>
+                  <span className="font-mono text-amber-300">
+                    {r.elapsedMs !== null
+                      ? formatRaceTimeMs(r.elapsedMs)
+                      : `V${r.lap}·CP${r.nextCheckpointIndex + 1}`}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {!tvMode && effectiveZone === "city" && (
+        <OceanDivingFloatingBar
+          isAtSeaOrBeachWater={
+            !isDriving &&
+            isPlayerInOceanWater(
+              selfPlayerRef.current.x,
+              selfPlayerRef.current.z,
+              ZONE_BOUNDS.city
+            )
+          }
+          isDiving={isDiving}
+          isInSubmarine={isDriving && activeCraftId === "nautilus_sub"}
+          depthMeters={diveTelemetry.depthMeters}
+          oxygenPct={diveTelemetry.oxygenPct}
+          currentBiome={findNearestUnderwaterBiome(
+            diveTelemetry.x,
+            diveTelemetry.z
+          )}
+          seaScooterOn={seaScooterOn}
+          journalCount={
+            visitedArchipelagoIds.length +
+            collectedRelicIds.length +
+            scannedMegafaunaIds.length
+          }
+          journalTotal={
+            VIETNAM_SEA_ARCHIPELAGOS.length +
+            UNDERWATER_RELICS.length +
+            UNDERWATER_MEGAFAUNA.length
+          }
+          onToggleDive={handleToggleOceanDive}
+          onToggleSeaScooter={() => {
+            setSeaScooterOn((prev) => {
+              const next = !prev;
+              classroomAudio.play("turbo");
+              showToast(
+                next
+                  ? "🚀 Đã bật Động cơ đẩy tay Sea-Scooter — Lặn tốc độ cao!"
+                  : "🤿 Đã tắt Sea-Scooter về tốc độ lặn tiêu chuẩn.",
+                2200
+              );
+              return next;
+            });
+          }}
+          onOpenJournal={() => setOceanJournalOpen(true)}
+        />
+      )}
+
+      <OceanExplorerJournalDialog
+        open={oceanJournalOpen}
+        visitedArchipelagoIds={visitedArchipelagoIds}
+        collectedRelicIds={collectedRelicIds}
+        scannedMegafaunaIds={scannedMegafaunaIds}
+        onClose={() => setOceanJournalOpen(false)}
+      />
+
+      <BuildingElevatorDialog
+        elevator={activeElevator}
+        currentPlayerY={selfPlayerRef.current.y}
+        onClose={() => setActiveElevator(null)}
+        onSelectFloor={handleSelectElevatorFloor}
+      />
+
+      <IndoorMallStoreDialog
+        store={activeIndoorStore}
+        coins={passport.coins}
+        onClose={() => setActiveIndoorStore(null)}
+        onClaimOffer={handleClaimMallOffer}
+      />
+
+      <StreetFoodMenuDialog
+        open={Boolean(streetFoodModal)}
+        activeStall={streetFoodModal?.stall ?? null}
+        activeVendor={streetFoodModal?.vendor ?? null}
+        coins={passport.coins}
+        onClose={() => setStreetFoodModal(null)}
+        onOrderDish={handleOrderStreetFoodDish}
+      />
+
+      <JamBandFloatingDock
+        activeInstrument={activeJamInstrument}
+        onChangeInstrument={setActiveJamInstrument}
+        onTriggerNote={handleTriggerJamNote}
+        onClose={() => setActiveJamInstrument(null)}
+      />
+
+      <FlycamTourHudAndModal
+        recordingCaption={flycamRecordingCaption}
+        recordingProgressPct={flycamProgressPct}
+        recordedVideoUrl={flycamVideoUrl}
+        classCode={roomData.classCode}
+        onCloseVideo={() =>
+          setFlycamVideoUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return null;
+          })
+        }
+      />
+
+      <CityFishingDialog
+        open={fishingOpen}
+        spotLabel={fishingSpotLabel}
+        caughtIds={caughtFishIds}
+        onClose={() => setFishingOpen(false)}
+        onCaughtCreature={handleCaughtSeaCreature}
+      />
+
+      <BugCatchQuizDialog
+        bug={activeCatchingBug}
+        onClose={() => setActiveCatchingBug(null)}
+        onSolved={handleSolvedBugMonster}
+      />
+
+      <BugDexCollectionDialog
+        open={bugDexOpen}
+        unlockedSpecies={unlockedBugSpecies}
+        activeHuntCount={
+          bugHunt ? bugHunt.bugs.filter((b) => !b.caughtByName).length : 0
+        }
+        onClose={() => setBugDexOpen(false)}
+      />
+
+      <OscarCeremonyDialog
+        open={oscarCeremonyOpen}
+        projects={roomData.projects}
+        votes={oscarVotes}
+        classCode={roomData.classCode}
+        onClose={() => setOscarCeremonyOpen(false)}
+        onSelectProject={(proj) => setActiveExpoProjectId(proj.id)}
+      />
+
+      <ServerRackPatchDialog
+        rack={
+          activePatchingRackId &&
+          roomState.activeGame?.kind === "server_rescue"
+            ? roomState.activeGame.racks.find(
+                (r) => r.id === activePatchingRackId
+              ) ?? null
+            : null
+        }
+        onClose={() => setActivePatchingRackId(null)}
+        onPatched={handleServerPatchedLocal}
       />
 
       {activeDeskSeatId && activeDeskStation && (
@@ -3856,8 +6781,42 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         onShareAchievement={(msg) => {
           sendSpeech(msg, true);
           triggerEmote("fireworks");
-          showToast("⚽ Đã khoe thành tích Đá Banh 3-5-7 với cả lớp!", 3400);
+          showToast(`⚽ ${msg}`, 3400);
         }}
+      />
+
+      <CityVenueHubDialog
+        venueId={activeVenueHub}
+        onClose={() => setActiveVenueHub(null)}
+        onLiveScore={handleReportLiveScore}
+        onShareAchievement={(msg) => {
+          sendSpeech(msg, true);
+          triggerEmote("fireworks");
+          showToast(msg, 3500);
+        }}
+        onOrderProp={(propKind, itemName) => {
+          equipFreshDrinkProp(propKind);
+          showToast(`✋ Đã nhận ${itemName} cầm trực tiếp trên tay!`, 3200);
+        }}
+        onSummonTrackVehicle={() => {
+          if (effectiveZone === "city" && !selfSeatedAt) {
+            handleBoardCraft("f1_kart");
+          }
+        }}
+      />
+
+      <CityFleetDialog
+        open={fleetOpen}
+        activeCraftId={activeCraftId}
+        isDriving={isDriving}
+        isAtSea={isPositionAtSea(
+          selfPlayerRef.current.x,
+          selfPlayerRef.current.z,
+          ZONE_BOUNDS.city
+        )}
+        onClose={() => setFleetOpen(false)}
+        onSelectCraft={(cId, dock) => handleBoardCraft(cId, dock)}
+        onDisembarkToShore={handleDisembarkToShore}
       />
 
       <WhiteboardDialog
@@ -3875,6 +6834,28 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           transportRef.current?.sendWhiteboard({ action: "clear" });
         }}
         onClose={() => setWhiteboardOpen(false)}
+      />
+
+      <CityExpandedMapDialog
+        open={expandedMapOpen}
+        selfUserId={roomData.currentUser.userId}
+        activeDistrict={activeDistrict}
+        onlinePlayers={onlinePlayers}
+        shuttles={liveShuttles}
+        liveNpcs={liveNpcs}
+        collectedCrystals={passport.collectedCrystals}
+        visitedArchipelagoIds={visitedArchipelagoIds}
+        onClose={() => setExpandedMapOpen(false)}
+        onTeleportDistrict={teleportToCityDistrict}
+        onSailToArchipelago={handleWarpToVietnamArchipelago}
+        onWalkToWorldPoint={(wx, wz) => {
+          commandApiRef.current?.walkToPoint(wx, wz);
+          showToast("🧭 Đang tự động di chuyển tới điểm đã chọn trên Bản đồ!", 2200);
+        }}
+        onFocusPlayer={(uid) => {
+          setFocusUserId(uid);
+          window.setTimeout(() => setFocusUserId(null), 4000);
+        }}
       />
 
       <CityNpcQuizDialog
@@ -3895,14 +6876,9 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         onClose={() => setPassportOpen(false)}
         onSelectVehicle={(vehId: CityVehicleId, startNow: boolean) => {
           setPassport((prev) => ({ ...prev, selectedVehicle: vehId }));
+          setActiveCraftId(vehId);
           if (startNow && effectiveZone === "city" && !selfSeatedAt) {
-            setIsDriving(true);
-            classroomAudio.play("turbo");
-            const veh = CITY_VEHICLE_BY_ID[vehId];
-            showToast(
-              `${veh.emoji} Đang lái ${veh.name} — WASD / Click để dạo phố!`,
-              2400
-            );
+            handleBoardCraft(vehId);
           }
         }}
         onUnlockVehicle={(vehId: CityVehicleId) => {

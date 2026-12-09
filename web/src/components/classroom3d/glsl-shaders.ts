@@ -146,29 +146,44 @@ export function createViceAtmosphericSkyMaterial(
  */
 export function createGerstnerOceanMaterial(
   timeOfDay: TimeOfDay,
-  beachRadius: number
+  shoreHalfWidth: number,
+  shoreHalfDepth: number = shoreHalfWidth
 ): THREE.ShaderMaterial {
   const isSunset = timeOfDay === "sunset";
   const isNight = timeOfDay === "studio_night";
+  const cornerRadius = Math.min(
+    shoreHalfWidth * 0.34,
+    shoreHalfDepth * 0.34,
+    11.2
+  );
 
   return new THREE.ShaderMaterial({
     transparent: false,
     uniforms: {
       uTime: { value: 0 },
-      uBeachRadius: { value: beachRadius },
+      uOpacity: { value: 1.0 },
+      uShoreHalfSize: {
+        value: new THREE.Vector2(shoreHalfWidth, shoreHalfDepth),
+      },
+      uCornerRadius: { value: cornerRadius },
+      uLagoonColor: {
+        value: new THREE.Color(
+          isNight ? "#1E788F" : isSunset ? "#45D4C6" : "#56E6D6"
+        ),
+      },
       uShallowColor: {
         value: new THREE.Color(
-          isNight ? "#16607C" : isSunset ? "#2FB5B8" : "#35C9D1"
+          isNight ? "#16607C" : isSunset ? "#2AB3BD" : "#28C3D4"
         ),
       },
       uMidOceanColor: {
         value: new THREE.Color(
-          isNight ? "#0E4263" : isSunset ? "#1F7EA3" : "#1B96C4"
+          isNight ? "#0E4263" : isSunset ? "#1D7FA3" : "#188FC2"
         ),
       },
       uDeepColor: {
         value: new THREE.Color(
-          isNight ? "#0A2842" : isSunset ? "#16547D" : "#136C9E"
+          isNight ? "#0A2842" : isSunset ? "#15527C" : "#116699"
         ),
       },
       uFogColor: {
@@ -187,7 +202,10 @@ export function createGerstnerOceanMaterial(
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform float uBeachRadius;
+      uniform float uOpacity;
+      uniform vec2 uShoreHalfSize;
+      uniform float uCornerRadius;
+      uniform vec3 uLagoonColor;
       uniform vec3 uShallowColor;
       uniform vec3 uMidOceanColor;
       uniform vec3 uDeepColor;
@@ -195,28 +213,65 @@ export function createGerstnerOceanMaterial(
 
       varying vec3 vWorldPos;
 
-      void main() {
-        float dist = length(vWorldPos.xz);
+      float sdRoundedBox(vec2 p, vec2 b, float r) {
+        vec2 q = abs(p) - b + r;
+        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+      }
 
-        // Chuyển sắc độ sâu biển êm ái từ bờ cát vàng ra khơi xa (0 nhiễu pixel!)
-        float shallowToMid = smoothstep(uBeachRadius + 1.0, uBeachRadius + 18.0, dist);
-        float midToDeep = smoothstep(uBeachRadius + 16.0, uBeachRadius + 58.0, dist);
-        vec3 col = mix(uShallowColor, uMidOceanColor, shallowToMid);
+      void main() {
+        vec2 p = vWorldPos.xz;
+
+        // Đường bờ biển uốn lượn tự nhiên ôm sát cả 4 bờ cát vàng & 4 mũi đảo bo tròn
+        float organicCurve =
+          sin(p.x * 0.075) * 0.62 +
+          cos(p.y * 0.085) * 0.62 +
+          sin((p.x + p.y) * 0.045) * 0.42;
+        float shoreDist = sdRoundedBox(p, uShoreHalfSize, uCornerRadius) - organicCurve;
+
+        // 4 tầng sắc nước biển nhiệt đới trong vắt từ vịnh cát nông ra khơi xa (0 nhiễu pixel!)
+        float lagoonToShallow = smoothstep(-0.4, 5.8, shoreDist);
+        float shallowToMid = smoothstep(4.8, 22.0, shoreDist);
+        float midToDeep = smoothstep(18.0, 68.0, shoreDist);
+
+        vec3 col = mix(uLagoonColor, uShallowColor, lagoonToShallow);
+        col = mix(col, uMidOceanColor, shallowToMid);
         col = mix(col, uDeepColor, midToDeep);
 
-        // Gợn sóng dài cực êm và chậm (tần số thấp nên KHÔNG BAO GIỜ chớp màn hình)
-        float gentleSwell = sin(dist * 0.42 - uTime * 0.75 + sin(vWorldPos.x * 0.08) * 1.5);
-        col += vec3(0.03, 0.06, 0.07) * gentleSwell * (1.0 - midToDeep * 0.5);
+        // Vân nắng lung linh đáy rạn cát nông (tần số thấp cực êm, 0 chớp nháy ở mọi góc zoom)
+        float reefMask = (1.0 - smoothstep(0.5, 14.5, shoreDist)) * smoothstep(-2.0, 0.2, shoreDist);
+        float c1 = sin(p.x * 0.62 + uTime * 0.65) * cos(p.y * 0.58 - uTime * 0.55);
+        float c2 = sin((p.x - p.y) * 0.46 + uTime * 0.48);
+        float reefCaustic = smoothstep(0.12, 0.88, (c1 + c2) * 0.5 + 0.5);
+        col += vec3(0.11, 0.23, 0.21) * reefCaustic * reefMask * 0.44;
 
-        // 1 dải bọt sóng mềm mại vỗ nhẹ sát mép bãi cát
-        float shoreDist = dist - (uBeachRadius + 2.1);
-        float foamLine = exp(-pow((shoreDist - sin(uTime * 0.9) * 0.35) * 1.6, 2.0));
-        col = mix(col, vec3(0.92, 0.98, 1.0), clamp(foamLine * 0.55, 0.0, 0.6));
+        // Gợn sóng lượn đại dương chậm rãi hướng vào bờ
+        float gentleSwell = sin(shoreDist * 0.46 + uTime * 0.85 + sin(p.x * 0.07 + p.y * 0.07) * 1.35);
+        col += vec3(0.028, 0.056, 0.07) * gentleSwell * (1.0 - midToDeep * 0.55);
 
-        float fogFactor = smoothstep(uBeachRadius + 65.0, uBeachRadius + 145.0, dist);
+        // 2 dải sóng bạc đầu nối tiếp nhau vỗ êm ái vào bờ cát vàng 360°
+        float waveCycle1 = fract(uTime * 0.19);
+        float waveCycle2 = fract(uTime * 0.19 + 0.5);
+        float wavePos1 = mix(6.4, 0.18, waveCycle1);
+        float wavePos2 = mix(6.4, 0.18, waveCycle2);
+        float waveEnv1 = sin(waveCycle1 * 3.14159265);
+        float waveEnv2 = sin(waveCycle2 * 3.14159265);
+
+        float wobble = sin(p.x * 0.21 + uTime * 0.65) * 0.22 + cos(p.y * 0.23 - uTime * 0.6) * 0.22;
+        float surf1 = exp(-pow((shoreDist - wavePos1 + wobble) * 1.22, 2.0)) * waveEnv1;
+        float surf2 = exp(-pow((shoreDist - wavePos2 - wobble * 0.8) * 1.22, 2.0)) * waveEnv2;
+
+        // Viền bọt trắng mịn liếm sát mép cát ướt
+        float swashPos = 0.22 + sin(uTime * 1.05 + p.x * 0.14 + p.y * 0.14) * 0.26;
+        float swashFoam = exp(-pow((shoreDist - swashPos) * 1.85, 2.0)) * 0.72;
+
+        float totalFoam = clamp((surf1 + surf2) * 0.54 + swashFoam, 0.0, 0.84);
+        totalFoam *= smoothstep(-1.4, -0.1, shoreDist) * (1.0 - smoothstep(7.0, 9.5, shoreDist));
+        col = mix(col, vec3(0.95, 0.99, 1.0), totalFoam);
+
+        float fogFactor = smoothstep(72.0, 168.0, max(shoreDist, 0.0));
         col = mix(col, uFogColor, fogFactor);
 
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, uOpacity);
       }
     `,
   });

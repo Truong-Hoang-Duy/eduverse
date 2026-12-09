@@ -1,12 +1,32 @@
 import { ARCADE_MACHINES } from "./arcade-machines";
 import {
+  CITY_FLEET_BY_ID,
+  CITY_HARBOR_DOCKS,
+  type CityFleetCraftId,
+} from "./city-fleet";
+import {
+  GRABBABLE_PROP_META,
+  type GrabbablePropEntity,
+} from "./city-grabbables";
+import {
   CITY_ARCHITECTURAL_WALL_COLLIDERS,
   CITY_BUS_STOPS,
   CITY_DOORS,
   CITY_NPC_PEDESTRIANS,
   computeNpcTransformAtTime,
   type CityDoorId,
+  type CityShuttleState,
 } from "./city-life";
+import {
+  CITY_BUILDING_ELEVATORS,
+  CITY_INDOOR_STORES,
+  CITY_PERIMETER_FENCE_COLLIDERS,
+  GROUND_FLOOR_NEW_BUILDING_COLLIDERS,
+  MULTI_FLOOR_BUILDING_SEATS,
+} from "./city-buildings";
+import {
+  CITY_FOOD_STALLS,
+} from "./city-street-food";
 import { getDeskStationByIndex, type DeskStationId } from "./desk-stations";
 import type {
   AABB,
@@ -30,7 +50,7 @@ export interface ZoneBounds {
 }
 
 export const ZONE_BOUNDS: Record<RoomZone, ZoneBounds> = {
-  city: { minX: -54.0, maxX: 54.0, minZ: -44.0, maxZ: 44.0 },
+  city: { minX: -116.0, maxX: 116.0, minZ: -92.0, maxZ: 92.0 },
   classroom: { minX: -12.4, maxX: 12.4, minZ: -9.8, maxZ: 9.8 },
   arcade: { minX: -12.8, maxX: 12.8, minZ: -9.8, maxZ: 9.8 },
   walking_park: { minX: -17.6, maxX: 17.6, minZ: -13.2, maxZ: 13.2 },
@@ -186,6 +206,13 @@ export const CITY_LANDMARKS = {
   photoBooth: { x: -23.0, y: 0, z: 35.5 } as Vec3,
   soccerBoard: { x: 0, y: 0, z: 14.0 } as Vec3,
   poolBar: { x: 46.5, y: 0, z: 33.5 } as Vec3,
+  basketballBoard: { x: -62.5, y: 0, z: -20.0 } as Vec3,
+  racquetBoard: { x: -62.5, y: 0, z: 20.0 } as Vec3,
+  carnivalHub: { x: 0.0, y: 0, z: -48.5 } as Vec3,
+  kartHub: { x: 60.5, y: 0, z: -18.0 } as Vec3,
+  beachVolleyballBoard: { x: 60.5, y: 0, z: 34.0 } as Vec3,
+  nightMarketStall: { x: 34.0, y: 0, z: 50.0 } as Vec3,
+  observatoryDome: { x: -60.0, y: 0, z: 52.5 } as Vec3,
 } as const;
 
 export interface CityDistrictMeta {
@@ -201,66 +228,165 @@ export interface CityDistrictMeta {
 export const CITY_DISTRICTS: CityDistrictMeta[] = [
   {
     id: "central_plaza",
-    emoji: "🏙️",
-    shortLabel: "Quảng trường",
-    label: "Quảng trường Trung tâm",
-    desc: "Ngã tư Đại lộ · Đài phun nước Ước nguyện · Gọi xe [V]",
+    emoji: "⛲",
+    shortLabel: "Quảng Trường",
+    label: "Quảng Trường Đài Phun Nước Trung Tâm",
+    desc: "Ngã tư Đại lộ Trung tâm · Tung xu ước nguyện · Gọi xe [V]",
     accentHex: "#0EA5E9",
     spawn: { x: 0, z: 5.8, yaw: Math.PI },
   },
   {
     id: "academy",
     emoji: "🏫",
-    shortLabel: "Học viện",
-    label: "Tòa Học viện · Thư viện · Lab AI",
-    desc: "Mở cửa kính [E] · 16 Máy tính VS Code · Bảng trắng · Robot AI",
+    shortLabel: "Trường Học",
+    label: "Trường Học CodeLuma · Thư Viện & Phòng Lab AI",
+    desc: "16 Máy tính VS Code · Bảng trắng 3D · Tủ sách & Robot AI",
     accentHex: "#2B8A9C",
     spawn: { x: -24.0, z: -7.1, yaw: Math.PI },
   },
   {
+    id: "shopping_mall",
+    emoji: "🏬",
+    shortLabel: "Trung Tâm TM",
+    label: "Trung Tâm Thương Mại 2 Tầng CodeLuma Plaza",
+    desc: "Đi vào trong · Thang cuốn & Thang máy · LumaStore, Thời trang & Rạp phim Tầng 2",
+    accentHex: "#EC4899",
+    spawn: { x: 65.0, z: -39.2, yaw: Math.PI },
+  },
+  {
+    id: "highrise_tower",
+    emoji: "🏙️",
+    shortLabel: "Tòa Cao Tầng",
+    label: "Tòa Tháp Cao Tầng 3 Tầng CodeLuma SkyTower",
+    desc: "Đi cầu thang bộ & Thang máy kính · Văn phòng Tầng 2 · Sân thượng Skydeck Tầng 3",
+    accentHex: "#0EA5E9",
+    spawn: { x: -71.0, z: -39.2, yaw: Math.PI },
+  },
+  {
+    id: "food_street",
+    emoji: "🍜",
+    shortLabel: "Phố Ẩm Thực",
+    label: "Phố Ẩm Thực Việt Nam (Phở · Bánh Mì · Bún Chả)",
+    desc: "Phố gạch đỏ đèn lồng · Phở bò, Bánh mì Sài Gòn, Nước mía, Chè Huế",
+    accentHex: "#EF4444",
+    spawn: { x: 35.5, z: 71.5, yaw: 0 },
+  },
+  {
+    id: "street_vendor_lane",
+    emoji: "🚲",
+    shortLabel: "Phố Hàng Rong",
+    label: "Phố Hàng Rong & Quà Vặt Tuổi Thơ",
+    desc: "Gánh Bắp nướng mỡ hành · Bánh tráng trộn · Cá viên chiên · Xe kem dạo",
+    accentHex: "#F59E0B",
+    spawn: { x: -91.5, z: 10.0, yaw: -Math.PI / 2 },
+  },
+  {
+    id: "sakura_book_alley",
+    emoji: "🏮",
+    shortLabel: "Phố Đèn Lồng",
+    label: "Phố Đèn Lồng · Hoa Anh Đào & Bánh Bao Nóng",
+    desc: "Con phố đá xanh rợp hoa đào · Bánh bao xửng tre, Takoyaki & Sách",
+    accentHex: "#EC4899",
+    spawn: { x: 91.5, z: -12.0, yaw: Math.PI / 2 },
+  },
+  {
+    id: "coastal_food_promenade",
+    emoji: "🥐",
+    shortLabel: "Phố Xe Đồ Ăn",
+    label: "Phố Xe Đồ Ăn Lưu Động Pastel Bờ Bắc",
+    desc: "Dãy xe Food-Truck Burger, Bánh Crepe, Trà đào & Đèn dây ngắm biển",
+    accentHex: "#38BDF8",
+    spawn: { x: -44.0, z: -71.5, yaw: Math.PI },
+  },
+  {
     id: "arcade_downtown",
     emoji: "🕹️",
-    shortLabel: "Phố Game & Cafe",
-    label: "Cyber Arcade & Cafe Góc Phố",
-    desc: "Cửa trượt tự động [E] · 8 Máy thùng 3D · Cafe & Trà sữa",
+    shortLabel: "Khu Trò Chơi",
+    label: "Khu Trò Chơi Điện Tử & Quán Trà Sữa",
+    desc: "8 Máy thùng 3D · Kho 24 Game · Đấu 1v1 · Cafe & Trà sữa",
     accentHex: "#EC4899",
     spawn: { x: 21.0, z: -7.1, yaw: Math.PI },
   },
   {
     id: "expo_stage",
     emoji: "🚀",
-    shortLabel: "Triển lãm",
-    label: "Phố Triển lãm & Sân khấu Demo",
-    desc: "Mở cổng triển lãm [E] · Sản phẩm 3D · Sân khấu Demo Day",
+    shortLabel: "Khu Triển Lãm",
+    label: "Khu Triển Lãm Sản Phẩm & Sân Khấu Demo",
+    desc: "Gian hàng chơi thử Live · Bình chọn Oscar · Sân khấu thuyết trình",
     accentHex: "#F59E0B",
     spawn: { x: 43.5, z: -7.1, yaw: Math.PI },
   },
   {
     id: "central_park",
     emoji: "🌳",
-    shortLabel: "Công viên",
-    label: "Công viên · Hồ Koi · Cắm trại",
-    desc: "Đàn Guitar Picnic · Xe kem · Xích đu · Hồ cá Koi · Photo Booth",
+    shortLabel: "Công Viên Hồ Koi",
+    label: "Công Viên Cây Xanh & Hồ Cá Koi",
+    desc: "Đàn Guitar Picnic · Xe kem · Xích đu · Hồ cá Koi · Chụp ảnh lớp",
     accentHex: "#10B981",
     spawn: { x: -25.0, z: 8.2, yaw: 0 },
   },
   {
     id: "soccer_stadium",
     emoji: "⚽",
-    shortLabel: "Sân bóng 3-5-7",
-    label: "Sân Vận Động Bóng Đá 3-5-7",
-    desc: "Mở cổng sân bóng [E] · Sút xa [F] · Sút phạt 3-5-7 điểm",
+    shortLabel: "Sân Bóng Đá",
+    label: "Sân Vận Động Bóng Đá",
+    desc: "Mở cổng sân bóng [E] · Sút xa [F] · Đá giao hữu & Sút phạt đền",
     accentHex: "#22C55E",
     spawn: { x: 0, z: 10.6, yaw: 0 },
   },
   {
     id: "beach_pool",
     emoji: "🏊",
-    shortLabel: "Hồ bơi Biển",
-    label: "Hồ Bơi Resort Bờ Biển & Cầu Cảng",
-    desc: "Cổng gỗ Resort [E] · Bơi 4 làn · Cầu nhảy lò xo · Cầu cảng biển",
+    shortLabel: "Hồ Bơi Biển",
+    label: "Hồ Bơi Bờ Biển & Quầy Dừa Tươi",
+    desc: "Hồ bơi 4 làn mát lạnh · Cầu nhảy lò xo · Bãi Tắm Cát Vàng",
     accentHex: "#06B6D4",
     spawn: { x: 26.0, z: 8.1, yaw: 0 },
+  },
+  {
+    id: "sports_complex",
+    emoji: "🏀",
+    shortLabel: "Sân Bóng Rổ",
+    label: "Sân Bóng Rổ 3x3 · Cầu Lông & Pickleball",
+    desc: "Ném bóng rổ 3D trực tiếp vào rổ · Sân Đôi Cầu lông & Pickleball",
+    accentHex: "#F97316",
+    spawn: { x: -57.5, z: 0.0, yaw: -Math.PI / 2 },
+  },
+  {
+    id: "carnival_park",
+    emoji: "🎡",
+    shortLabel: "Khu Đu Quay",
+    label: "Khu Vui Chơi Đu Quay Ngựa Gỗ & Bạt Nhún",
+    desc: "Vòng quay Ngựa gỗ 3D · Xe điện đụng · 3 Bạt nhún bật siêu cao",
+    accentHex: "#F43F5E",
+    spawn: { x: 0.0, z: -44.8, yaw: Math.PI },
+  },
+  {
+    id: "skate_kart_park",
+    emoji: "🏎️",
+    shortLabel: "Trường Đua Xe",
+    label: "Trường Đua Xe F1 & Sân Trượt Ván",
+    desc: "Đua xe F1 nhiều người · Dải tăng tốc Turbo · Lòng chảo Skatepark",
+    accentHex: "#EAB308",
+    spawn: { x: 57.5, z: -6.5, yaw: Math.PI / 2 },
+  },
+  {
+    id: "marina_market",
+    emoji: "⚓",
+    shortLabel: "Bến Du Thuyền",
+    label: "Bến Du Thuyền · Tàu Ngầm & Bóng Chuyền Biển",
+    desc: "Hạ thủy Du thuyền, Tàu ngầm [B] · Ra Hoàng Sa – Trường Sa · Bóng chuyền",
+    accentHex: "#FB923C",
+    spawn: { x: 60.0, z: 82.0, yaw: 0 },
+  },
+  {
+    id: "observatory_hill",
+    emoji: "🔭",
+    shortLabel: "Đồi Thiên Văn",
+    label: "Đồi Thiên Văn Vũ Trụ · Lửa Trại & Trực Thăng",
+    desc: "Kính viễn vọng ngắm 6 Hành tinh · Lửa trại · Cất cánh Trực thăng",
+    accentHex: "#818CF8",
+    spawn: { x: -46.0, z: 45.2, yaw: 0 },
   },
 ];
 
@@ -319,6 +445,34 @@ export function getZoneJumpPads(zone: RoomZone): JumpPad[] {
         radius: 1.15,
         launchVy: 13.0,
       },
+      {
+        id: "city-trampoline-1",
+        x: 19.5,
+        z: -56.0,
+        radius: 1.45,
+        launchVy: 15.2,
+      },
+      {
+        id: "city-trampoline-2",
+        x: 24.0,
+        z: -56.0,
+        radius: 1.45,
+        launchVy: 15.6,
+      },
+      {
+        id: "city-trampoline-3",
+        x: 28.5,
+        z: -56.0,
+        radius: 1.45,
+        launchVy: 15.2,
+      },
+      {
+        id: "city-skate-pad",
+        x: 71.0,
+        z: 14.0,
+        radius: 1.35,
+        launchVy: 14.2,
+      },
     ];
   }
   if (zone === "swimming_pool") {
@@ -334,6 +488,13 @@ export function getZoneSpeedStrips(zone: RoomZone): SpeedBoostStrip[] {
   if (zone === "arena") return SPEED_BOOST_STRIPS;
   if (zone === "playground") {
     return [{ id: "pg-boost", x: 1.4, z: -2.2, width: 1.5, length: 3.0 }];
+  }
+  if (zone === "city") {
+    return [
+      { id: "city-kart-boost-1", x: 64.5, z: -21.0, width: 2.2, length: 4.2 },
+      { id: "city-kart-boost-2", x: 79.5, z: -21.0, width: 2.2, length: 4.2 },
+      { id: "city-bumper-boost", x: 0.0, z: -56.0, width: 2.6, length: 3.8 },
+    ];
   }
   return [];
 }
@@ -1006,6 +1167,221 @@ export function buildZoneLayout(
         yaw,
       });
     });
+
+    // 7) KHU LIÊN HỢP THỂ THAO PHÍA TÂY (BÓNG RỔ 3x3 · CẦU LÔNG · PICKLEBALL)
+    colliders.push(
+      {
+        id: "city-bball-hoop-n",
+        minX: -72.8,
+        maxX: -71.2,
+        minZ: -32.6,
+        maxZ: -31.2,
+      },
+      {
+        id: "city-bball-hoop-s",
+        minX: -72.8,
+        maxX: -71.2,
+        minZ: -8.8,
+        maxZ: -7.4,
+      },
+      {
+        id: "city-racquet-net-1",
+        minX: -80.2,
+        maxX: -73.0,
+        minZ: 19.7,
+        maxZ: 20.3,
+      },
+      {
+        id: "city-racquet-net-2",
+        minX: -71.0,
+        maxX: -64.0,
+        minZ: 19.7,
+        maxZ: 20.3,
+      }
+    );
+    [-23.5, -16.5].forEach((bz, idx) => {
+      seats.push({
+        id: `seat-bball-${idx + 1}`,
+        kind: "audience",
+        label: `Khán Đài Sân Bóng Rổ 3x3 · Ghế ${idx + 1}`,
+        x: -82.2,
+        y: 0.15,
+        z: bz,
+        yaw: Math.PI / 2,
+      });
+    });
+    [14.0, 26.0].forEach((rz, idx) => {
+      seats.push({
+        id: `seat-racquet-${idx + 1}`,
+        kind: "audience",
+        label: `Ghế Nghỉ Sân Cầu Lông & Pickleball #${idx + 1}`,
+        x: -82.2,
+        y: 0.1,
+        z: rz,
+        yaw: Math.PI / 2,
+      });
+    });
+
+    // 8) KHU VUI CHƠI CARNIVAL PHÍA BẮC (VÒNG QUAY NGỰA GỖ · XE ĐIỆN ĐỤNG · BẠT NHÚN)
+    colliders.push({
+      id: "city-carousel-core",
+      minX: -24.2,
+      maxX: -21.8,
+      minZ: -57.2,
+      maxZ: -54.8,
+    });
+    [-13.5, 11.5].forEach((cx, idx) => {
+      seats.push({
+        id: `seat-carnival-${idx + 1}`,
+        kind: "sofa",
+        label: `Ghế Thư Giãn Khu Vui Chơi Carnival #${idx + 1}`,
+        x: cx,
+        y: 0,
+        z: -50.2,
+        yaw: 0,
+      });
+    });
+
+    // 9) KHU GO-KART & SKATEPARK PHÍA ĐÔNG + BÓNG CHUYỀN BÃI BIỂN & PHỐ ĐÊM ẨM THỰC PHÍA ĐÔNG-NAM
+    colliders.push(
+      {
+        id: "city-kart-island",
+        minX: 67.5,
+        maxX: 76.5,
+        minZ: -26.5,
+        maxZ: -15.5,
+      },
+      {
+        id: "city-beach-volley-net",
+        minX: 63.0,
+        maxX: 79.0,
+        minZ: 33.7,
+        maxZ: 34.3,
+      },
+      {
+        id: "city-observatory-dome",
+        minX: -70.3,
+        maxX: -61.7,
+        minZ: 50.2,
+        maxZ: 58.8,
+      },
+      {
+        id: "city-photobooth-wall",
+        minX: CITY_LANDMARKS.photoBooth.x - 3.2,
+        maxX: CITY_LANDMARKS.photoBooth.x + 3.2,
+        minZ: CITY_LANDMARKS.photoBooth.z - 1.75,
+        maxZ: CITY_LANDMARKS.photoBooth.z - 1.25,
+      },
+      // Thành sân Xe Điện Đụng (chừa cổng Nam rộng 4.4m tại x ∈ [-2.2..2.2], z = -50.4)
+      { id: "city-bumper-north", minX: -7.95, maxX: 7.95, minZ: -61.9, maxZ: -61.3 },
+      { id: "city-bumper-west", minX: -8.0, maxX: -7.45, minZ: -61.8, maxZ: -50.2 },
+      { id: "city-bumper-east", minX: 7.45, maxX: 8.0, minZ: -61.8, maxZ: -50.2 },
+      { id: "city-bumper-south-l", minX: -7.95, maxX: -2.2, minZ: -50.7, maxZ: -50.1 },
+      { id: "city-bumper-south-r", minX: 2.2, maxX: 7.95, minZ: -50.7, maxZ: -50.1 },
+      {
+        id: "city-campfire-pit",
+        minX: -37.2,
+        maxX: -34.8,
+        minZ: 52.8,
+        maxZ: 55.2,
+      }
+    );
+    [28.0, 39.0].forEach((mx, idx) => {
+      seats.push({
+        id: `seat-market-${idx + 1}`,
+        kind: "sofa",
+        label: `Bàn Phố Đêm Ẩm Thực Ven Biển #${idx + 1}`,
+        x: mx,
+        y: 0,
+        z: 55.5,
+        yaw: Math.PI,
+      });
+    });
+    [
+      [-39.2, 54.0, Math.PI / 2],
+      [-32.8, 54.0, -Math.PI / 2],
+      [-36.0, 57.2, Math.PI],
+    ].forEach(([lx, lz, lyaw], idx) => {
+      seats.push({
+        id: `seat-campfire-${idx + 1}`,
+        kind: "sofa",
+        label: `Ghế Khúc Gỗ Quây Quần Lửa Trại #${idx + 1}`,
+        x: lx,
+        y: 0.05,
+        z: lz,
+        yaw: lyaw,
+      });
+    });
+
+    // Bàn ghế đẩu vỉa hè & bàn ăn ngoài trời dọc 4 Con Phố Mới (ngồi ăn cùng nhóm bạn!)
+    [
+      { x: 30.5, z: 73.2, yaw: 0, label: "Bàn Vỉa Hè Phố Ẩm Thực #1" },
+      { x: 40.2, z: 73.2, yaw: 0, label: "Bàn Vỉa Hè Phố Ẩm Thực #2" },
+      { x: 50.0, z: 73.2, yaw: 0, label: "Bàn Vỉa Hè Phố Ẩm Thực #3" },
+      { x: -93.5, z: -17.0, yaw: -Math.PI / 2, label: "Ghế Đẩu Phố Hàng Rong #1" },
+      { x: -93.5, z: 23.5, yaw: -Math.PI / 2, label: "Ghế Đẩu Phố Hàng Rong #2" },
+      { x: 93.5, z: -17.0, yaw: Math.PI / 2, label: "Ghế Đá Hoa Đào Phố Đèn Lồng" },
+      { x: -38.0, z: -74.0, yaw: Math.PI, label: "Bàn Picnic Phố Xe Đồ Ăn Bắc #1" },
+      { x: 32.0, z: -74.0, yaw: Math.PI, label: "Bàn Picnic Phố Xe Đồ Ăn Bắc #2" },
+    ].forEach((fs, idx) => {
+      seats.push({
+        id: `seat-food-${idx + 1}`,
+        kind: "sofa",
+        label: fs.label,
+        x: fs.x,
+        y: 0,
+        z: fs.z,
+        yaw: fs.yaw,
+      });
+    });
+
+    // 8) BỜ RÀO TƯỜNG KHUÔN VIÊN, TRUNG TÂM THƯƠNG MẠI 2 TẦNG, TÒA CAO ỐC 3 TẦNG, CỬA HÀNG 24/7 & CÁC TIỆM ĐỒ ĂN
+    colliders.push(
+      ...CITY_PERIMETER_FENCE_COLLIDERS,
+      ...GROUND_FLOOR_NEW_BUILDING_COLLIDERS,
+      // 4 Cửa tiệm Phố Đêm Ven Biển (x = 26, 31.5, 37, 42.5, z = 50.2)
+      ...[26.0, 31.5, 37.0, 42.5].map((sx, idx) => ({
+        id: `col-night-stall-${idx + 1}`,
+        minX: sx - 1.75,
+        maxX: sx + 1.75,
+        minZ: 49.35,
+        maxZ: 51.05,
+      })),
+      // 13 Cửa tiệm Đồ ăn & Xe Food-Truck dọc 4 Tuyến Phố Mới (đứng trước quầy để mua, không đi xuyên quầy!)
+      ...CITY_FOOD_STALLS.map((stall) => {
+        const isEW = Math.abs(Math.cos(stall.yaw)) > 0.5;
+        const halfW = stall.style === "food_truck" ? 2.8 : 1.95;
+        const halfD = stall.style === "food_truck" ? 1.35 : 1.05;
+        return {
+          id: `col-${stall.id}`,
+          minX: stall.x - (isEW ? halfW : halfD),
+          maxX: stall.x + (isEW ? halfW : halfD),
+          minZ: stall.z - (isEW ? halfD : halfW),
+          maxZ: stall.z + (isEW ? halfD : halfW),
+        };
+      })
+    );
+    seats.push(
+      ...MULTI_FLOOR_BUILDING_SEATS,
+      {
+        id: "seat-bakery-1",
+        kind: "sofa",
+        label: "Bàn Trà Chiều Tiệm Bánh Pháp #1",
+        x: -15.8,
+        y: 0,
+        z: 66.2,
+        yaw: 0,
+      },
+      {
+        id: "seat-bakery-2",
+        kind: "sofa",
+        label: "Bàn Trà Chiều Tiệm Bánh Pháp #2",
+        x: -11.8,
+        y: 0,
+        z: 66.2,
+        yaw: 0,
+      }
+    );
 
     return { zone, bounds, desks, seats, expoBooths, colliders };
   }
@@ -1705,7 +2081,35 @@ export function circleIntersectsAABB(
   return dx * dx + dz * dz < radius * radius;
 }
 
-/** Giải va chạm AABB tách trục X/Z mượt mà theo biên của từng khu vực. */
+function sweptCircleIntersectsAABB(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  radius: number,
+  box: AABB
+): boolean {
+  if (circleIntersectsAABB(bx, bz, radius, box)) return true;
+  const dist = Math.hypot(bx - ax, bz - az);
+  if (dist <= 0.2) return false;
+  const samples = Math.min(48, Math.ceil(dist / 0.16));
+  for (let i = 1; i < samples; i += 1) {
+    const t = i / samples;
+    if (
+      circleIntersectsAABB(
+        ax + (bx - ax) * t,
+        az + (bz - az) * t,
+        radius,
+        box
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Giải va chạm AABB tách trục X/Z mượt mà + chống đi xuyên tường mỏng (Swept Circle) ở mọi tốc độ. */
 export function resolveCollision(
   prevX: number,
   prevZ: number,
@@ -1725,15 +2129,31 @@ export function resolveCollision(
   );
 
   let finalX = clampedX;
-  for (const box of colliders) {
-    if (circleIntersectsAABB(finalX, prevZ, radius, box)) {
-      finalX = prevX;
-      break;
+  if (!circleIntersectsAABB(prevX, prevZ, radius * 0.92, { id: "", minX: 1e9, maxX: 1e9, minZ: 1e9, maxZ: 1e9 })) {
+    for (const box of colliders) {
+      if (
+        !circleIntersectsAABB(prevX, prevZ, radius * 0.98, box) &&
+        sweptCircleIntersectsAABB(prevX, prevZ, finalX, prevZ, radius, box)
+      ) {
+        finalX = prevX;
+        break;
+      }
+      if (circleIntersectsAABB(finalX, prevZ, radius, box)) {
+        finalX = prevX;
+        break;
+      }
     }
   }
 
   let finalZ = clampedZ;
   for (const box of colliders) {
+    if (
+      !circleIntersectsAABB(finalX, prevZ, radius * 0.98, box) &&
+      sweptCircleIntersectsAABB(finalX, prevZ, finalX, finalZ, radius, box)
+    ) {
+      finalZ = prevZ;
+      break;
+    }
     if (circleIntersectsAABB(finalX, finalZ, radius, box)) {
       finalZ = prevZ;
       break;
@@ -1823,16 +2243,20 @@ export function getInitialSpawnPoint(
 export interface CityInteractableContext {
   openDoors?: Partial<Record<CityDoorId, boolean>>;
   elapsedSec?: number;
+  shuttles?: CityShuttleState[];
+  grabbables?: GrabbablePropEntity[];
+  npcLivePositions?: { id: string; x: number; z: number }[];
 }
 
 /** Tìm vật thể gần nhất nhân vật có thể tương tác bằng phím E trong khu vực hiện tại. */
 export function findNearestInteractable(
-  pos: { x: number; z: number },
+  pos: { x: number; y?: number; z: number },
   layout: ClassroomLayout,
   maxDistance: number = 2.6,
   cityContext?: CityInteractableContext
 ): InteractableHint | null {
   let best: InteractableHint | null = null;
+  const playerY = pos.y ?? 0;
 
   const consider = (hint: InteractableHint, customMax: number = maxDistance) => {
     if (hint.distance <= customMax && (!best || hint.distance < best.distance)) {
@@ -1841,7 +2265,7 @@ export function findNearestInteractable(
   };
 
   for (const booth of layout.expoBooths) {
-    if (!booth.projectId) continue;
+    if (!booth.projectId || playerY > 2.0) continue;
     const frontZ = booth.z + (booth.yaw === 0 ? 1.5 : -1.5);
     const dist = Math.hypot(pos.x - booth.x, pos.z - frontZ);
     consider({
@@ -1854,6 +2278,7 @@ export function findNearestInteractable(
   }
 
   for (const seat of layout.seats) {
+    if (Math.abs(playerY - seat.y) > 1.8) continue;
     const dist = Math.hypot(pos.x - seat.x, pos.z - seat.z);
     consider({
       kind: "seat",
@@ -1972,7 +2397,7 @@ export function findNearestInteractable(
       {
         kind: "soccer_board",
         id: "city-soccer-board",
-        label: "Mở Sân Đá Banh 3-5-7 & Mini-Game Sút Phạt 11m ⚽",
+        label: "Mở Bảng Sân Bóng Đá & Sút Luân Lưu 11m ⚽",
         x: CITY_LANDMARKS.soccerBoard.x,
         z: CITY_LANDMARKS.soccerBoard.z - 1.65,
       },
@@ -1983,15 +2408,146 @@ export function findNearestInteractable(
         x: CITY_LANDMARKS.poolBar.x,
         z: CITY_LANDMARKS.poolBar.z - 1.75,
       },
+      {
+        kind: "city_venue",
+        id: "basketball_court",
+        label: "Thi Ném Bóng Rổ 3x3 Đường Phố & Úp Rổ 🏀",
+        x: CITY_LANDMARKS.basketballBoard.x + 1.4,
+        z: CITY_LANDMARKS.basketballBoard.z,
+      },
+      {
+        kind: "city_venue",
+        id: "racquet_court",
+        label: "Thi Đấu Cầu Lông & Pickleball Phản Xạ 🏸",
+        x: CITY_LANDMARKS.racquetBoard.x + 1.4,
+        z: CITY_LANDMARKS.racquetBoard.z,
+      },
+      {
+        kind: "city_venue",
+        id: "carnival_hub",
+        label: "Vào Khu Vui Chơi Carnival · Xe Điện Đụng & Vòng Quay 🎡",
+        x: CITY_LANDMARKS.carnivalHub.x,
+        z: CITY_LANDMARKS.carnivalHub.z + 1.6,
+      },
+      {
+        kind: "city_venue",
+        id: "kart_circuit",
+        label: "Đua Go-Kart Bấm Giờ Time-Trial & Sàn Trượt Skatepark 🏎️",
+        x: CITY_LANDMARKS.kartHub.x - 1.4,
+        z: CITY_LANDMARKS.kartHub.z,
+      },
+      {
+        kind: "city_venue",
+        id: "beach_volleyball",
+        label: "Thi Đấu Bóng Chuyền Bãi Biển 2v2 🏐",
+        x: CITY_LANDMARKS.beachVolleyballBoard.x - 1.4,
+        z: CITY_LANDMARKS.beachVolleyballBoard.z,
+      },
+      {
+        kind: "city_venue",
+        id: "night_market",
+        label: "Thưởng thức Ẩm Thực Phố Đêm Ven Biển 🍢",
+        x: CITY_LANDMARKS.nightMarketStall.x,
+        z: CITY_LANDMARKS.nightMarketStall.z - 1.6,
+      },
+      {
+        kind: "city_venue",
+        id: "observatory_hub",
+        label: "Ngắm Kính Viễn Vọng Vũ Trụ tại Đài Thiên Văn 🔭",
+        x: CITY_LANDMARKS.observatoryDome.x + 1.6,
+        z: CITY_LANDMARKS.observatoryDome.z - 1.2,
+      },
+      ...CITY_HARBOR_DOCKS.map((dock) => {
+        const craft = CITY_FLEET_BY_ID[dock.featuredCraftId];
+        return {
+          kind: "fleet_craft" as const,
+          id: dock.featuredCraftId,
+          label: `Hạ thủy & Cầm lái ${craft.emoji} ${craft.name} ra Biển lớn!`,
+          x: dock.landX,
+          z: dock.landZ,
+        };
+      }),
+      {
+        kind: "fleet_craft",
+        id: "sailboat" as CityFleetCraftId,
+        label: "Hạ thủy & Cầm lái ⛵ Thuyền Buồm Gió Biển Hải Âu ra khơi!",
+        x: 59.5,
+        z: 88.5,
+      },
+      {
+        kind: "fleet_craft",
+        id: "metro_train" as CityFleetCraftId,
+        label: "Lên buồng lái 🚆 Tàu Điện CodeLuma Express chạy xuyên thành phố!",
+        x: -14.0,
+        z: -45.2,
+      },
+      {
+        kind: "fleet_craft",
+        id: "mini_copter" as CityFleetCraftId,
+        label: "Cất cánh 🚁 Trực Thăng Mini SkyCopter bay ngắm toàn Đảo & Biển!",
+        x: -77.5,
+        z: 54.5,
+      },
+      {
+        kind: "fleet_craft",
+        id: "hover_ufo" as CityFleetCraftId,
+        label: "Lên lái 🛸 Đĩa Bay Đệm Từ Lưỡng Cư UFO (chạy cả Phố & Biển)!",
+        x: -77.5,
+        z: 47.0,
+      },
+      {
+        kind: "fleet_craft",
+        id: "f1_kart" as CityFleetCraftId,
+        label: "Nhảy lên 🏁 Xe Đua Công Thức Go-Kart F1!",
+        x: 64.5,
+        z: -14.0,
+      },
+      ...CITY_FOOD_STALLS.map((stall) => ({
+        kind: "street_food_stall" as const,
+        id: stall.id,
+        label: `${stall.emoji} Mua đồ ăn tại ${stall.name}`,
+        x: stall.x + Math.sin(stall.yaw) * 1.4,
+        z: stall.z + Math.cos(stall.yaw) * 1.4,
+      })),
     ];
 
-    for (const item of cityChecks) {
-      consider({
-        kind: item.kind,
-        id: item.id,
-        label: item.label,
-        distance: Math.hypot(pos.x - item.x, pos.z - item.z),
-      });
+    if (playerY <= 2.0) {
+      for (const item of cityChecks) {
+        consider({
+          kind: item.kind,
+          id: item.id,
+          label: item.label,
+          distance: Math.hypot(pos.x - item.x, pos.z - item.z),
+        });
+      }
+    }
+
+    // Thang máy kính đa tầng (dùng được ở cả Tầng 1, Tầng 2 và Tầng 3 Sân thượng!)
+    for (const elev of CITY_BUILDING_ELEVATORS) {
+      const dist = Math.hypot(pos.x - elev.x, pos.z - (elev.z + 1.4));
+      consider(
+        {
+          kind: "building_elevator",
+          id: elev.id,
+          label: `🛗 Bấm Thang Máy Kính · ${elev.buildingName}`,
+          distance: dist,
+        },
+        3.2
+      );
+    }
+
+    // Các cửa hàng trong Trung Tâm Thương Mại, Tòa Cao Tầng & Cửa Hàng 24/7 theo đúng tầng hiện tại
+    for (const store of CITY_INDOOR_STORES) {
+      if (Math.abs(playerY - store.floorY) > 1.9) continue;
+      consider(
+        {
+          kind: "mall_store",
+          id: store.id,
+          label: `${store.emoji} Ghé ${store.name}`,
+          distance: Math.hypot(pos.x - store.x, pos.z - store.z),
+        },
+        3.5
+      );
     }
 
     const openDoors = cityContext?.openDoors;
@@ -2009,8 +2565,12 @@ export function findNearestInteractable(
     }
 
     const elapsedSec = cityContext?.elapsedSec ?? 0;
+    const liveNpcMap = new Map(
+      (cityContext?.npcLivePositions ?? []).map((n) => [n.id, n])
+    );
     for (const npc of CITY_NPC_PEDESTRIANS) {
-      const npcPos = computeNpcTransformAtTime(npc, elapsedSec);
+      const livePos = liveNpcMap.get(npc.id);
+      const npcPos = livePos ?? computeNpcTransformAtTime(npc, elapsedSec);
       consider(
         {
           kind: "city_npc",
@@ -2039,6 +2599,42 @@ export function findNearestInteractable(
         },
         2.7
       );
+    }
+
+    if (cityContext?.shuttles) {
+      for (const s of cityContext.shuttles) {
+        if (s.speed <= 2.6) {
+          const edgeDist = Math.max(
+            0.2,
+            Math.hypot(pos.x - s.x, pos.z - s.z) - 1.35
+          );
+          consider(
+            {
+              kind: "city_shuttle",
+              id: s.id,
+              label: `Lên ${s.name} tới trạm kế tiếp 🚌`,
+              distance: edgeDist,
+            },
+            2.3
+          );
+        }
+      }
+    }
+
+    if (cityContext?.grabbables) {
+      for (const prop of cityContext.grabbables) {
+        if (prop.heldByUserId) continue;
+        const meta = GRABBABLE_PROP_META[prop.kind];
+        consider(
+          {
+            kind: "grabbable_prop",
+            id: prop.id,
+            label: `Cầm ${meta.emoji} ${meta.label} ✋`,
+            distance: Math.hypot(pos.x - prop.x, pos.z - prop.z),
+          },
+          2.35
+        );
+      }
     }
   }
 
@@ -2143,7 +2739,7 @@ export function findNearestInteractable(
     consider({
       kind: "soccer_board",
       id: "soccer-tactics-board",
-      label: "Mở Sân Đá Banh 3-5-7 & Mini-Game Sút Phạt 11m ⚽",
+      label: "Mở Bảng Sân Bóng Đá & Sút Luân Lưu 11m ⚽",
       distance: boardDist,
     });
   }
@@ -2243,7 +2839,9 @@ export function assignFocusSeatForUser(
   if (role === "teacher") {
     return seats.find((s) => s.kind === "podium") ?? null;
   }
-  const deskSeats = seats.filter((s) => s.kind === "desk");
+  const deskSeats = seats.filter(
+    (s) => s.kind === "desk" && s.id.startsWith("seat-desk-")
+  );
   if (deskSeats.length === 0) return null;
   const idx = orderedUserIds.indexOf(userId);
   const safeIdx = idx >= 0 ? idx : Math.abs(userId.charCodeAt(0));
@@ -2263,12 +2861,23 @@ export function computeGatherPositionForUser(
   }
   const idx = Math.max(0, orderedStudentIds.indexOf(userId));
   const total = Math.max(1, orderedStudentIds.length);
+  if (zone === "city") {
+    // Xếp đội hình ngay trên thảm trung tâm rộng 6.8m bên trong Tòa Học Viện (x ∈ [-26.1..-21.9], z ∈ [-29.4..-18.0]),
+    // đối diện trực tiếp Bục Giảng Thầy Giáo (-24.0, -32.6), 100% không vướng bàn máy tính hay tường kính!
+    const perRow = Math.min(4, total);
+    const row = Math.floor(idx / perRow);
+    const col = idx % perRow;
+    const rowCount = Math.min(perRow, total - row * perRow);
+    const x = cx + (col - (rowCount - 1) / 2) * 1.32;
+    const z = -29.4 + row * 1.45;
+    return { x, z, yaw: Math.PI };
+  }
   const perRow = Math.min(6, total);
   const row = Math.floor(idx / perRow);
   const col = idx % perRow;
   const rowCount = Math.min(perRow, total - row * perRow);
   const x = cx + (col - (rowCount - 1) / 2) * 1.45;
-  const z = (zone === "city" ? -11.5 : -4.6) + row * 1.35;
+  const z = -4.6 + row * 1.35;
   return { x, z, yaw: Math.PI };
 }
 

@@ -1,7 +1,19 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+
+/**
+ * Tọa độ tiêu điểm của người chơi hiện tại (cập nhật O(1) mỗi frame trong `classroom-scene.tsx`),
+ * giúp toàn bộ biển tên 3D chỉ hiện gọn gàng khi nhân vật thực sự đi tới gần (xóa 100% tình trạng rối chữ từ xa!).
+ */
+export const liveLabelFocusTarget = {
+  x: 0,
+  y: 0,
+  z: 0,
+  active: false,
+};
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -20,10 +32,18 @@ function roundRect(
   ctx.closePath();
 }
 
+/** Lọc bỏ các dòng phụ hướng dẫn nút bấm dư thừa (`[E]`, `[Click]`, `Bấm...`) vì thanh `[E]` dưới đáy đã tự hiện khi đứng gần! */
+function isNoisyInstructionSubtext(subtext?: string): boolean {
+  if (!subtext) return true;
+  return /\[E|\bClick\b|Mở cửa|Nhấn|Bấm|Chạm vào|Chạy lên|Chạy vào|Đi bộ|Lướt/i.test(
+    subtext
+  );
+}
+
 /**
- * Biển nhãn 3D bằng thuần WebGL Sprite + CanvasTexture:
- * - TUYỆT ĐỐI tránh lỗi React 19 `Attempted to synchronously unmount a root` & `removeChild` của drei `<Html>`.
- * - Không tạo DOM nodes rời → giữ 60 FPS cực mượt và xuất hiện trọn vẹn cả trong ảnh chụp Photo Booth PNG!
+ * Biển nhãn 3D bằng thuần WebGL Sprite + CanvasTexture (Tinh gọn & Tự ẩn theo khoảng cách):
+ * - Chỉ hiển thị khi người chơi lại gần (`revealDistance`: 10.5m với quầy/đồ vật, 18.5m với tên Tòa nhà lớn),
+ *   và ẩn hoàn toàn nhãn khác tầng (`dy > 3.6m`) để màn hình 3D luôn thoáng sạch, 0 rối mắt!
  */
 export function SpritePillLabel({
   position,
@@ -34,6 +54,7 @@ export function SpritePillLabel({
   textHex = "#FFFFFF",
   scaleX = 2.4,
   scaleY = 0.62,
+  revealDistance,
 }: {
   position: [number, number, number];
   text: string;
@@ -43,55 +64,132 @@ export function SpritePillLabel({
   textHex?: string;
   scaleX?: number;
   scaleY?: number;
+  revealDistance?: number;
 }) {
+  const spriteRef = useRef<THREE.Sprite>(null);
+  const matRef = useRef<THREE.SpriteMaterial>(null);
+  const worldPos = useMemo(() => new THREE.Vector3(), []);
+
+  const cleanSubtext = isNoisyInstructionSubtext(subtext) ? undefined : subtext;
+  const compactScaleX = cleanSubtext ? scaleX * 0.82 : Math.min(scaleX * 0.78, 2.85);
+  const compactScaleY = cleanSubtext ? scaleY * 0.8 : Math.min(scaleY * 0.74, 0.5);
+  const maxDist =
+    revealDistance ?? (scaleX >= 3.7 ? 18.5 : scaleX >= 3.2 ? 12.0 : 9.2);
+
   const texture = useMemo(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = subtext ? 156 : 128;
+    canvas.width = 768;
+    canvas.height = cleanSubtext ? 152 : 112;
     const ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const pad = 12;
+      const fontStack = '"Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
+      const safeText =
+        text.length > 36 ? `${text.slice(0, 35).trimEnd()}…` : text;
+
+      let titleFontPx = cleanSubtext ? 34 : 38;
+      ctx.font = `700 ${titleFontPx}px ${fontStack}`;
+      while (ctx.measureText(safeText).width > canvas.width - 88 && titleFontPx > 24) {
+        titleFontPx -= 2;
+        ctx.font = `700 ${titleFontPx}px ${fontStack}`;
+      }
+
+      const subFontPx = 24;
+      const safeSub =
+        cleanSubtext && cleanSubtext.length > 44
+          ? `${cleanSubtext.slice(0, 43).trimEnd()}…`
+          : cleanSubtext;
+      let measuredW = ctx.measureText(safeText).width;
+      if (safeSub) {
+        ctx.font = `600 ${subFontPx}px ${fontStack}`;
+        measuredW = Math.max(measuredW, ctx.measureText(safeSub).width);
+      }
+
+      const pillW = Math.min(canvas.width - 24, Math.max(240, measuredW + 76));
+      const pillX = (canvas.width - pillW) / 2;
+      const padY = 12;
+
       roundRect(
         ctx,
-        pad,
-        pad,
-        canvas.width - pad * 2,
-        canvas.height - pad * 2,
-        36
+        pillX,
+        padY,
+        pillW,
+        canvas.height - padY * 2,
+        (canvas.height - padY * 2) / 2
       );
       ctx.fillStyle = bgHex;
+      ctx.globalAlpha = 0.9;
       ctx.fill();
+      ctx.globalAlpha = 1.0;
       ctx.strokeStyle = borderHex;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5;
       ctx.stroke();
 
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = textHex;
-      ctx.font = subtext
-        ? "bold 38px system-ui, -apple-system, sans-serif"
-        : "bold 44px system-ui, -apple-system, sans-serif";
-      const safeText = text.length > 22 ? `${text.slice(0, 21)}…` : text;
-      ctx.fillText(safeText, canvas.width / 2, subtext ? 58 : canvas.height / 2 + 2);
+      ctx.font = `700 ${titleFontPx}px ${fontStack}`;
+      ctx.fillText(
+        safeText,
+        canvas.width / 2,
+        safeSub ? 54 : canvas.height / 2 + 1
+      );
 
-      if (subtext) {
-        ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
-        ctx.fillStyle = "#FDE047";
-        ctx.fillText(subtext, canvas.width / 2, 108);
+      if (safeSub) {
+        ctx.font = `600 ${subFontPx}px ${fontStack}`;
+        ctx.fillStyle = "#E2E8F0";
+        ctx.fillText(safeSub, canvas.width / 2, 104);
       }
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
-  }, [bgHex, borderHex, subtext, text, textHex]);
+  }, [bgHex, borderHex, cleanSubtext, text, textHex]);
 
   useEffect(() => () => texture.dispose(), [texture]);
 
+  useFrame(() => {
+    const sp = spriteRef.current;
+    const mat = matRef.current;
+    if (!sp || !mat || !liveLabelFocusTarget.active) return;
+
+    sp.getWorldPosition(worldPos);
+    const d = Math.hypot(
+      worldPos.x - liveLabelFocusTarget.x,
+      worldPos.z - liveLabelFocusTarget.z
+    );
+    const floorDeltaY = Math.abs(worldPos.y - (liveLabelFocusTarget.y + 2.4));
+
+    if (d > maxDist || floorDeltaY > 4.2) {
+      sp.visible = false;
+      return;
+    }
+
+    sp.visible = true;
+    const fadeStart = maxDist * 0.68;
+    const alpha =
+      d <= fadeStart
+        ? 0.94
+        : Math.max(0, 0.94 * (1 - (d - fadeStart) / (maxDist - fadeStart)));
+    mat.opacity = alpha;
+  });
+
   return (
-    <sprite position={position} scale={[scaleX, scaleY, 1]} renderOrder={10}>
-      <spriteMaterial map={texture} transparent depthTest={false} />
+    <sprite
+      ref={spriteRef}
+      position={position}
+      scale={[compactScaleX, compactScaleY, 1]}
+      renderOrder={10}
+    >
+      <spriteMaterial
+        ref={matRef}
+        map={texture}
+        transparent
+        opacity={0.94}
+        depthTest={true}
+        depthWrite={false}
+      />
     </sprite>
   );
 }
@@ -129,8 +227,9 @@ export function AvatarOverheadSprite({
 
       // 1) Tên nhân vật nằm sát đáy canvas (gần đầu nhân vật nhất)
       const nameText = role === "teacher" ? `👑 ${fullName}` : fullName;
-      ctx.font = "bold 36px system-ui, -apple-system, sans-serif";
-      const nameW = Math.min(580, Math.max(210, ctx.measureText(nameText).width + 64));
+      ctx.font =
+        '700 35px "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
+      const nameW = Math.min(596, Math.max(210, ctx.measureText(nameText).width + 64));
       const nameX = (canvas.width - nameW) / 2;
       const nameY = 204;
       const nameH = 62;
@@ -163,8 +262,9 @@ export function AvatarOverheadSprite({
       let nextBottom = nameY - 12;
       if (hasEmote && emoteEmoji && emoteLabel) {
         const emText = `${emoteEmoji} ${emoteLabel}`;
-        ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
-        const emW = Math.min(560, Math.max(180, ctx.measureText(emText).width + 48));
+        ctx.font =
+          '700 28px "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
+        const emW = Math.min(580, Math.max(180, ctx.measureText(emText).width + 48));
         const emH = 48;
         const emX = (canvas.width - emW) / 2;
         const emY = nextBottom - emH;
@@ -179,9 +279,10 @@ export function AvatarOverheadSprite({
       // 3) Bong bóng thoại phía trên cùng
       if (hasSpeech && speechBubble) {
         const safeSpeech =
-          speechBubble.length > 34 ? `${speechBubble.slice(0, 33)}…` : speechBubble;
-        ctx.font = "bold 27px system-ui, -apple-system, sans-serif";
-        const spW = Math.min(610, Math.max(220, ctx.measureText(safeSpeech).width + 52));
+          speechBubble.length > 36 ? `${speechBubble.slice(0, 35)}…` : speechBubble;
+        ctx.font =
+          '700 27px "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
+        const spW = Math.min(616, Math.max(220, ctx.measureText(safeSpeech).width + 52));
         const spH = 54;
         const spX = (canvas.width - spW) / 2;
         const spY = Math.max(8, nextBottom - spH);
@@ -235,7 +336,8 @@ export function BossHpSprite({
       ctx.stroke();
 
       ctx.textAlign = "center";
-      ctx.font = "bold 30px system-ui, sans-serif";
+      ctx.font =
+        '700 30px "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
       ctx.fillStyle = "#FDA4AF";
       ctx.fillText(`🐉 ${bossName}`, 256, 48);
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { memo, type MutableRefObject, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import {
@@ -23,13 +23,16 @@ import type {
   CaptureFlagGameState,
   GemEntity,
   GemRushGameState,
+  GlassBridgeGameState,
   LavaFloorGameState,
   MiniGameState,
   RoomZone,
+  ServerRescueGameState,
   SoccerBallState,
   SparkProjectile,
   TurfWarGameState,
 } from "@/lib/classroom3d/types";
+import { GLASS_BRIDGE_LAYOUT } from "@/lib/classroom3d/pedagogy-upgrades";
 
 import { BossHpSprite, SpritePillLabel } from "./sprite-label-3d";
 
@@ -701,13 +704,21 @@ function ClassFireworks3D({ triggeredAt }: { triggeredAt: number }) {
   );
 }
 
-/** Quả bóng đá 3D xoay thực tế theo vận tốc lăn trên sân cỏ. */
-function SoccerBall3D({ ball }: { ball: SoccerBallState }) {
+/** Quả bóng đá 3D xoay thực tế theo vận tốc lăn trên sân cỏ (60–144 FPS qua ref). */
+function SoccerBall3D({
+  ball,
+  ballRef,
+}: {
+  ball: SoccerBallState;
+  ballRef?: MutableRefObject<SoccerBallState>;
+}) {
   const groupRef = useRef<THREE.Group>(null);
   useFrame((_, dt) => {
     if (!groupRef.current) return;
-    groupRef.current.rotation.x += ball.vz * dt * 2.2;
-    groupRef.current.rotation.z -= ball.vx * dt * 2.2;
+    const live = ballRef?.current ?? ball;
+    groupRef.current.position.set(live.x, live.y, live.z);
+    groupRef.current.rotation.x += live.vz * dt * 2.2;
+    groupRef.current.rotation.z -= live.vx * dt * 2.2;
   });
 
   return (
@@ -725,6 +736,195 @@ function SoccerBall3D({ ball }: { ball: SoccerBallState }) {
 }
 
 /** Vòng tròn ánh sáng đánh dấu điểm Click-to-Move trên sàn. */
+function GlassBridgeObjects({ game }: { game: GlassBridgeGameState }) {
+  return (
+    <group>
+      {/* Bệ xuất phát & Bệ Đích Vàng */}
+      <mesh position={[0, 0.08, GLASS_BRIDGE_LAYOUT.startZ]}>
+        <boxGeometry args={[7.4, 0.16, 2.2]} />
+        <meshStandardMaterial color="#0EA5E9" roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.12, GLASS_BRIDGE_LAYOUT.goalZ]}>
+        <boxGeometry args={[7.8, 0.24, 2.5]} />
+        <meshStandardMaterial
+          color="#FACC15"
+          emissive="#F59E0B"
+          emissiveIntensity={0.75}
+          metalness={0.4}
+          roughness={0.25}
+        />
+      </mesh>
+      <SpritePillLabel
+        position={[0, 1.5, GLASS_BRIDGE_LAYOUT.goalZ]}
+        text="🏆 ĐÍCH CẦU KÍNH"
+        subtext="Chạm bục vàng để chiến thắng!"
+        borderHex="#FACC15"
+        scaleX={3.0}
+        scaleY={0.76}
+      />
+
+      {/* 6 Nhịp Cầu Kính Thuật Toán Đôi */}
+      {game.rows.map((row) => {
+        const leftBroken = row.brokenSide === "left";
+        const rightBroken = row.brokenSide === "right";
+        return (
+          <group key={row.rowIndex} position={[0, 0, row.z]}>
+            <SpritePillLabel
+              position={[0, 1.85, 0.65]}
+              text={`Bậc ${row.rowIndex + 1}: ${row.prompt}`}
+              borderHex="#38BDF8"
+              scaleX={3.6}
+              scaleY={0.72}
+            />
+
+            {/* Tấm kính Trái */}
+            {!leftBroken && (
+              <group position={[GLASS_BRIDGE_LAYOUT.leftX, 0.1, 0]}>
+                <mesh>
+                  <boxGeometry
+                    args={[
+                      GLASS_BRIDGE_LAYOUT.panelWidth,
+                      0.14,
+                      GLASS_BRIDGE_LAYOUT.panelDepth,
+                    ]}
+                  />
+                  <meshStandardMaterial
+                    color={
+                      row.revealedSafe && row.safeSide === "left"
+                        ? "#10B981"
+                        : "#38BDF8"
+                    }
+                    emissive={
+                      row.revealedSafe && row.safeSide === "left"
+                        ? "#10B981"
+                        : "#0284C7"
+                    }
+                    emissiveIntensity={0.65}
+                    transparent
+                    opacity={0.78}
+                    roughness={0.12}
+                  />
+                </mesh>
+                <SpritePillLabel
+                  position={[0, 0.72, 0]}
+                  text={row.leftLabel}
+                  bgHex="#0F172A"
+                  borderHex="#38BDF8"
+                  scaleX={2.3}
+                  scaleY={0.58}
+                />
+              </group>
+            )}
+
+            {/* Tấm kính Phải */}
+            {!rightBroken && (
+              <group position={[GLASS_BRIDGE_LAYOUT.rightX, 0.1, 0]}>
+                <mesh>
+                  <boxGeometry
+                    args={[
+                      GLASS_BRIDGE_LAYOUT.panelWidth,
+                      0.14,
+                      GLASS_BRIDGE_LAYOUT.panelDepth,
+                    ]}
+                  />
+                  <meshStandardMaterial
+                    color={
+                      row.revealedSafe && row.safeSide === "right"
+                        ? "#10B981"
+                        : "#38BDF8"
+                    }
+                    emissive={
+                      row.revealedSafe && row.safeSide === "right"
+                        ? "#10B981"
+                        : "#0284C7"
+                    }
+                    emissiveIntensity={0.65}
+                    transparent
+                    opacity={0.78}
+                    roughness={0.12}
+                  />
+                </mesh>
+                <SpritePillLabel
+                  position={[0, 0.72, 0]}
+                  text={row.rightLabel}
+                  bgHex="#0F172A"
+                  borderHex="#38BDF8"
+                  scaleX={2.3}
+                  scaleY={0.58}
+                />
+              </group>
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function ServerRescueObjects({ game }: { game: ServerRescueGameState }) {
+  const pulseRef = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (!pulseRef.current) return;
+    const t = clock.getElapsedTime();
+    pulseRef.current.children.forEach((child, idx) => {
+      child.position.y = 2.6 + Math.sin(t * 4.5 + idx) * 0.16;
+    });
+  });
+
+  return (
+    <group>
+      {game.racks.map((rack) => (
+        <group key={rack.id} position={[rack.x, 0, rack.z]}>
+          {/* Vòng cảnh báo nhiệt độ quanh chân tủ Server */}
+          <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[1.25, 1.55, 28]} />
+            <meshBasicMaterial
+              color={rack.overheating ? "#EF4444" : "#10B981"}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+
+          {/* Khối tủ Server 3D */}
+          <mesh position={[0, 1.15, 0]} castShadow>
+            <boxGeometry args={[1.35, 2.3, 1.05]} />
+            <meshStandardMaterial
+              color="#0F172A"
+              emissive={rack.overheating ? "#DC2626" : "#0EA5E9"}
+              emissiveIntensity={rack.overheating ? 0.55 : 0.18}
+              metalness={0.6}
+              roughness={0.28}
+            />
+          </mesh>
+
+          {/* Dải đèn LED mặt tủ */}
+          {[-0.5, 0, 0.5].map((ly, li) => (
+            <mesh key={li} position={[0, 1.15 + ly, 0.54]}>
+              <boxGeometry args={[0.95, 0.12, 0.04]} />
+              <meshStandardMaterial
+                color={rack.overheating ? "#F87171" : "#34D399"}
+                emissive={rack.overheating ? "#EF4444" : "#10B981"}
+                emissiveIntensity={1.5}
+              />
+            </mesh>
+          ))}
+
+          <SpritePillLabel
+            position={[0, 2.75, 0]}
+            text={rack.overheating ? `🔥 ${rack.label}` : `✅ ${rack.label}`}
+            subtext={
+              rack.overheating ? "[E] Vá lỗi Bug ngay!" : "Hoạt động ổn định"
+            }
+            borderHex={rack.overheating ? "#EF4444" : "#10B981"}
+            scaleX={2.9}
+            scaleY={0.78}
+          />
+        </group>
+      ))}
+      <group ref={pulseRef} />
+    </group>
+  );
+}
+
 export function ClickTargetRing({
   target,
 }: {
@@ -756,17 +956,19 @@ export interface MiniGameObjects3DProps {
   randomGroups: Record<string, number> | null;
   groupCount: number;
   soccerBall: SoccerBallState;
+  soccerBallRef?: MutableRefObject<SoccerBallState>;
   sparks: SparkProjectile[];
   fireworksAt: number;
   clickTarget: { x: number; z: number } | null;
 }
 
-export function MiniGameObjects3D({
+export const MiniGameObjects3D = memo(function MiniGameObjects3D({
   zone,
   activeGame,
   randomGroups,
   groupCount,
   soccerBall,
+  soccerBallRef,
   sparks,
   fireworksAt,
   clickTarget,
@@ -777,7 +979,7 @@ export function MiniGameObjects3D({
       <SparkProjectiles3D sparks={sparks} />
       <ClickTargetRing target={clickTarget} />
       {(zone === "city" || zone === "playground" || zone === "soccer_field") && (
-        <SoccerBall3D ball={soccerBall} />
+        <SoccerBall3D ball={soccerBall} ballRef={soccerBallRef} />
       )}
       <ClassFireworks3D triggeredAt={fireworksAt} />
 
@@ -817,6 +1019,8 @@ export function MiniGameObjects3D({
       {activeGame?.kind === "gem_rush" && <GemRushObjects game={activeGame} />}
       {activeGame?.kind === "turf_war" && <TurfWarObjects game={activeGame} />}
       {activeGame?.kind === "capture_flag" && <CaptureFlagObjects game={activeGame} />}
+      {activeGame?.kind === "glass_bridge" && <GlassBridgeObjects game={activeGame} />}
+      {activeGame?.kind === "server_rescue" && <ServerRescueObjects game={activeGame} />}
 
       {/* Đèn Đỏ - Đèn Xanh: Đèn tín hiệu lớn trên bục giảng */}
       {activeGame?.kind === "code_freeze" && (
@@ -837,4 +1041,4 @@ export function MiniGameObjects3D({
       )}
     </group>
   );
-}
+});
