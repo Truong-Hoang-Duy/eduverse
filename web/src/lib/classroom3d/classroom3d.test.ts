@@ -9,6 +9,22 @@ import {
   sanitizeAvatarConfig,
 } from "./avatar";
 import {
+  CITY_FLEET_CRAFTS,
+  CITY_HARBOR_DOCKS,
+  SEA_NAVIGATION_BOUNDS,
+  SEA_VOYAGE_BUOYS,
+  computeCraftElevationY,
+  findNearestHarborDock,
+  isPositionAtSea,
+  resolveMultiDomainMovement,
+} from "./city-fleet";
+import {
+  computeThrowVelocityToPoint,
+  createInitialCityGrabbables,
+  getPropSupportHeightAt,
+  stepGrabbableProps,
+} from "./city-grabbables";
+import {
   CITY_BUS_STOPS,
   CITY_DOORS,
   CITY_KNOWLEDGE_CRYSTALS,
@@ -18,15 +34,25 @@ import {
   computeNpcTransformAtTime,
   computePassportLevel,
   createInitialCityPassport,
+  createInitialCityShuttles,
   getActiveDoorColliders,
   getIntersectionTrafficState,
+  getShuttleColliders,
   recordCityQuestStep,
+  resolveShuttleAndNpcBodyPush,
+  stepCityShuttles,
 } from "./city-life";
 import { EMOTE_LIST, MAP_THEME_OPTIONS, get3DThemePalette } from "./emotes";
 import {
   getGraphicsPresetConfig,
   nextGraphicsQuality,
 } from "./graphics-preset";
+import {
+  computeNextClassRoom3DAccess,
+  isRoom3DEnabledForClass,
+  mergeAvatarAndRoom3DAccess,
+  parseTeacherRoom3DAccess,
+} from "./room-access";
 import {
   AI_LAB_CORE_POS,
   CAFE_BAR_POS,
@@ -835,5 +861,342 @@ describe("classroom3d gender presets & open-air outdoor spaces", () => {
     expect(step3.justCompleted).toBeNull();
     expect(step3.next.coins).toBe(step2.next.coins);
     expect(computePassportLevel(300).level).toBe(4);
+  });
+
+  it("prevents walking through autonomous Shuttles/NPCs and supports 3D object grabbing, table placement, and parabolic throwing", () => {
+    const city = buildZoneLayout("city", 16, []);
+
+    // 1) Autonomous Shuttle brakes smoothly when a player stands in front of it & generates solid AABB colliders
+    let shuttles = createInitialCityShuttles();
+    expect(shuttles).toHaveLength(2);
+    expect(getShuttleColliders(shuttles)).toHaveLength(2);
+
+    const personInLane = { x: shuttles[0].x + 3.0, z: shuttles[0].z, y: 0 };
+    const firstBrakeStep = stepCityShuttles(shuttles, 0.05, 1.0, [personInLane]);
+    expect(firstBrakeStep.anyNewlyHonked).toBe(true);
+    expect(firstBrakeStep.shuttles[0].stoppedForPedestrian).toBe(true);
+    expect(firstBrakeStep.shuttles[0].isBraking).toBe(true);
+
+    shuttles = firstBrakeStep.shuttles;
+    for (let i = 0; i < 20; i++) {
+      shuttles = stepCityShuttles(shuttles, 0.05, 1.0, [personInLane]).shuttles;
+    }
+    expect(shuttles[0].speed).toBe(0);
+    // Shuttle stopped safely BEFORE hitting the person in the lane!
+    expect(shuttles[0].x).toBeLessThan(personInLane.x - 1.5);
+
+    // 2) Body-to-body push-out guarantees 0% clipping even if standing inside a shuttle footprint or touching an NPC
+    const pushRes = resolveShuttleAndNpcBodyPush(
+      shuttles[0].x,
+      shuttles[0].z + 0.2,
+      0,
+      shuttles,
+      []
+    );
+    expect(pushRes.pushedByShuttle).toBe(true);
+    expect(Math.abs(pushRes.z - shuttles[0].z)).toBeGreaterThan(1.25);
+
+    const npcPush = resolveShuttleAndNpcBodyPush(
+      0.1,
+      0.1,
+      0,
+      [],
+      [{ x: 0, z: 0 }]
+    );
+    expect(Math.hypot(npcPush.x, npcPush.z)).toBeGreaterThanOrEqual(0.79);
+
+    // Stopped shuttle also exposes a boarding [E] interactable hint
+    const shuttleHint = findNearestInteractable(
+      { x: shuttles[0].x, z: shuttles[0].z + 1.45 },
+      city,
+      2.6,
+      { shuttles }
+    );
+    expect(shuttleHint?.kind).toBe("city_shuttle");
+
+    // 3) 14 Grabbable 3D objects: table snapping, swimming pool buoyancy & parabolic mouse throw
+    const props = createInitialCityGrabbables();
+    expect(props).toHaveLength(14);
+
+    // Cafe table at (18.0, -10.4) supports cups/laptops at tabletop height y = 0.78
+    const cafeSupport = getPropSupportHeightAt(
+      18.0,
+      -10.4,
+      "laptop",
+      CITY_POOL_WATER_BOUNDS
+    );
+    expect(cafeSupport.surfaceY).toBeCloseTo(0.78, 2);
+
+    // Beach ball floats on swimming pool water
+    const poolCx =
+      (CITY_POOL_WATER_BOUNDS.minX + CITY_POOL_WATER_BOUNDS.maxX) / 2;
+    const poolCz =
+      (CITY_POOL_WATER_BOUNDS.minZ + CITY_POOL_WATER_BOUNDS.maxZ) / 2;
+    const waterSupport = getPropSupportHeightAt(
+      poolCx,
+      poolCz,
+      "beach_ball",
+      CITY_POOL_WATER_BOUNDS
+    );
+    expect(waterSupport.onWater).toBe(true);
+
+    // Throwing a basketball toward a mouse-clicked target launches it in a real 3D arc and bounces cleanly
+    const vel = computeThrowVelocityToPoint(0, 1.05, 0, 6.0, 0, "basketball");
+    expect(vel.vx).toBeGreaterThan(4);
+    expect(vel.vy).toBeGreaterThan(3.5);
+
+    let thrown: typeof props = [
+      {
+        ...props[0],
+        kind: "basketball",
+        x: 0,
+        y: 1.05,
+        z: 0,
+        vx: vel.vx,
+        vy: vel.vy,
+        vz: vel.vz,
+        heldByUserId: null,
+      },
+    ];
+    for (let i = 0; i < 35; i++) {
+      thrown = stepGrabbableProps(
+        thrown,
+        0.04,
+        i * 0.04,
+        city.bounds,
+        CITY_POOL_WATER_BOUNDS,
+        []
+      );
+    }
+    expect(thrown[0].x).toBeGreaterThan(3.5);
+    expect(thrown[0].y).toBeGreaterThanOrEqual(0);
+
+    // Grabbable prop triggers interactable hint when standing nearby
+    const propHint = findNearestInteractable(
+      { x: props[0].x + 0.3, z: props[0].z + 0.3 },
+      city,
+      2.6,
+      { grabbables: props }
+    );
+    expect(propHint?.kind).toBe("grabbable_prop");
+  });
+
+  it("allows teacher to disable/enable 3D Room per class or across all classes while preserving Avatar config", () => {
+    expect(isRoom3DEnabledForClass(null, "cls-1")).toBe(true);
+    expect(isRoom3DEnabledForClass({}, "cls-1")).toBe(true);
+
+    const init = parseTeacherRoom3DAccess({});
+    const afterOff = computeNextClassRoom3DAccess(init, "cls-1", false, [
+      "cls-1",
+      "cls-2",
+    ]);
+    const mergedOff = mergeAvatarAndRoom3DAccess(
+      { shirtColor: "#0EA5E9" },
+      null,
+      afterOff
+    );
+    expect(isRoom3DEnabledForClass(mergedOff, "cls-1")).toBe(false);
+    expect(isRoom3DEnabledForClass(mergedOff, "cls-2")).toBe(true);
+    expect(mergedOff.shirtColor).toBe("#0EA5E9");
+
+    // Updating avatar outfit/color afterwards never wipes out disabledRoom3DClassIds
+    const afterAvatarSave = mergeAvatarAndRoom3DAccess(mergedOff, {
+      shirtColor: "#EC4899",
+    });
+    expect(afterAvatarSave.shirtColor).toBe("#EC4899");
+    expect(isRoom3DEnabledForClass(afterAvatarSave, "cls-1")).toBe(false);
+
+    // Turning OFF all classes, then turning ON just cls-2 keeps cls-1 and cls-3 disabled
+    const allOff = {
+      disabledClassIds: ["cls-1", "cls-2", "cls-3"],
+      disabledForAllClasses: true,
+    };
+    const mergedAllOff = mergeAvatarAndRoom3DAccess(afterAvatarSave, null, allOff);
+    expect(isRoom3DEnabledForClass(mergedAllOff, "cls-2")).toBe(false);
+
+    const reOpenCls2 = computeNextClassRoom3DAccess(allOff, "cls-2", true, [
+      "cls-1",
+      "cls-2",
+      "cls-3",
+    ]);
+    const mergedCls2 = mergeAvatarAndRoom3DAccess(mergedAllOff, null, reOpenCls2);
+    expect(isRoom3DEnabledForClass(mergedCls2, "cls-2")).toBe(true);
+    expect(isRoom3DEnabledForClass(mergedCls2, "cls-1")).toBe(false);
+    expect(isRoom3DEnabledForClass(mergedCls2, "cls-3")).toBe(false);
+  });
+
+  it("expands CodeLuma City to 18 destinations (232m x 184m) with 2-floor Shopping Mall, 3-floor SkyTower, 4 outer food/hawker streets, and multi-sport courts", () => {
+    const city = buildZoneLayout("city", 16, []);
+
+    expect(city.bounds.maxX - city.bounds.minX).toBe(232);
+    expect(city.bounds.maxZ - city.bounds.minZ).toBe(184);
+    expect(CITY_DISTRICTS).toHaveLength(18);
+
+    // Every one of the 18 destinations has a collision-free GPS spawn point
+    for (const dist of CITY_DISTRICTS) {
+      const sp = getCityDistrictSpawnPoint(dist.id, "student-12-dest");
+      for (const box of city.colliders) {
+        expect(circleIntersectsAABB(sp.x, sp.z, 0.44, box)).toBe(false);
+      }
+    }
+
+    // Unified single Soccer Stadium hint (clean "Sân Bóng Đá", no 3/5/7 mode split)
+    const soccerHint = findNearestInteractable(
+      {
+        x: CITY_LANDMARKS.soccerBoard.x,
+        z: CITY_LANDMARKS.soccerBoard.z - 1.5,
+      },
+      city
+    );
+    expect(soccerHint?.kind).toBe("soccer_board");
+    expect(soccerHint?.label).toContain("Sân Bóng Đá");
+    expect(soccerHint?.label).not.toContain("3-5-7");
+
+    // All 7 new sports & entertainment hubs trigger city_venue interactable hints cleanly
+    const venueProbes: [string, number, number][] = [
+      [
+        "basketball_court",
+        CITY_LANDMARKS.basketballBoard.x + 1.4,
+        CITY_LANDMARKS.basketballBoard.z,
+      ],
+      [
+        "racquet_court",
+        CITY_LANDMARKS.racquetBoard.x + 1.4,
+        CITY_LANDMARKS.racquetBoard.z,
+      ],
+      [
+        "carnival_hub",
+        CITY_LANDMARKS.carnivalHub.x,
+        CITY_LANDMARKS.carnivalHub.z + 1.5,
+      ],
+      [
+        "kart_circuit",
+        CITY_LANDMARKS.kartHub.x - 1.4,
+        CITY_LANDMARKS.kartHub.z,
+      ],
+      [
+        "beach_volleyball",
+        CITY_LANDMARKS.beachVolleyballBoard.x - 1.4,
+        CITY_LANDMARKS.beachVolleyballBoard.z,
+      ],
+      [
+        "night_market",
+        CITY_LANDMARKS.nightMarketStall.x,
+        CITY_LANDMARKS.nightMarketStall.z - 1.5,
+      ],
+      [
+        "observatory_hub",
+        CITY_LANDMARKS.observatoryDome.x + 1.5,
+        CITY_LANDMARKS.observatoryDome.z - 1.1,
+      ],
+    ];
+
+    for (const [expectedId, px, pz] of venueProbes) {
+      const hint = findNearestInteractable({ x: px, z: pz }, city);
+      expect(hint?.kind).toBe("city_venue");
+      expect(hint?.id).toBe(expectedId);
+    }
+
+    // Carnival Trampolines & Go-Kart Turbo Speed Strips work physically in the 3D city
+    expect(findActiveJumpPad(24.0, -56.0, "city")?.id).toBe("city-trampoline-2");
+    expect(findActiveJumpPad(71.0, 14.0, "city")?.id).toBe("city-skate-pad");
+    expect(isOnSpeedBoostStrip(64.5, -21.0, "city")).toBe(true);
+    expect(isOnSpeedBoostStrip(0.0, -56.0, "city")).toBe(true);
+  });
+
+  it("supports 13 multi-domain Fleet Crafts (Boats/Yachts/Nautilus Submarine on 360° Ocean, Metro Train, Helicopter, Amphibious UFO & F1 Kart)", () => {
+    const city = buildZoneLayout("city", 16, []);
+
+    expect(CITY_FLEET_CRAFTS).toHaveLength(13);
+    expect(CITY_FLEET_CRAFTS.map((c) => c.id)).toContain("nautilus_sub");
+    expect(CITY_HARBOR_DOCKS).toHaveLength(3);
+    expect(SEA_VOYAGE_BUOYS).toHaveLength(6);
+
+    // Every harbor sea berth sits cleanly beyond the 6.8m golden coral-sand beach skirt in open turquoise water
+    const shoreHalfW = city.bounds.maxX + 6.8;
+    const shoreHalfD = city.bounds.maxZ + 6.8;
+    for (const harbor of CITY_HARBOR_DOCKS) {
+      const clearsBeachIntoOpenWater =
+        Math.abs(harbor.seaX) > shoreHalfW + 1.5 ||
+        Math.abs(harbor.seaZ) > shoreHalfD + 1.5;
+      expect(clearsBeachIntoOpenWater).toBe(true);
+    }
+
+    // 1) Land vehicle stays safely clamped inside island bounds (maxZ = 92)
+    const landBlockedAtCoast = resolveMultiDomainMovement({
+      prevX: 10,
+      prevZ: 91.4,
+      nextX: 10,
+      nextZ: 96.0,
+      craftId: "convertible",
+      isDriving: true,
+      islandBounds: city.bounds,
+      landColliders: [],
+    });
+    expect(landBlockedAtCoast.z).toBeLessThanOrEqual(city.bounds.maxZ);
+
+    // 2) Sea craft (Luxury Yacht / Speedboat / Jet-Ski) sails freely across the 360° Ocean outside the island,
+    //    and is prevented from driving onto dry inland streets!
+    const dock = findNearestHarborDock(60, 80);
+    expect(dock.id).toBe("dock-sunset-marina");
+    expect(isPositionAtSea(dock.seaX, dock.seaZ, city.bounds)).toBe(true);
+    expect(isPositionAtSea(dock.landX, dock.landZ, city.bounds)).toBe(false);
+
+    const yachtOutToSea = resolveMultiDomainMovement({
+      prevX: dock.seaX,
+      prevZ: dock.seaZ,
+      nextX: dock.seaX,
+      nextZ: 140.0,
+      craftId: "luxury_yacht",
+      isDriving: true,
+      islandBounds: city.bounds,
+      landColliders: [],
+    });
+    expect(yachtOutToSea.z).toBe(140.0);
+    expect(yachtOutToSea.z).toBeLessThanOrEqual(SEA_NAVIGATION_BOUNDS.maxZ);
+
+    const yachtBlockedFromDryLand = resolveMultiDomainMovement({
+      prevX: dock.seaX,
+      prevZ: 93.0,
+      nextX: dock.seaX,
+      nextZ: 88.0,
+      craftId: "luxury_yacht",
+      isDriving: true,
+      islandBounds: city.bounds,
+      landColliders: [],
+    });
+    expect(yachtBlockedFromDryLand.z).toBe(93.0);
+
+    // 3) SkyCopter flies seamlessly over BOTH building colliders AND out to the 360° Ocean at elevated Y
+    const copterFlight = resolveMultiDomainMovement({
+      prevX: -24.0,
+      prevZ: -20.0,
+      nextX: -120.0,
+      nextZ: -110.0,
+      craftId: "mini_copter",
+      isDriving: true,
+      islandBounds: city.bounds,
+      landColliders: city.colliders,
+    });
+    expect(copterFlight.x).toBe(-120.0);
+    expect(copterFlight.z).toBe(-110.0);
+    expect(computeCraftElevationY("mini_copter", true, true, 1.0)).toBeGreaterThan(1.5);
+    expect(computeCraftElevationY("luxury_yacht", true, true, 1.0)).toBeLessThan(-0.7);
+
+    // 4) Standing on Sunset Marina, Train Station, or Helipad prompts fleet_craft [E] boarding hint
+    const marinaBoatHint = findNearestInteractable(
+      { x: dock.landX, z: dock.landZ },
+      city
+    );
+    expect(marinaBoatHint?.kind).toBe("fleet_craft");
+    expect(marinaBoatHint?.id).toBe("luxury_yacht");
+
+    const trainHint = findNearestInteractable({ x: -14.0, z: -45.2 }, city);
+    expect(trainHint?.kind).toBe("fleet_craft");
+    expect(trainHint?.id).toBe("metro_train");
+
+    const copterHint = findNearestInteractable({ x: -77.5, z: 54.5 }, city);
+    expect(copterHint?.kind).toBe("fleet_craft");
+    expect(copterHint?.id).toBe("mini_copter");
   });
 });

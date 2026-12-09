@@ -3,6 +3,12 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 
 import type {
+  GrandPrixPacket,
+  PropCatchPacket,
+  PropThrowPacket,
+  StreetHoopScorePacket,
+} from "./city-multiplayer-plus";
+import type {
   ArcadeScoreSyncPacket,
   PvpPacket,
 } from "./live-arcade-pvp";
@@ -33,8 +39,106 @@ export interface MovePacket {
   isJumping: boolean;
   isDashing?: boolean;
   seatedAt: string | null;
+  isDriving?: boolean;
+  isDiving?: boolean;
+  vehicleId?: string | null;
+  heldPropKind?: string | null;
+  passengerOfUserId?: string | null;
+  passengerSeatIndex?: number;
+  petEvolutionTier?: 1 | 2 | 3;
   ts: number;
 }
+
+export type WorldUpgradePacket =
+  | { type: "prop_throw"; data: PropThrowPacket }
+  | { type: "prop_catch"; data: PropCatchPacket }
+  | { type: "hoop_score"; data: StreetHoopScorePacket }
+  | { type: "grand_prix"; data: GrandPrixPacket }
+  | {
+      type: "drone_show";
+      data: {
+        ownerId: string;
+        ownerName: string;
+        originX: number;
+        originZ: number;
+        trailColor: string;
+        bannerText: string | null;
+        waypoints: { x: number; y: number; z: number; firework?: boolean }[];
+        startedAt: number;
+      };
+    }
+  | {
+      type: "expo_vote";
+      data: {
+        voterId: string;
+        voterName: string;
+        projectId: string;
+        category: "creative" | "ui_ux" | "algorithm";
+      };
+    }
+  | {
+      type: "expo_vote_bulk";
+      data: Record<
+        string,
+        Partial<Record<"creative" | "ui_ux" | "algorithm", string>>
+      >;
+    }
+  | {
+      type: "expo_vote_request";
+      data: { requesterId: string };
+    }
+  | {
+      type: "bug_hunt_sync";
+      data: {
+        sessionTitle: string;
+        bugs: {
+          id: string;
+          name: string;
+          species: string;
+          districtLabel: string;
+          x: number;
+          z: number;
+          accentHex: string;
+          question: string;
+          options: [string, string, string];
+          correctIndex: 0 | 1 | 2;
+          caughtByName: string | null;
+        }[];
+      } | null;
+    }
+  | {
+      type: "bug_caught";
+      data: { bugId: string; catcherName: string };
+    }
+  | {
+      type: "jam_note";
+      data: {
+        userId: string;
+        fullName: string;
+        instrument: "synth" | "guitar" | "drums" | "bass";
+        noteIndex: number;
+        ts: number;
+      };
+    }
+  | {
+      type: "glass_step";
+      data: {
+        rowIndex: number;
+        side: "left" | "right";
+        userId: string;
+        fullName: string;
+        reachedGoal?: boolean;
+      };
+    }
+  | {
+      type: "server_patch";
+      data: {
+        rackId: string;
+        userId: string;
+        fullName: string;
+        coolOnly?: boolean;
+      };
+    };
 
 export interface EmotePacket {
   userId: string;
@@ -114,6 +218,8 @@ export interface ClassroomTransportHandlers {
   onWhiteboard: (packet: WhiteboardPacket) => void;
   onArcadeScore?: (packet: ArcadeScoreSyncPacket) => void;
   onPvpPacket?: (packet: PvpPacket) => void;
+  onWorldUpgrade?: (packet: WorldUpgradePacket) => void;
+  onRoomAccess?: (enabled: boolean) => void;
   onStatusChange?: (status: "connecting" | "connected" | "offline") => void;
 }
 
@@ -140,6 +246,8 @@ export interface ClassroomTransport {
   sendWhiteboard(packet: WhiteboardPacket): void;
   sendArcadeScore(packet: ArcadeScoreSyncPacket): void;
   sendPvpPacket(packet: PvpPacket): void;
+  sendWorldUpgrade?(packet: WorldUpgradePacket): void;
+  sendRoomAccess(enabled: boolean): void;
 }
 
 /**
@@ -165,12 +273,17 @@ export class WaypointSyncController {
     const prev = this.lastPacket;
     const elapsed = next.ts - this.lastSentAt;
 
-    // Sự kiện rời rạc quan trọng: đổi phòng, ngồi/đứng, nhảy, dash, đổi điểm click-to-move → gửi ngay
+    // Sự kiện rời rạc quan trọng: đổi phòng, ngồi/đứng, lên/xuống xe, cầm/thả đồ, đi nhờ xe, nhảy, dash, đổi điểm click-to-move → gửi ngay
     const stateFlipped =
       prev.zone !== next.zone ||
       prev.seatedAt !== next.seatedAt ||
       prev.isJumping !== next.isJumping ||
       prev.isDashing !== next.isDashing ||
+      Boolean(prev.isDriving) !== Boolean(next.isDriving) ||
+      Boolean(prev.isDiving) !== Boolean(next.isDiving) ||
+      (prev.vehicleId ?? null) !== (next.vehicleId ?? null) ||
+      (prev.heldPropKind ?? null) !== (next.heldPropKind ?? null) ||
+      (prev.passengerOfUserId ?? null) !== (next.passengerOfUserId ?? null) ||
       prev.targetX !== next.targetX ||
       prev.targetZ !== next.targetZ;
 
@@ -242,7 +355,7 @@ export function interpolateRemotePlayer(
     const dx = target.targetX - current.x;
     const dz = target.targetZ - current.z;
     const dist = Math.hypot(dx, dz);
-    const speed = target.isRunning ? 7.2 : 4.6;
+    const speed = target.isDriving ? 15.5 : target.isRunning ? 7.2 : 4.6;
     if (dist > 0.15) {
       const step = Math.min(dist, speed * dt);
       desiredX = current.x + (dx / dist) * step;
@@ -259,12 +372,13 @@ export function interpolateRemotePlayer(
   // Teleport nếu đổi phòng hoặc chênh lệch quá lớn (VD Thầy bấm Tập hợp / Tập trung code)
   const zoneChanged = current.zone !== target.zone;
   const jumpDist = Math.hypot(target.x - current.x, target.z - current.z);
+  const snapThreshold = target.isDriving ? 14.0 : 4.5;
   const nextX =
-    zoneChanged || jumpDist > 4.5
+    zoneChanged || jumpDist > snapThreshold
       ? target.x
       : current.x + (desiredX - current.x) * blend;
   const nextZ =
-    zoneChanged || jumpDist > 4.5
+    zoneChanged || jumpDist > snapThreshold
       ? target.z
       : current.z + (desiredZ - current.z) * blend;
   const nextY = current.y + (target.y - current.y) * Math.min(1, blend * 1.4);
@@ -285,6 +399,13 @@ export function interpolateRemotePlayer(
     isJumping: target.isJumping,
     isDashing: Boolean(target.isDashing),
     seatedAt: target.seatedAt,
+    isDriving: Boolean(target.isDriving),
+    isDiving: Boolean(target.isDiving),
+    vehicleId: target.vehicleId ?? null,
+    heldPropKind: target.heldPropKind ?? null,
+    passengerOfUserId: target.passengerOfUserId ?? null,
+    passengerSeatIndex: target.passengerSeatIndex ?? 0,
+    petEvolutionTier: target.petEvolutionTier ?? current.petEvolutionTier,
     lastUpdated: target.ts,
   };
 }
@@ -351,6 +472,17 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
           this.handlers.onRoomState(payload as RoomState);
         }
       })
+      .on("broadcast", { event: "room_access" }, ({ payload }) => {
+        if (
+          payload &&
+          typeof payload === "object" &&
+          typeof (payload as { enabled?: unknown }).enabled === "boolean"
+        ) {
+          this.handlers.onRoomAccess?.(
+            (payload as { enabled: boolean }).enabled
+          );
+        }
+      })
       .on("broadcast", { event: "ball" }, ({ payload }) => {
         if (payload && typeof payload === "object") {
           this.handlers.onBallState(payload as SoccerBallState);
@@ -399,6 +531,11 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
       .on("broadcast", { event: "pvp_duel" }, ({ payload }) => {
         if (payload && typeof payload === "object") {
           this.handlers.onPvpPacket?.(payload as PvpPacket);
+        }
+      })
+      .on("broadcast", { event: "world_upgrade" }, ({ payload }) => {
+        if (payload && typeof payload === "object") {
+          this.handlers.onWorldUpgrade?.(payload as WorldUpgradePacket);
         }
       });
 
@@ -486,6 +623,14 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
     this.emit("pvp_duel", packet);
   }
 
+  sendWorldUpgrade(packet: WorldUpgradePacket): void {
+    this.emit("world_upgrade", packet);
+  }
+
+  sendRoomAccess(enabled: boolean): void {
+    this.emit("room_access", { enabled });
+  }
+
   private emit(event: string, payload: unknown): void {
     if (!this.channel || !this.isSubscribed) return;
     void this.channel.send({
@@ -493,5 +638,36 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
       event,
       payload,
     });
+  }
+}
+
+/**
+ * Phát tín hiệu Bật/Tắt Phòng 3D tức thì từ ngoài trang quản lý lớp (`/teacher/classes/[id]`)
+ * để học sinh đang ở sẵn trong Phòng 3D bị khóa ngay lập tức mà không cần chờ tải lại trang.
+ */
+export function broadcastRoom3DAccessSignal(
+  classId: string,
+  enabled: boolean
+): void {
+  try {
+    const supabase = createClient();
+    const channel = supabase.channel(`classroom3d:${classId}`);
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        void channel
+          .send({
+            type: "broadcast",
+            event: "room_access",
+            payload: { enabled },
+          })
+          .finally(() => {
+            window.setTimeout(() => {
+              void supabase.removeChannel(channel);
+            }, 350);
+          });
+      }
+    });
+  } catch {
+    // ignore realtime fire-and-forget errors
   }
 }

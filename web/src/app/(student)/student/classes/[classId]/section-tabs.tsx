@@ -12,9 +12,15 @@ import { cn } from "@/lib/utils";
 
 /**
  * Cụm pill chuyển nhanh đặt gọn ngay góc phải Hero lớp học:
- * Sản phẩm của tôi ↔ Sản phẩm của lớp ↔ Phòng 3D.
+ * Sản phẩm của tôi ↔ Sản phẩm của lớp (↔ Phòng 3D khi thầy đang mở cho lớp!).
  */
-export function StudentSectionTabs({ classId }: { classId: string }) {
+export function StudentSectionTabs({
+  classId,
+  room3DEnabled = true,
+}: {
+  classId: string;
+  room3DEnabled?: boolean;
+}) {
   const pathname = usePathname();
   const reduced = useReducedMotion();
   const [openingRoom3D, setOpeningRoom3D] = useState(false);
@@ -35,11 +41,15 @@ export function StudentSectionTabs({ classId }: { classId: string }) {
       label: "Sản phẩm của lớp",
       icon: LayoutGrid,
     },
-    {
-      href: `${base}/room-3d`,
-      label: "Phòng 3D",
-      icon: Gamepad2,
-    },
+    ...(room3DEnabled
+      ? [
+          {
+            href: `${base}/room-3d`,
+            label: "Phòng 3D",
+            icon: Gamepad2,
+          },
+        ]
+      : []),
   ];
 
   const activeHref = tabs.find(

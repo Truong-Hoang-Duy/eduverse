@@ -223,7 +223,55 @@ async function clearIncomingHwBatch() {
 
 // ---------- Tải file đính kèm bài nộp trực tiếp vào RAM ----------
 
-async function fetchUrlIntoBase64(rawUrl) {
+function extractNestedSignedUrlFromApiJson(buffer) {
+  if (!buffer || buffer.byteLength === 0 || buffer.byteLength > 16384) {
+    return "";
+  }
+  try {
+    const rawText = new TextDecoder("utf-8")
+      .decode(buffer)
+      .replace(/^\uFEFF+/, "")
+      .trim();
+    if (!rawText.startsWith("{")) return "";
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return "";
+    }
+    // Nếu chính là Jupyter Notebook (.ipynb) hợp lệ thì KHÔNG được bóc url bên trong
+    if (
+      Array.isArray(parsed.cells) ||
+      Array.isArray(parsed.worksheets) ||
+      typeof parsed.nbformat === "number"
+    ) {
+      return "";
+    }
+    const candidates = [
+      parsed.signedUrl,
+      parsed.presignedUrl,
+      parsed.downloadUrl,
+      parsed.fileUrl,
+      parsed.url,
+      parsed.link,
+      parsed.data?.signedUrl,
+      parsed.data?.presignedUrl,
+      parsed.data?.downloadUrl,
+      parsed.data?.fileUrl,
+      parsed.data?.url,
+      typeof parsed.data === "string" ? parsed.data : "",
+    ];
+    for (const cand of candidates) {
+      const s = typeof cand === "string" ? cand.trim() : "";
+      if (/^https?:\/\//i.test(s)) {
+        return s;
+      }
+    }
+  } catch {
+    // Không phải JSON bọc link
+  }
+  return "";
+}
+
+async function fetchUrlIntoBase64(rawUrl, redirectDepth = 0) {
   const url = String(rawUrl || "").trim();
   if (!/^https?:\/\//i.test(url)) {
     throw new Error("Đường dẫn file đính kèm không hợp lệ.");
@@ -269,6 +317,18 @@ async function fetchUrlIntoBase64(rawUrl) {
       const rawMime = (resp.headers.get("content-type") || "")
         .split(";")[0]
         .trim();
+
+      // Nếu endpoint LMS trả JSON chứa presigned URL (VD S3/GCS) thì tự động tải tiếp file thật
+      if (
+        redirectDepth < 2 &&
+        rawMime.toLowerCase() === "application/json"
+      ) {
+        const nestedUrl = extractNestedSignedUrlFromApiJson(buffer);
+        if (nestedUrl && nestedUrl !== url) {
+          return fetchUrlIntoBase64(nestedUrl, redirectDepth + 1);
+        }
+      }
+
       const mimeType =
         rawMime === "application/octet-stream" ? "" : rawMime;
 
@@ -294,6 +354,15 @@ async function fetchUrlIntoBase64(rawUrl) {
 }
 
 // ---------- Điều phối tab CodeLuma để chấm ngầm 1-Click ----------
+
+function isExactDailyAssignmentsUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ""));
+    return parsed.pathname.replace(/\/+$/, "") === "/teacher/assignments";
+  } catch {
+    return false;
+  }
+}
 
 function pingGradingWorkerTab(tabId) {
   return new Promise((resolve) => {
@@ -325,12 +394,9 @@ async function ensureCodeLumaGradingWorkerTab() {
     return aLocal - bLocal;
   });
 
-  // 1. Ưu tiên tab đang mở sẵn /teacher/assignments và đã mount worker v1.4.0
+  // 1. Ưu tiên tab đang mở đúng /teacher/assignments (không nhận nhầm /project hay /help) và đã mount worker
   for (const tab of sortedTabs) {
-    if (
-      tab.id != null &&
-      String(tab.url || "").includes("/teacher/assignments")
-    ) {
+    if (tab.id != null && isExactDailyAssignmentsUrl(tab.url)) {
       const ready = await pingGradingWorkerTab(tab.id);
       if (ready) return tab.id;
     }
@@ -350,7 +416,7 @@ async function ensureCodeLumaGradingWorkerTab() {
     (t) =>
       t.id != null &&
       String(t.url || "").startsWith(origin) &&
-      String(t.url || "").includes("/teacher/assignments")
+      isExactDailyAssignmentsUrl(t.url)
   );
 
   if (!workerTab) {
@@ -358,6 +424,9 @@ async function ensureCodeLumaGradingWorkerTab() {
       url: `${origin}/teacher/assignments?lms_worker=1`,
       active: false,
     });
+  } else if (workerTab.id != null && workerTab.status !== "loading") {
+    // Tab /teacher/assignments mở từ trước khi Reload Extension hoặc bị Chrome Memory Saver ngủ đông -> reload để gắn lại content script
+    await chrome.tabs.reload(workerTab.id).catch(() => {});
   }
 
   if (!workerTab || workerTab.id == null) {
@@ -419,6 +488,7 @@ async function openOrFocusCodeLumaPath(targetPath) {
   });
   if (sortedTabs.length > 0) {
     const preferred =
+      sortedTabs.find((t) => isExactDailyAssignmentsUrl(t.url)) ||
       sortedTabs.find((t) => String(t.url || "").includes("/teacher/assignments")) ||
       sortedTabs[0];
     if (preferred.id != null) {

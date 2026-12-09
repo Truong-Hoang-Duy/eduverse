@@ -16,6 +16,7 @@ import {
   defaultAvatarForUser,
   sanitizeAvatarConfig,
 } from "./avatar";
+import { isRoom3DEnabledForClass } from "./room-access";
 import type {
   AchievementProgress,
   ClassroomProjectItem,
@@ -284,6 +285,11 @@ export async function loadClassroom3DData(
     }))
     .reverse();
 
+  const room3DEnabledForStudents = isRoom3DEnabledForClass(
+    savedAvatarMap.get(cls.teacher_id),
+    cls.id
+  );
+
   return {
     classId: cls.id,
     classCode: cls.class_code,
@@ -295,6 +301,7 @@ export async function loadClassroom3DData(
       expectedRole === "teacher"
         ? `/teacher/classes/${cls.id}`
         : `/student/classes/${cls.id}/projects`,
+    room3DEnabledForStudents,
     currentUser: {
       userId: profile.id,
       fullName: profile.full_name,

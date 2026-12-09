@@ -409,6 +409,67 @@ export function MiniGameOverlay({
           )}
         </div>
       )}
+
+      {/* HUD 🌉 CẦU KÍNH THUẬT TOÁN (GLASS BRIDGE) */}
+      {activeGame?.kind === "glass_bridge" && (
+        <div className="pointer-events-none fixed top-16 left-1/2 z-20 w-[560px] max-w-[92vw] -translate-x-1/2 space-y-1.5 rounded-2xl border border-cyan-400/50 bg-slate-950/90 px-4 py-2.5 text-white shadow-2xl backdrop-blur-md">
+          <div className="flex items-center justify-between text-xs font-black">
+            <span className="text-cyan-300">🌉 CẦU KÍNH THUẬT TOÁN (6 BẬC)</span>
+            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-amber-300">
+              {activeGame.status === "finished"
+                ? "🏆 Đã kết thúc!"
+                : `⏱ ${Math.max(0, Math.ceil((activeGame.endsAt - now) / 1000))}s`}
+            </span>
+            <span className="text-emerald-300">
+              🏆 Qua cầu: {activeGame.finishers.length} bạn
+            </span>
+          </div>
+          <div className="text-center text-[11px] text-slate-300">
+            Đọc câu đố trên mỗi bậc → Nhảy (<strong>Space</strong>) lên tấm kính có đáp án ĐÚNG để tiến về Đích Vàng!
+          </div>
+          {activeGame.finishers.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-1.5 pt-0.5 text-[11px] font-bold text-amber-300">
+              {activeGame.finishers.slice(0, 4).map((f, idx) => (
+                <span
+                  key={f.userId}
+                  className="rounded-full bg-amber-500/20 px-2.5 py-0.5"
+                >
+                  #{idx + 1} {f.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* HUD 🛠️ GIẢI CỨU TRẠM SERVER (CO-OP SERVER RESCUE) */}
+      {activeGame?.kind === "server_rescue" && (
+        <div className="pointer-events-none fixed top-16 left-1/2 z-20 w-[560px] max-w-[92vw] -translate-x-1/2 space-y-1.5 rounded-2xl border border-rose-400/50 bg-slate-950/90 px-4 py-2.5 text-white shadow-2xl backdrop-blur-md">
+          <div className="flex items-center justify-between text-xs font-black">
+            <span className="text-rose-300">
+              🔥 Nhiệt độ Lõi: {Math.round(activeGame.coreHeat)}%
+            </span>
+            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-amber-300">
+              {activeGame.status === "victory"
+                ? "🏆 CỨU TRẠM SERVER THÀNH CÔNG!"
+                : activeGame.status === "defeat"
+                  ? "💥 QUÁ TẢI NHIỆT ĐỘ!"
+                  : `🛠️ ĐÃ VÁ: ${activeGame.patchedCount}/${activeGame.targetPatches} · ⏱ ${Math.max(0, Math.ceil((activeGame.endsAt - now) / 1000))}s`}
+            </span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all"
+              style={{
+                width: `${Math.min(100, (activeGame.patchedCount / Math.max(1, activeGame.targetPatches)) * 100)}%`,
+              }}
+            />
+          </div>
+          <div className="text-center text-[11px] text-slate-300">
+            Chạy tới các tủ Server đang đỏ lửa bấm <strong>[E]</strong> để vá Bug (hoặc bắn <strong>[F]</strong> hạ nhiệt)!
+          </div>
+        </div>
+      )}
     </>
   );
 }

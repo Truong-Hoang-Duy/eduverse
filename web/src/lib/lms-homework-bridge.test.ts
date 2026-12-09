@@ -1,5 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
 import { describe, expect, it } from "vitest";
 
+import { ipynbToText } from "./ipynb-text";
 import {
   buildLmsStudentLessonKey,
   buildLmsSubmissionKey,
@@ -249,5 +254,486 @@ describe("buildLmsSubmissionKey & buildLmsStudentLessonKey", () => {
       knownCourseCodes: ["CSI"],
     });
     expect(k1.startsWith(baseKey)).toBe(true);
+  });
+});
+
+describe("ipynbToText robustness", () => {
+  it("should parse notebooks with UTF-8 BOM and nbformat v3 worksheets", () => {
+    const raw =
+      '\uFEFF{"nbformat":3,"worksheets":[{"cells":[{"cell_type":"code","input":["a = 5\\n","print(a*a)"],"outputs":[{"text":["25\\n"]}]}]}]}';
+    const text = ipynbToText(raw);
+    expect(text).toContain("# [Cell 1 - Code]");
+    expect(text).toContain("print(a*a)");
+    expect(text).toContain("25");
+  });
+});
+
+// ---------- Kiểm thử tích hợp lms-page-reader.js trên cây DOM giả lập ----------
+
+class MockNode {
+  static ELEMENT_NODE = 1;
+  static TEXT_NODE = 3;
+  static DOCUMENT_POSITION_PRECEDING = 2;
+  static DOCUMENT_POSITION_FOLLOWING = 4;
+
+  nodeType: number;
+  nodeValue: string | null = null;
+  parentElement: MockElement | null = null;
+  childNodes: MockNode[] = [];
+
+  constructor(nodeType: number) {
+    this.nodeType = nodeType;
+  }
+
+  get textContent(): string {
+    if (this.nodeType === MockNode.TEXT_NODE) return this.nodeValue ?? "";
+    return this.childNodes.map((c) => c.textContent).join("");
+  }
+}
+
+class MockTextNode extends MockNode {
+  constructor(text: string) {
+    super(MockNode.TEXT_NODE);
+    this.nodeValue = text;
+  }
+}
+
+class MockElement extends MockNode {
+  tagName: string;
+  attrs = new Map<string, string>();
+  clickHandler?: () => void;
+  [key: string]: unknown;
+
+  constructor(tagName: string) {
+    super(MockNode.ELEMENT_NODE);
+    // Giữ chữ thường cho thẻ svg giống trình duyệt thật (SVG namespace)
+    this.tagName = tagName === "svg" || tagName === "path" ? tagName : tagName.toUpperCase();
+  }
+
+  get children(): MockElement[] {
+    return this.childNodes.filter(
+      (n): n is MockElement => n instanceof MockElement
+    );
+  }
+
+  append(...nodes: Array<MockNode | string>): this {
+    for (const n of nodes) {
+      const child = typeof n === "string" ? new MockTextNode(n) : n;
+      child.parentElement = this;
+      this.childNodes.push(child);
+    }
+    return this;
+  }
+
+  setAttribute(k: string, v: string): this {
+    this.attrs.set(k, v);
+    return this;
+  }
+
+  getAttribute(k: string): string | null {
+    return this.attrs.has(k) ? (this.attrs.get(k) ?? null) : null;
+  }
+
+  hasAttribute(k: string): boolean {
+    return this.attrs.has(k);
+  }
+
+  removeAttribute(k: string): void {
+    this.attrs.delete(k);
+  }
+
+  contains(target: MockNode | null): boolean {
+    if (!target) return false;
+    if (target === this) return true;
+    return this.children.some((c) => c.contains(target));
+  }
+
+  matchesSelector(sel: string): boolean {
+    const s = sel.trim();
+    if (s === "*") return true;
+    if (s === "a" || s === "A") return this.tagName.toUpperCase() === "A";
+    if (s === "a[href]") {
+      return this.tagName.toUpperCase() === "A" && this.hasAttribute("href");
+    }
+    if (s === 'input[type="radio"]') {
+      return (
+        this.tagName.toUpperCase() === "INPUT" &&
+        this.getAttribute("type") === "radio"
+      );
+    }
+    if (s === '[data-codeluma-sub-modal-probe="1"]') {
+      return this.getAttribute("data-codeluma-sub-modal-probe") === "1";
+    }
+    if (s === "[data-codeluma-hw-modal-bar]") {
+      return this.hasAttribute("data-codeluma-hw-modal-bar");
+    }
+    if (s === '[role="dialog"]' || s === 'div.MuiDialog-paper[role="dialog"]') {
+      return this.getAttribute("role") === "dialog";
+    }
+    return false;
+  }
+
+  closest(selector: string): MockElement | null {
+    const parts = selector.split(",").map((p) => p.trim());
+    if (parts.some((p) => this.matchesSelector(p))) return this;
+    let cur: MockElement | null = this.parentElement;
+    while (cur) {
+      const node = cur;
+      if (parts.some((p) => node.matchesSelector(p))) return node;
+      cur = node.parentElement;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector: string): MockElement[] {
+    const parts = selector.split(",").map((p) => p.trim());
+    const out: MockElement[] = [];
+    const walk = (node: MockElement) => {
+      for (const child of node.children) {
+        if (parts.some((p) => child.matchesSelector(p))) {
+          out.push(child);
+        }
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
+  }
+
+  querySelector(selector: string): MockElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  getBoundingClientRect() {
+    return { width: 420, height: 32 };
+  }
+
+  compareDocumentPosition(other: MockNode): number {
+    let root: MockElement = this.parentElement ?? this;
+    while (root.parentElement) root = root.parentElement;
+    const order: MockNode[] = [];
+    const dfs = (n: MockNode) => {
+      order.push(n);
+      for (const c of n.childNodes) dfs(c);
+    };
+    dfs(root);
+    const a = order.indexOf(this);
+    const b = order.indexOf(other);
+    if (a < b) return MockNode.DOCUMENT_POSITION_FOLLOWING;
+    if (a > b) return MockNode.DOCUMENT_POSITION_PRECEDING;
+    return 0;
+  }
+
+  click(): void {
+    this.clickHandler?.();
+  }
+
+  dispatchEvent(): boolean {
+    this.clickHandler?.();
+    return true;
+  }
+}
+
+function createReaderHarness(
+  dialog: MockElement,
+  customFetch?: typeof fetch
+) {
+  const listeners: Array<(ev: { source: unknown; data: unknown }) => void> = [];
+  const posted: Array<Record<string, unknown>> = [];
+
+  class FakeEventTarget {
+    dispatchEvent() {
+      return true;
+    }
+  }
+  class FakeAnchor extends FakeEventTarget {
+    click() {}
+  }
+  class FakeXHR {
+    open() {}
+    send() {}
+  }
+
+  const win: Record<string, unknown> = {
+    location: {
+      origin: "https://lms.mindx.edu.vn",
+      protocol: "https:",
+    },
+    Node: MockNode,
+    Element: MockElement,
+    Window: function FakeWindow() {},
+    EventTarget: FakeEventTarget,
+    HTMLAnchorElement: FakeAnchor,
+    HTMLInputElement: function FakeInput() {},
+    XMLHttpRequest: FakeXHR,
+    URL: {
+      createObjectURL: () => "blob:https://lms.mindx.edu.vn/mock",
+    },
+    open: () => null,
+    fetch:
+      customFetch ??
+      (async () => new Response("{}", { status: 200 })),
+    getComputedStyle: () => ({ cursor: "pointer" }),
+    addEventListener: (
+      type: string,
+      fn: (ev: { source: unknown; data: unknown }) => void
+    ) => {
+      if (type === "message") listeners.push(fn);
+    },
+    removeEventListener: () => {},
+    postMessage: (msg: Record<string, unknown>) => {
+      posted.push(msg);
+      for (const fn of [...listeners]) {
+        fn({ source: win, data: msg });
+      }
+    },
+    document: {
+      querySelector: (sel: string) =>
+        dialog.matchesSelector(sel) ? dialog : dialog.querySelector(sel),
+      querySelectorAll: (sel: string) =>
+        dialog.matchesSelector(sel)
+          ? [dialog, ...dialog.querySelectorAll(sel)]
+          : dialog.querySelectorAll(sel),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      createElement: (t: string) => new MockElement(t),
+    },
+  };
+
+  const sandbox = {
+    ...win,
+    window: win,
+    document: win.document,
+    Node: MockNode,
+    Element: MockElement,
+    EventTarget: FakeEventTarget,
+    HTMLAnchorElement: FakeAnchor,
+    XMLHttpRequest: FakeXHR,
+    URL: Object.assign(URL, {
+      createObjectURL: () => "blob:https://lms.mindx.edu.vn/mock",
+    }),
+    TextEncoder,
+    TextDecoder,
+    Blob,
+    File,
+    Response,
+    MouseEvent: class FakeMouseEvent {
+      type: string;
+      constructor(type: string) {
+        this.type = type;
+      }
+    },
+    Event: class FakeEvent {
+      type: string;
+      constructor(type: string) {
+        this.type = type;
+      }
+    },
+    btoa: (s: string) => Buffer.from(s, "binary").toString("base64"),
+    setTimeout,
+    clearTimeout,
+  };
+
+  const readerCode = fs.readFileSync(
+    path.resolve(
+      __dirname,
+      "../../../extensions/codeluma-lms-bridge/lms-page-reader.js"
+    ),
+    "utf-8"
+  );
+  vm.runInNewContext(readerCode, sandbox);
+
+  return { win, posted };
+}
+
+describe("lms-page-reader.js multi-file submission & presigned JSON download", () => {
+  it("should keep distinct names & URLs for quad.ipynb + wth.txt and ignore Google Sheets links above Submission", () => {
+    const dialog = new MockElement("div")
+      .setAttribute("role", "dialog")
+      .setAttribute("data-codeluma-sub-modal-probe", "1");
+
+    const titleEl = new MockElement("h2").append(
+      "BH-CSA06-Lesson 4-Huỳnh Đoàn Nguyên Giáp-Practice task 1"
+    );
+    // Link Google Sheets nằm ở phần đề bài phía trên chữ "Submission"
+    const promptLink = new MockElement("a")
+      .setAttribute(
+        "href",
+        "https://docs.google.com/spreadsheets/d/1AbCdEfGh/edit"
+      )
+      .append("Dataset mẫu");
+    const statusEl = new MockElement("div").append("Submitted late");
+    const subHeading = new MockElement("h4").append("Submission");
+
+    const row1 = new MockElement("div");
+    const link1 = new MockElement("a")
+      .setAttribute(
+        "href",
+        "https://statics.mindx.edu.vn/uploads/1794676075361-quad.ipynb"
+      )
+      .append("1794676075361-quad.ipynb");
+    row1.append(new MockElement("svg"), link1, new MockElement("button"));
+
+    const row2 = new MockElement("div");
+    const link2 = new MockElement("a")
+      .setAttribute(
+        "href",
+        "https://statics.mindx.edu.vn/uploads/1794676082130-wth.txt"
+      )
+      .append("1794676082130-wth.txt");
+    row2.append(new MockElement("svg"), link2, new MockElement("button"));
+
+    const filesWrapper = new MockElement("div").append(row1, row2);
+    const radioMark = new MockElement("input").setAttribute("type", "radio");
+
+    dialog.append(
+      titleEl,
+      promptLink,
+      statusEl,
+      subHeading,
+      filesWrapper,
+      radioMark
+    );
+
+    const { win, posted } = createReaderHarness(dialog);
+    (win.postMessage as (m: Record<string, unknown>) => void)({
+      source: "codeluma-lms-content",
+      type: "READ_OPEN_SUBMISSION_MODAL",
+      requestId: "req-multi-1",
+    });
+
+    const reply = posted.find(
+      (m) =>
+        m.type === "OPEN_SUBMISSION_MODAL_RESULT" &&
+        m.requestId === "req-multi-1"
+    );
+    expect(reply?.ok).toBe(true);
+    const info = reply?.modalInfo as {
+      slots: Array<{
+        slotIndex: number;
+        visibleName: string;
+        attachment: { name: string; url: string } | null;
+      }>;
+      attachments: Array<{ name: string; url: string }>;
+    };
+
+    expect(info.slots).toHaveLength(2);
+    expect(info.slots[0]?.attachment).toEqual({
+      name: "1794676075361-quad.ipynb",
+      url: "https://statics.mindx.edu.vn/uploads/1794676075361-quad.ipynb",
+    });
+    // File thứ 2 (.txt) tuyệt đối KHÔNG bị ghi đè thành tên quad.ipynb của file đầu
+    expect(info.slots[1]?.attachment).toEqual({
+      name: "1794676082130-wth.txt",
+      url: "https://statics.mindx.edu.vn/uploads/1794676082130-wth.txt",
+    });
+  });
+
+  it("should unwrap presigned S3 URL from API JSON response instead of treating API JSON as ipynb bytes", async () => {
+    const dialog = new MockElement("div")
+      .setAttribute("role", "dialog")
+      .setAttribute("data-codeluma-sub-modal-probe", "1");
+
+    const titleEl = new MockElement("h2").append(
+      "BH-CSA06-Lesson 4-Huỳnh Đoàn Nguyên Giáp-Practice task 1"
+    );
+    const subHeading = new MockElement("h4").append("Submission");
+
+    const row1 = new MockElement("div");
+    const name1 = new MockElement("span").append("1794676075361-quad.ipynb");
+    const dlBtn1 = new MockElement("button");
+    row1.append(name1, dlBtn1);
+
+    const row2 = new MockElement("div");
+    const name2 = new MockElement("span").append("1794676082130-wth.txt");
+    const dlBtn2 = new MockElement("button");
+    row2.append(name2, dlBtn2);
+
+    const radioMark = new MockElement("input").setAttribute("type", "radio");
+    dialog.append(titleEl, subHeading, row1, row2, radioMark);
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : String(input);
+      if (url.includes("file=quad")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              signedUrl:
+                "https://s3.ap-southeast-1.amazonaws.com/mindx-lms/1794676075361-quad.ipynb?X-Amz-Signature=123",
+            },
+          }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }
+        );
+      }
+      return new Response("hello txt", {
+        status: 200,
+        headers: {
+          "content-type": "text/plain",
+          "content-disposition": 'attachment; filename="1794676082130-wth.txt"',
+        },
+      });
+    };
+
+    const { win, posted } = createReaderHarness(dialog, mockFetch);
+
+    // Khi bấm nút tải của dòng 0 -> trang LMS gọi fetch('/api/submissions/download?file=quad') trả về JSON chứa signedUrl
+    dlBtn1.clickHandler = () => {
+      void (win.fetch as typeof fetch)(
+        "https://lms.mindx.edu.vn/api/submissions/download?file=quad"
+      );
+    };
+    dlBtn2.clickHandler = () => {
+      void (win.fetch as typeof fetch)(
+        "https://lms.mindx.edu.vn/api/submissions/raw?file=1794676082130-wth.txt"
+      );
+    };
+
+    (win.postMessage as (m: Record<string, unknown>) => void)({
+      source: "codeluma-lms-content",
+      type: "CAPTURE_SUBMISSION_DOWNLOAD",
+      requestId: "cap-slot-0",
+      slotIndex: 0,
+      expectedFileName: "1794676075361-quad.ipynb",
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+
+    const cap0 = posted.find(
+      (m) =>
+        m.type === "CAPTURE_SUBMISSION_DOWNLOAD_RESULT" &&
+        m.requestId === "cap-slot-0"
+    );
+    expect(cap0?.ok).toBe(true);
+    expect(cap0?.directFile).toBeUndefined();
+    expect(cap0?.attachment).toEqual({
+      name: "1794676075361-quad.ipynb",
+      url: "https://s3.ap-southeast-1.amazonaws.com/mindx-lms/1794676075361-quad.ipynb?X-Amz-Signature=123",
+    });
+
+    // Tiếp tục bắt tải động dòng file thứ 2 (slotIndex: 1 -> wth.txt) ngay sau đó
+    (win.postMessage as (m: Record<string, unknown>) => void)({
+      source: "codeluma-lms-content",
+      type: "CAPTURE_SUBMISSION_DOWNLOAD",
+      requestId: "cap-slot-1",
+      slotIndex: 1,
+      expectedFileName: "1794676082130-wth.txt",
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+
+    const cap1 = posted.find(
+      (m) =>
+        m.type === "CAPTURE_SUBMISSION_DOWNLOAD_RESULT" &&
+        m.requestId === "cap-slot-1"
+    );
+    expect(cap1?.ok).toBe(true);
+    const direct1 = cap1?.directFile as { name: string; contentB64: string };
+    expect(direct1.name).toBe("1794676082130-wth.txt");
+    expect(Buffer.from(direct1.contentB64, "base64").toString("utf-8")).toBe(
+      "hello txt"
+    );
   });
 });
