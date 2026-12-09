@@ -20,6 +20,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { classroomAudio } from "@/lib/classroom3d/audio";
 import {
+  createStarterDronePyCode,
+  parseCodedDroneFlightPlan,
+} from "@/lib/classroom3d/pedagogy-upgrades";
+import {
   IDE_CHALLENGES,
   type IdeFile,
   type IdeLanguage,
@@ -148,6 +152,7 @@ export function VSCodeIdeDialog({
   onClose,
   onShareResult,
   onChallengeCompleted,
+  onLaunchDroneShow,
 }: {
   open: boolean;
   classId: string;
@@ -159,6 +164,7 @@ export function VSCodeIdeDialog({
   onClose: () => void;
   onShareResult: (fileName: string) => void;
   onChallengeCompleted: (challengeTitle: string) => void;
+  onLaunchDroneShow?: (code: string) => void;
 }) {
   const storageKey = `codeluma_vscode_files_${classId}`;
 
@@ -179,7 +185,20 @@ export function VSCodeIdeDialog({
         const raw = window.localStorage.getItem(storageKey);
         if (raw) {
           const parsed = JSON.parse(raw) as IdeFile[];
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            if (!parsed.some((f) => f.name === "drone_3d.py")) {
+              return [
+                ...parsed,
+                {
+                  id: "drone-3d-py",
+                  name: "drone_3d.py",
+                  language: "python",
+                  content: createStarterDronePyCode(studentName, classCode),
+                },
+              ];
+            }
+            return parsed;
+          }
         }
       } catch {
         // ignore storage parse error
@@ -547,6 +566,34 @@ export function VSCodeIdeDialog({
                 Ctrl+↵
               </span>
             </button>
+
+            {onLaunchDroneShow && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target =
+                    parseCodedDroneFlightPlan(activeFile.content).hasDroneCommands
+                      ? activeFile
+                      : files.find((f) => f.name === "drone_3d.py");
+                  if (target) {
+                    setActiveFileId(target.id);
+                    runFile(target);
+                    onLaunchDroneShow(target.content);
+                  } else {
+                    const freshCode = createStarterDronePyCode(
+                      studentName,
+                      classCode
+                    );
+                    onLaunchDroneShow(freshCode);
+                  }
+                }}
+                title="Chạy code Python điều khiển Drone 3D bay thật ngoài bầu trời Thành phố!"
+                className="flex items-center gap-1 rounded-md bg-gradient-to-r from-cyan-500 to-sky-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:brightness-110"
+              >
+                <span>🚁</span>
+                <span>Bay Drone 3D</span>
+              </button>
+            )}
 
             <button
               type="button"

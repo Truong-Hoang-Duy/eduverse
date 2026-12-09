@@ -172,6 +172,8 @@ export function LmsHomeworkQueuePanel({
   const [batchId, setBatchId] = useState("");
   const [classCode, setClassCode] = useState("");
   const [rows, setRows] = useState<LmsHomeworkLocalDraftRow[]>([]);
+  const rowsRef = useRef<LmsHomeworkLocalDraftRow[]>([]);
+  rowsRef.current = rows;
   const [gradePractice, setGradePractice] = useState(true);
   const [gradeQuiz, setGradeQuiz] = useState(false);
   const [batchGrading, setBatchGrading] = useState(false);
@@ -507,6 +509,7 @@ export function LmsHomeworkQueuePanel({
   ) {
     setRows((prev) => {
       const next = updater(prev);
+      rowsRef.current = next;
       persistDraft(next, batchId, classCode, mode ?? "practice");
       return next;
     });
@@ -516,7 +519,7 @@ export function LmsHomeworkQueuePanel({
     ok: boolean;
     fatalQuotaError?: boolean;
   }> {
-    const currentRow = rows.find((r) => r.key === rowKey);
+    const currentRow = rowsRef.current.find((r) => r.key === rowKey);
     if (!currentRow) return { ok: false };
 
     if (!currentRow.assignmentId) {

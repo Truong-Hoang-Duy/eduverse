@@ -1,5 +1,7 @@
 import type { CourseTrackKey } from "@/lib/course-theme";
 
+import { createStarterDronePyCode } from "./pedagogy-upgrades";
+
 export type IdeLanguage = "html" | "javascript" | "python" | "markdown";
 
 export interface IdeFile {
@@ -188,11 +190,18 @@ Chào **${safeName}**! Em đang ngồi tại bàn máy tính 3D của khóa **${
 `,
   };
 
+  const dronePy: IdeFile = {
+    id: "drone-3d-py",
+    name: "drone_3d.py",
+    language: "python",
+    content: createStarterDronePyCode(safeName, safeClass),
+  };
+
   // Sắp xếp file mặc định đầu tiên hợp đúng môn học của lớp
   if (opts.trackKey === "app" || opts.trackKey === "cs") {
-    return [mainPy, gameHtml, appJs, readmeMd];
+    return [mainPy, dronePy, gameHtml, appJs, readmeMd];
   }
-  return [gameHtml, mainPy, appJs, readmeMd];
+  return [gameHtml, dronePy, mainPy, appJs, readmeMd];
 }
 
 export const IDE_CHALLENGES: IdeChallenge[] = [
@@ -623,6 +632,13 @@ export function runMiniPython(source: string): {
           ? splitTopLevel(inner, ",").map((arg) => formatPyValue(evalPyExpr(arg, env)))
           : [];
         stdout.push(parts.join(" "));
+        i += 1;
+        continue;
+      }
+
+      // Lệnh điều khiển Drone 3D & Thú cưng trực tiếp ngoài Thành phố (drone.* / pet.*)
+      if (/^(drone|pet)\.[a-zA-Z_]\w*\(.*\)$/.test(text)) {
+        stdout.push(`🚁 [3D World] ${text}`);
         i += 1;
         continue;
       }

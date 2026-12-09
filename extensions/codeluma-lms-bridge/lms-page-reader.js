@@ -610,12 +610,179 @@
   // =========================================================================
 
   const ATTACHMENT_EXT_RE =
-    /\.(?:zip|rar|7z|py|ipynb|js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|json|csv|sql|xml|yml|yaml|java|c|h|cpp|hpp|cs|php|rb|go|rs|kt|swift|dart|lua|r|sh|bat|vue|svelte|docx|doc|xls|xlsx|ppt|pptx|pdf|txt|md|png|jpe?g|gif|webp)(?:[?#]|$)/i;
+    /\.(?:zip|rar|7z|tar|gz|py|ipynb|js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|json|jsonl|csv|tsv|sql|xml|yml|yaml|toml|ini|cfg|java|c|h|cpp|hpp|cs|php|rb|go|rs|kt|swift|dart|lua|r|sh|bat|vue|svelte|sb3|sprite3|yyz|gmx|gmk|aia|apk|docx|doc|xls|xlsx|ppt|pptx|pdf|txt|md|png|jpe?g|gif|webp|svg|bmp)(?:[?#]|$)/i;
+
+  const FILE_NAME_TEXT_RE =
+    /(?:\d{10,15}[-_]\S+|\S+\.(?:zip|rar|7z|tar|gz|py|ipynb|js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|json|jsonl|csv|tsv|sql|xml|yml|yaml|toml|ini|cfg|java|c|h|cpp|hpp|cs|php|rb|go|rs|kt|swift|dart|lua|r|sh|bat|vue|svelte|sb3|sprite3|yyz|gmx|gmk|aia|apk|docx|doc|xls|xlsx|ppt|pptx|pdf|txt|md|png|jpe?g|gif|webp|svg|bmp)(?:\.{3}|…)?(?:\b|$))/i;
 
   const SUBMISSION_TITLE_PATTERN =
     /.+\s*-\s*(?:lesson|homework|slot|session|buổi|buoi)\s*#?\s*\d{1,2}\b/i;
 
-  function isLikelyAttachmentUrl(rawUrl, propKeyHint = "") {
+  const SUBMISSION_SECTION_HEADING_RE =
+    /^(?:submissions?|bài\s*nộp|file\s*bài\s*nộp|file\s*đính\s*kèm|attachments?)$/i;
+
+  // Web-app document links (task templates, shared sheets, design boards...) never serve the
+  // submitted file's raw bytes — downloading them yields an HTML shell instead of student code.
+  const NON_FILE_DOC_HOST_RE =
+    /^https?:\/\/(?:[a-z0-9-]+\.)*(?:docs\.google\.com|drive\.google\.com|sheets\.google\.com|forms\.google\.com|sites\.google\.com|colab\.research\.google\.com|youtube\.com|youtu\.be|canva\.com|figma\.com|notion\.so|notion\.site)(?:[/:?#]|$)/i;
+
+  function extractFileNameFromUrlOnly(url) {
+    try {
+      const raw = String(url || "").trim();
+      if (!raw || raw.startsWith("blob:") || raw.startsWith("javascript:")) {
+        return "";
+      }
+      const parsedUrl = new URL(raw, window.location.origin);
+      const disp =
+        parsedUrl.searchParams.get("response-content-disposition") ||
+        parsedUrl.searchParams.get("content-disposition") ||
+        parsedUrl.searchParams.get("filename") ||
+        parsedUrl.searchParams.get("fileName") ||
+        parsedUrl.searchParams.get("name") ||
+        "";
+      if (disp) {
+        const fnMatch = disp.match(
+          /filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i
+        );
+        const rawFn = fnMatch ? fnMatch[1] : disp;
+        const decodedDisp = decodeURIComponent(rawFn).trim();
+        if (decodedDisp && /\.[a-z0-9]{1,8}$/i.test(decodedDisp)) {
+          return decodedDisp;
+        }
+      }
+      const last =
+        (parsedUrl.pathname || "").split("/").filter(Boolean).pop() || "";
+      const decoded = decodeURIComponent(last).trim();
+      if (
+        decoded &&
+        decoded.length <= 220 &&
+        /\.[a-z0-9]{1,8}$/i.test(decoded)
+      ) {
+        return decoded;
+      }
+    } catch {
+      // Bỏ qua nếu URL không parse được
+    }
+    return "";
+  }
+
+  function fileExtOf(name) {
+    const clean = String(name || "")
+      .trim()
+      .split(/[?#]/)[0];
+    const dot = clean.lastIndexOf(".");
+    return dot > 0 ? clean.slice(dot + 1).toLowerCase() : "";
+  }
+
+  /**
+   * Đặt tên file chuẩn cho 1 URL đã khớp với slot cụ thể:
+   * - Nếu URL tự chứa tên file thật có đuôi hợp lệ (`ATTACHMENT_EXT_RE`) mà đuôi KHÁC với
+   *   `fallbackName`, luôn tin đuôi thật của URL (tránh tuyệt đối lỗi gán nhầm tên `.ipynb` cho file `.txt`).
+   * - Nếu `fallbackName` bị LMS cắt ngắn bằng `...`, khôi phục tên đầy đủ từ URL.
+   */
+  function guessFileNameFromUrl(url, fallbackName = "") {
+    const fromUrl = extractFileNameFromUrlOnly(url);
+    const cleanFallback = String(fallbackName || "").trim();
+    const fallbackTruncated = /(?:\.{3}|…)$/.test(cleanFallback);
+
+    if (
+      cleanFallback &&
+      !fallbackTruncated &&
+      /\.[a-z0-9]{1,8}$/i.test(cleanFallback)
+    ) {
+      if (fromUrl && ATTACHMENT_EXT_RE.test(fromUrl)) {
+        const urlExt = fileExtOf(fromUrl);
+        const fbExt = fileExtOf(cleanFallback);
+        if (urlExt && fbExt && urlExt !== fbExt) {
+          return fromUrl;
+        }
+      }
+      return cleanFallback;
+    }
+
+    if (fromUrl) {
+      return fromUrl;
+    }
+
+    return (
+      cleanFallback.replace(/(?:\.{3}|…)+$/, "").trim() || "submission-file.txt"
+    );
+  }
+
+  /**
+   * Build a predicate telling whether a candidate URL belongs to ONE specific file row
+   * shown in the Submission block (by LMS upload timestamp, URL filename, or Fiber sibling name).
+   */
+  function buildVisibleFileMatcher(visibleFileName) {
+    const raw = String(visibleFileName || "").trim();
+    const isTruncated = /(?:\.{3}|…)$/.test(raw);
+    const name = raw.replace(/(?:\.{3}|…)+$/, "").trim().toLowerCase();
+    if (!name) return null;
+
+    const ts = (name.match(/^(\d{10,15})[-_]/) || [])[1] || "";
+    const base = name.replace(/^\d{10,15}[-_]+/, "");
+
+    return (item) => {
+      const rawUrl = String(item?.url || "");
+      let decoded = rawUrl;
+      try {
+        decoded = decodeURIComponent(rawUrl);
+      } catch {
+        decoded = rawUrl;
+      }
+      const uName = String(
+        item?.urlFileName || extractFileNameFromUrlOnly(rawUrl) || ""
+      )
+        .trim()
+        .toLowerCase();
+      const sName = String(item?.siblingName || "").trim().toLowerCase();
+
+      // Nếu URL / sibling mang timestamp LMS của một file KHÁC thì loại ngay
+      if (ts) {
+        const uTs = (uName.match(/^(\d{10,15})[-_]/) || [])[1] || "";
+        const sTs = (sName.match(/^(\d{10,15})[-_]/) || [])[1] || "";
+        if ((uTs && uTs !== ts) || (sTs && sTs !== ts)) {
+          return false;
+        }
+      }
+
+      const hay = `${rawUrl}\n${decoded}\n${decoded.replace(/\+/g, " ")}`.toLowerCase();
+      if (ts && (hay.includes(ts) || sName.includes(ts))) {
+        return true;
+      }
+
+      const uBase = uName.replace(/^\d{10,15}[-_]+/, "");
+      const sBase = sName.replace(/^\d{10,15}[-_]+/, "");
+
+      if (isTruncated && base.length >= 4) {
+        if ((uBase && uBase.startsWith(base)) || (sBase && sBase.startsWith(base))) {
+          return true;
+        }
+      }
+
+      if (uName && (uName === name || (base && uBase === base))) {
+        return true;
+      }
+      if (sName && (sName === name || (base && sBase === base))) {
+        return true;
+      }
+
+      if (base.length >= 3 && /\.[a-z0-9]{1,8}$/i.test(base)) {
+        const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const boundaryRe = new RegExp(
+          `(?:^|[/_=\\-"'\\s])${escapedBase}(?:[?#&"';\\s]|$)`,
+          "i"
+        );
+        if (boundaryRe.test(decoded) || boundaryRe.test(rawUrl)) {
+          return true;
+        }
+      }
+
+      return false;
+    };
+  }
+
+  function isLikelyAttachmentUrl(rawUrl, propKeyHint = "", fromDomHref = false) {
     const str = String(rawUrl || "").trim();
     if (!str || str.length < 6 || str.length > 2048) return false;
     if (/^(?:javascript:|mailto:|tel:|#|data:image\/svg)/i.test(str)) return false;
@@ -628,6 +795,15 @@
       } else if (str.startsWith("//")) {
         resolved = `${window.location.protocol}${str}`;
       } else if (str.startsWith("/")) {
+        // Trong React Fiber, chuỗi "/..." thường là S3 key nội bộ chứ không phải route tải file trên SPA lms.mindx.edu.vn
+        if (
+          !fromDomHref &&
+          !/^\/(?:api|files?|uploads?|attachments?|submissions?|downloads?|storage)\//i.test(
+            str
+          )
+        ) {
+          return false;
+        }
         resolved = new URL(str, window.location.origin).href;
       } else {
         return false;
@@ -635,6 +811,8 @@
     } catch {
       return false;
     }
+
+    if (NON_FILE_DOC_HOST_RE.test(resolved)) return false;
 
     const lower = resolved.toLowerCase();
     if (
@@ -670,50 +848,9 @@
     return false;
   }
 
-  function guessFileNameFromUrl(url, fallbackName = "") {
-    const cleanFallback = String(fallbackName || "").trim();
-    if (
-      cleanFallback &&
-      !cleanFallback.endsWith("...") &&
-      /\.[a-z0-9]{1,8}$/i.test(cleanFallback)
-    ) {
-      return cleanFallback;
-    }
-    try {
-      const parsedUrl = new URL(String(url || ""), window.location.origin);
-      // Kiểm tra query param kiểu response-content-disposition=attachment; filename="..."
-      const disp =
-        parsedUrl.searchParams.get("response-content-disposition") ||
-        parsedUrl.searchParams.get("filename") ||
-        parsedUrl.searchParams.get("fileName") ||
-        parsedUrl.searchParams.get("name") ||
-        "";
-      if (disp) {
-        const fnMatch = disp.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
-        const rawFn = fnMatch ? fnMatch[1] : disp;
-        const decodedDisp = decodeURIComponent(rawFn).trim();
-        if (decodedDisp && /\.[a-z0-9]{1,8}$/i.test(decodedDisp)) {
-          return decodedDisp;
-        }
-      }
-      const last =
-        (parsedUrl.pathname || "").split("/").filter(Boolean).pop() || "";
-      const decoded = decodeURIComponent(last).trim();
-      if (decoded && decoded.length <= 220 && /\.[a-z0-9]{1,8}$/i.test(decoded)) {
-        return decoded;
-      }
-      if (decoded && !cleanFallback) {
-        return decoded;
-      }
-    } catch {
-      // Bỏ qua
-    }
-    return cleanFallback.replace(/\.{3,}$/, "").trim() || "submission-file.txt";
-  }
-
   /**
    * Quét đệ quy sâu (mặc định 12 tầng) một object trong React props / hooks state
-   * để tìm tất cả đường dẫn file đính kèm bài nộp.
+   * để tìm tất cả đường dẫn file đính kèm bài nộp (giữ nguyên tên gốc từng file, không ghi đè).
    */
   function collectAttachmentUrlsFromValue(
     rootVal,
@@ -723,35 +860,51 @@
   ) {
     const visited = sharedVisited || new WeakSet();
 
+    function pickSiblingFileName(siblingObj) {
+      if (!siblingObj || typeof siblingObj !== "object") return "";
+      const explicit =
+        siblingObj.originalName ||
+        siblingObj.originalname ||
+        siblingObj.fileName ||
+        siblingObj.filename ||
+        siblingObj.file_name ||
+        "";
+      if (typeof explicit === "string" && explicit.trim()) {
+        return explicit.trim();
+      }
+      if (
+        typeof siblingObj.name === "string" &&
+        FILE_NAME_TEXT_RE.test(siblingObj.name.trim())
+      ) {
+        return siblingObj.name.trim();
+      }
+      return "";
+    }
+
     function walk(val, depth, keyHint, siblingObj) {
       if (val == null || depth > maxDepth) return;
 
       if (typeof val === "string") {
-        if (isLikelyAttachmentUrl(val, keyHint)) {
+        if (isLikelyAttachmentUrl(val, keyHint, false)) {
           let resolved = val.trim();
           if (resolved.startsWith("//")) {
             resolved = `${window.location.protocol}${resolved}`;
           } else if (resolved.startsWith("/")) {
             resolved = new URL(resolved, window.location.origin).href;
           }
-          if (!foundMap.has(resolved)) {
-            const siblingName =
-              siblingObj && typeof siblingObj === "object"
-                ? siblingObj.originalName ||
-                  siblingObj.fileName ||
-                  siblingObj.filename ||
-                  siblingObj.file_name ||
-                  siblingObj.name ||
-                  siblingObj.title ||
-                  ""
-                : "";
+          const siblingName = pickSiblingFileName(siblingObj);
+          const urlFileName = extractFileNameFromUrlOnly(resolved);
+          const existing = foundMap.get(resolved);
+          if (!existing) {
             foundMap.set(resolved, {
               url: resolved,
-              name: guessFileNameFromUrl(
-                resolved,
-                typeof siblingName === "string" ? siblingName : ""
-              ),
+              urlFileName,
+              siblingName,
+              name: siblingName || urlFileName || "",
             });
+          } else if (!existing.siblingName && siblingName) {
+            existing.siblingName = siblingName;
+            existing.name = siblingName || existing.urlFileName || "";
           }
         }
         return;
@@ -862,14 +1015,19 @@
     }
   }
 
-  /** Leo lên tối đa 42 bậc Fiber cha (vượt qua toàn bộ các lớp bọc MUI Box/Stack/Dialog). */
-  function scanFiberAncestorsForAttachments(seedEl, foundMap, maxSteps = 42) {
+  /** Leo lên tối đa `maxSteps` bậc Fiber cha (vượt qua toàn bộ các lớp bọc MUI Box/Stack/Dialog). */
+  function scanFiberAncestorsForAttachments(
+    seedEl,
+    foundMap,
+    maxSteps = 42,
+    isSatisfied = () => foundMap.size > 0
+  ) {
     const sharedVisited = new WeakSet();
     let fiber = findReactFiber(seedEl);
     let step = 0;
     while (fiber && step < maxSteps) {
       inspectSingleFiberNode(fiber, foundMap, sharedVisited);
-      if (foundMap.size > 0 && step >= 2) {
+      if (isSatisfied() && step >= 1) {
         break;
       }
       fiber = fiber.return;
@@ -877,9 +1035,9 @@
     }
   }
 
-  /** Duyệt toàn bộ cây Fiber CON bên trong modal (bắt các component con giữ useState/useQuery bài nộp). */
-  function scanModalFiberSubtreeForAttachments(modalEl, foundMap, maxNodes = 600) {
-    const rootFiber = findReactFiber(modalEl);
+  /** Duyệt toàn bộ cây Fiber CON bên trong một phần tử gốc (dòng file lẻ hoặc cả modal). */
+  function scanModalFiberSubtreeForAttachments(rootEl, foundMap, maxNodes = 600) {
+    const rootFiber = findReactFiber(rootEl);
     if (!rootFiber) return;
     const sharedVisited = new WeakSet();
     const stack = [rootFiber.child];
@@ -907,10 +1065,10 @@
   }
 
   /**
-   * Tìm tiêu đề popup Mark Submission (VD: "BH-CSI04-Lesson 1-Đinh Duy Khôi-Practice task 1")
+   * Tìm phần tử tiêu đề popup Mark Submission (VD: "BH-CSI04-Lesson 1-Đinh Duy Khôi-Practice task 1")
    * dựa trên TEXT_NODE trực tiếp — miễn nhiễm 100% với cấu trúc thẻ h1..h6/div/p/span hay icon <svg> đi kèm.
    */
-  function findSubmissionModalTitleText(modal) {
+  function findSubmissionModalTitleElement(modal) {
     const allEls = Array.from(modal.querySelectorAll("*")).filter(
       (el) =>
         !el.closest("[data-codeluma-hw-modal-bar]") &&
@@ -929,7 +1087,7 @@
         SUBMISSION_TITLE_PATTERN.test((c.textContent || "").trim())
       );
       if (!hasMatchingChild) {
-        return txt;
+        return el;
       }
     }
 
@@ -944,143 +1102,290 @@
       if (
         directText.length >= 8 &&
         directText.length <= 240 &&
-        !/^(?:submission|submitted|submitted late|submitted on time|mark submission|request redo submission|score|note|exit|save)$/i.test(
+        !/^(?:submission|submissions|submitted|submitted late|submitted on time|mark submission|request redo submission|score|note|exit|save)$/i.test(
           directText
         ) &&
         !/\d{10,15}[-_]/.test(directText)
       ) {
-        return directText;
+        return el;
       }
     }
-    return "";
+    return null;
+  }
+
+  function findSubmissionModalTitleText(modal) {
+    const el = findSubmissionModalTitleElement(modal);
+    return el ? (el.textContent || "").trim().replace(/\s+/g, " ") : "";
+  }
+
+  function hasExplicitClickAction(el) {
+    if (!el) return false;
+    const tag = (el.tagName || "").toUpperCase();
+    const rProps = findReactProps(el);
+    return (
+      (rProps && typeof rProps.onClick === "function") ||
+      tag === "BUTTON" ||
+      tag === "A" ||
+      el.getAttribute?.("role") === "button"
+    );
   }
 
   /**
-   * Tìm tất cả các phần tử thuộc vùng "Submission" (dòng tên file + nút tải [↓]).
-   * Quét trực tiếp `Node.TEXT_NODE` nên bắt trúng 100% kể cả khi tên file nằm chung thẻ `<div>` với 2 icon `<svg>`.
+   * Tách RIÊNG từng dòng file đính kèm trong khối "Submission" thành danh sách `slots`:
+   * - Khóa phạm vi sau tiêu đề "Submission" (nếu có) và trước radio "Mark Submission"
+   *   -> loại bỏ 100% link đề bài / Google Sheets nằm phía trên khối Submission.
+   * - Mỗi dòng file (`slot`) có `rowEl`, `visibleName`, `rowAnchors` và `downloadTriggers`
+   *   độc lập hoàn toàn, không bao giờ trộn hay ghi đè tên file giữa bài có 2–5 tệp đính kèm.
    */
-  function findSubmissionAttachmentElements(modal) {
-    const firstRadio = modal.querySelector('input[type="radio"]');
-    const isBeforeRadio = (el) =>
-      !firstRadio ||
-      !Boolean(
-        firstRadio.compareDocumentPosition(el) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-      );
-
-    const FILE_NAME_TEXT_RE =
-      /(?:\d{10,15}[-_]\S+|\S+\.(?:zip|rar|7z|py|ipynb|js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|json|csv|sql|xml|yml|yaml|java|c|h|cpp|hpp|cs|docx|doc|xls|xlsx|ppt|pptx|pdf|txt|md|png|jpe?g|gif|webp)\b)/i;
-
-    const fileNameEls = [];
-    const extractedNames = [];
-    const anchorEls = [];
-    const clickableDownloadEls = [];
-
+  function findSubmissionAttachmentSlots(modal) {
     const allValidEls = Array.from(modal.querySelectorAll("*")).filter(
       (el) =>
         !el.closest("[data-codeluma-hw-modal-bar]") &&
         !el.closest(".ql-toolbar") &&
         !el.closest(".ql-container") &&
-        el.tagName !== "SCRIPT" &&
-        el.tagName !== "STYLE"
+        (el.tagName || "").toUpperCase() !== "SCRIPT" &&
+        (el.tagName || "").toUpperCase() !== "STYLE"
     );
 
+    const firstRadio =
+      allValidEls.find(
+        (el) =>
+          (el.tagName || "").toUpperCase() === "INPUT" &&
+          el.getAttribute("type") === "radio"
+      ) || null;
+
+    const isBeforeRadio = (el) =>
+      !firstRadio ||
+      (!el.contains(firstRadio) &&
+        !Boolean(
+          firstRadio.compareDocumentPosition(el) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ));
+
+    const titleEl = findSubmissionModalTitleElement(modal);
+
+    // Tìm nhãn phân mục "Submission" để khóa chặt vùng quét bên dưới nó
+    let submissionHeadingEl = null;
     for (const el of allValidEls) {
-      if (el.tagName === "A" && el.getAttribute("href") && isBeforeRadio(el)) {
-        anchorEls.push(el);
+      if (!isBeforeRadio(el)) continue;
+      if (titleEl && (el === titleEl || titleEl.contains(el))) continue;
+      const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
+      if (!SUBMISSION_SECTION_HEADING_RE.test(txt)) continue;
+      const childMatches = Array.from(el.children).some((c) =>
+        SUBMISSION_SECTION_HEADING_RE.test(
+          (c.textContent || "").trim().replace(/\s+/g, " ")
+        )
+      );
+      if (!childMatches) {
+        submissionHeadingEl = el;
+      }
+    }
+
+    const isInSubmissionZone = (el) => {
+      if (!isBeforeRadio(el)) return false;
+      if (titleEl && (el === titleEl || titleEl.contains(el))) return false;
+      if (submissionHeadingEl) {
+        if (el === submissionHeadingEl || el.contains(submissionHeadingEl)) {
+          return false;
+        }
+        return Boolean(
+          submissionHeadingEl.compareDocumentPosition(el) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        );
+      }
+      return true;
+    };
+
+    const fileNameEntries = [];
+    const zoneAnchors = [];
+
+    for (const el of allValidEls) {
+      if (!isInSubmissionZone(el)) continue;
+
+      if ((el.tagName || "").toUpperCase() === "A" && el.getAttribute("href")) {
+        zoneAnchors.push(el);
       }
 
-      // Kiểm tra trực tiếp TEXT_NODE con của phần tử (không bị ảnh hưởng bởi các thẻ <svg> anh em)
       for (const childNode of el.childNodes) {
         if (childNode.nodeType !== Node.TEXT_NODE) continue;
-        const rawTxt = (childNode.nodeValue || "").trim();
+        const rawTxt = (childNode.nodeValue || "").trim().replace(/\s+/g, " ");
         if (
-          rawTxt.length >= 4 &&
-          rawTxt.length <= 300 &&
-          FILE_NAME_TEXT_RE.test(rawTxt)
+          rawTxt.length < 3 ||
+          rawTxt.length > 300 ||
+          /^(?:submitted|submitted late|submitted on time|not submitted)$/i.test(
+            rawTxt
+          )
         ) {
-          if (!fileNameEls.includes(el)) {
-            fileNameEls.push(el);
+          continue;
+        }
+        if (FILE_NAME_TEXT_RE.test(rawTxt)) {
+          if (!fileNameEntries.some((e) => e.el === el)) {
+            fileNameEntries.push({ el, visibleName: rawTxt });
           }
-          extractedNames.push(rawTxt);
+          break;
         }
       }
     }
 
-    // Từ mỗi phần tử chứa tên file, leo lên 1..5 cấp cha để tìm dòng đính kèm & các phần tử có __reactProps$.onClick
-    const rowSet = new Set();
-    for (const fnEl of fileNameEls) {
-      let cur = fnEl;
-      for (let d = 0; d < 5 && cur && cur !== modal; d++) {
-        const rProps = findReactProps(cur);
-        if (
-          (rProps && typeof rProps.onClick === "function") ||
-          cur.tagName === "A" ||
-          cur.tagName === "BUTTON"
-        ) {
-          if (!clickableDownloadEls.includes(cur)) {
-            clickableDownloadEls.push(cur);
-          }
-        }
+    // Fallback nếu dòng đính kèm chỉ là thẻ <a href> mà text không chứa đuôi file chuẩn
+    if (fileNameEntries.length === 0 && zoneAnchors.length > 0) {
+      for (const a of zoneAnchors) {
+        const href = a.getAttribute("href") || "";
+        if (!isLikelyAttachmentUrl(href, "href", true)) continue;
+        const full = href.startsWith("/")
+          ? new URL(href, window.location.origin).href
+          : href;
+        const label =
+          (a.getAttribute("download") || "").trim() ||
+          extractFileNameFromUrlOnly(full) ||
+          (a.textContent || "").trim().replace(/\s+/g, " ") ||
+          "submission-file";
+        fileNameEntries.push({ el: a, visibleName: label });
+      }
+    }
+
+    const slots = fileNameEntries.map((entry, idx) => {
+      // Leo lên thẻ bao của RIÊNG dòng file này (dừng ngay trước thẻ cha chung chứa dòng file khác)
+      let rowEl = entry.el;
+      let cur = entry.el.parentElement;
+      for (let d = 0; d < 6 && cur && cur !== modal; d++) {
+        if (!isBeforeRadio(cur)) break;
+        if (submissionHeadingEl && cur.contains(submissionHeadingEl)) break;
+        if (titleEl && cur.contains(titleEl)) break;
+        const containsOtherEntry = fileNameEntries.some(
+          (other, j) => j !== idx && cur.contains(other.el)
+        );
+        if (containsOtherEntry) break;
         const rect = cur.getBoundingClientRect?.();
-        if (!rect || (rect.height > 0 && rect.height <= 130)) {
-          rowSet.add(cur);
-        }
+        if (rect && rect.height > 110) break;
+        rowEl = cur;
         cur = cur.parentElement;
       }
-    }
 
-    // Duyệt các phần tử trong dòng đính kèm từ phải sang trái (ưu tiên icon tải [↓] bên phải trước, rồi tới tên file)
-    for (const row of rowSet) {
-      const rowDescendants = Array.from(row.querySelectorAll("*")).reverse();
-      for (const desc of rowDescendants) {
-        const rProps = findReactProps(desc);
-        const styleCursor = window.getComputedStyle?.(desc)?.cursor || "";
-        if (
-          (rProps && typeof rProps.onClick === "function") ||
-          desc.tagName === "BUTTON" ||
-          desc.tagName === "A" ||
-          desc.getAttribute("role") === "button" ||
-          (styleCursor === "pointer" &&
-            (desc.tagName === "SVG" ||
-              desc.tagName === "SPAN" ||
-              desc.tagName === "DIV"))
-        ) {
-          if (!clickableDownloadEls.includes(desc)) {
-            clickableDownloadEls.push(desc);
-          }
+      const rowAnchors = [];
+      const selfClosestAnchor = entry.el.closest("a");
+      if (
+        selfClosestAnchor &&
+        modal.contains(selfClosestAnchor) &&
+        selfClosestAnchor.getAttribute("href") &&
+        !fileNameEntries.some(
+          (other, j) => j !== idx && selfClosestAnchor.contains(other.el)
+        )
+      ) {
+        rowAnchors.push(selfClosestAnchor);
+      }
+      for (const a of rowEl.querySelectorAll("a[href]")) {
+        if (!rowAnchors.includes(a)) {
+          rowAnchors.push(a);
         }
       }
-    }
 
-    // Fallback: mọi phần tử trước radio có React onClick (duyệt từ dưới lên để gần khối Submission nhất)
-    if (clickableDownloadEls.length === 0) {
-      const beforeRadio = allValidEls.filter(isBeforeRadio).reverse();
-      for (const el of beforeRadio) {
+      const downloadTriggers = [];
+      const pushTrigger = (cand) => {
+        if (cand && !downloadTriggers.includes(cand)) {
+          downloadTriggers.push(cand);
+        }
+      };
+
+      const rowDescendants = Array.from(rowEl.querySelectorAll("*"));
+
+      // Ưu tiên 1: Nút/icon tải [↓] bên phải có onClick / BUTTON / A / role=button (tách biệt với chữ tên file)
+      const rightControls = rowDescendants
+        .filter(
+          (d) =>
+            d !== entry.el &&
+            !d.contains(entry.el) &&
+            !entry.el.contains(d) &&
+            hasExplicitClickAction(d)
+        )
+        .reverse();
+      // Bỏ phần tử con nếu thẻ cha trực tiếp của nó cũng nằm trong rightControls (VD tránh bấm cả <svg> lẫn <button>)
+      for (const ctrl of rightControls) {
+        const hasAncestorCtrl = rightControls.some(
+          (other) => other !== ctrl && other.contains(ctrl)
+        );
+        if (!hasAncestorCtrl) {
+          pushTrigger(ctrl);
+        }
+      }
+
+      // Ưu tiên 2: Chính phần tử tên file (hoặc thẻ bọc sát nó trong rowEl) có onClick / A / BUTTON
+      let fnCur = entry.el;
+      while (fnCur && rowEl.contains(fnCur)) {
+        if (hasExplicitClickAction(fnCur)) {
+          pushTrigger(fnCur);
+          break;
+        }
+        if (fnCur === rowEl) break;
+        fnCur = fnCur.parentElement;
+      }
+
+      // Ưu tiên 3: Phần tử SVG / DIV / SPAN bên phải có cursor: pointer (kể cả thẻ <svg> namespace viết thường)
+      const pointerControls = rowDescendants
+        .filter((d) => {
+          if (d === entry.el || d.contains(entry.el) || entry.el.contains(d)) {
+            return false;
+          }
+          const tag = (d.tagName || "").toUpperCase();
+          if (
+            tag !== "SVG" &&
+            tag !== "BUTTON" &&
+            tag !== "A" &&
+            tag !== "SPAN" &&
+            tag !== "DIV"
+          ) {
+            return false;
+          }
+          const cursor = window.getComputedStyle?.(d)?.cursor || "";
+          return cursor === "pointer";
+        })
+        .reverse();
+      for (const pCtrl of pointerControls) {
+        const hasAncestorPointer = pointerControls.some(
+          (other) => other !== pCtrl && other.contains(pCtrl)
+        );
+        if (!hasAncestorPointer) {
+          pushTrigger(pCtrl);
+        }
+      }
+
+      // Ưu tiên 4: Bản thân dòng/chữ tên file
+      pushTrigger(entry.el);
+      if (rowEl !== entry.el && hasExplicitClickAction(rowEl)) {
+        pushTrigger(rowEl);
+      }
+
+      return {
+        slotIndex: idx,
+        visibleName: entry.visibleName,
+        fnEl: entry.el,
+        rowEl,
+        rowAnchors,
+        downloadTriggers,
+      };
+    });
+
+    // Fallback nút bấm nếu DOM hoàn toàn không hiện tên file nhưng có nút trong khối Submission
+    const fallbackTriggers = [];
+    if (slots.length === 0) {
+      const zoneEls = allValidEls.filter(isInSubmissionZone).reverse();
+      for (const el of zoneEls) {
         const txt = normalizeText(el.textContent || "");
         if (txt === "exit" || txt === "save" || txt === "close") continue;
-        const rProps = findReactProps(el);
-        if (
-          (rProps && typeof rProps.onClick === "function") ||
-          el.tagName === "BUTTON" ||
-          el.tagName === "A"
-        ) {
-          clickableDownloadEls.push(el);
+        if (hasExplicitClickAction(el)) {
+          fallbackTriggers.push(el);
         }
       }
     }
 
-    const visibleFileName = extractedNames[0] || "";
-
     return {
-      fileNameEls,
-      anchorEls,
-      clickableDownloadEls,
-      visibleFileName,
+      slots,
+      zoneAnchors,
+      fallbackTriggers,
     };
   }
 
-  /** Đọc toàn bộ metadata + danh sách file đính kèm từ popup Mark Submission đang mở. */
+  /** Đọc toàn bộ metadata + từng slot file đính kèm từ popup Mark Submission đang mở. */
   function readOpenSubmissionModal() {
     const modal =
       document.querySelector('[data-codeluma-sub-modal-probe="1"]') ||
@@ -1089,76 +1394,171 @@
     if (!modal) return null;
 
     const rawTitle = findSubmissionModalTitleText(modal);
-    const {
-      fileNameEls,
-      anchorEls,
-      clickableDownloadEls,
-      visibleFileName,
-    } = findSubmissionAttachmentElements(modal);
+    const { slots, zoneAnchors, fallbackTriggers } =
+      findSubmissionAttachmentSlots(modal);
 
-    const foundMap = new Map();
+    // Bộ đệm Fiber chung của cả modal (chỉ quét sâu khi có ít nhất 1 slot chưa lấy được <a href> trực tiếp)
+    let modalFiberMap = null;
+    const ensureModalFiberCandidates = () => {
+      if (modalFiberMap) return modalFiberMap;
+      modalFiberMap = new Map();
+      for (const slot of slots) {
+        scanModalFiberSubtreeForAttachments(slot.rowEl, modalFiberMap, 120);
+        scanFiberAncestorsForAttachments(
+          slot.fnEl,
+          modalFiberMap,
+          42,
+          () => false
+        );
+      }
+      scanModalFiberSubtreeForAttachments(modal, modalFiberMap, 600);
+      scanFiberAncestorsForAttachments(modal, modalFiberMap, 42, () => false);
+      return modalFiberMap;
+    };
 
-    // 1. Ưu tiên thẻ <a href="..."> trực tiếp trong vùng Submission
-    for (const a of anchorEls) {
-      const href = a.getAttribute("href") || "";
-      if (isLikelyAttachmentUrl(href, "href")) {
+    const usedUrls = new Set();
+    const resolvedSlots = slots.map((slot) => {
+      const matcher = buildVisibleFileMatcher(slot.visibleName);
+      let matchedAttachment = null;
+
+      // 1. Ưu tiên <a href> nằm ngay trong chính dòng file `slot.rowEl`
+      for (const a of slot.rowAnchors) {
+        const href = (a.getAttribute("href") || "").trim();
+        if (!isLikelyAttachmentUrl(href, "href", true)) continue;
+        const full = href.startsWith("/")
+          ? new URL(href, window.location.origin).href
+          : href.startsWith("//")
+            ? `${window.location.protocol}${href}`
+            : href;
+        if (usedUrls.has(full)) continue;
+
+        const dlAttr = (a.getAttribute("download") || "").trim();
+        const cand = {
+          url: full,
+          urlFileName: extractFileNameFromUrlOnly(full),
+          siblingName: dlAttr,
+        };
+        // Nếu URL trong chính dòng này không mang timestamp của một file KHÁC thì nhận ngay
+        const urlName = cand.urlFileName.toLowerCase();
+        const slotTs =
+          (slot.visibleName.match(/^(\d{10,15})[-_]/) || [])[1] || "";
+        const urlTs = (urlName.match(/^(\d{10,15})[-_]/) || [])[1] || "";
+        if (slotTs && urlTs && slotTs !== urlTs) {
+          continue;
+        }
+        if (!matcher || matcher(cand) || !cand.urlFileName) {
+          usedUrls.add(full);
+          matchedAttachment = {
+            url: full,
+            name: guessFileNameFromUrl(
+              full,
+              dlAttr || slot.visibleName || (a.textContent || "").trim()
+            ),
+          };
+          break;
+        }
+      }
+
+      // 2. Quét riêng nhánh React Fiber của dòng file này (tối đa 6 bậc cha gần nhất) trước khi tìm toàn modal
+      if (!matchedAttachment && matcher) {
+        const localFiberMap = new Map();
+        scanModalFiberSubtreeForAttachments(slot.rowEl, localFiberMap, 80);
+        for (const seed of [slot.fnEl, ...slot.downloadTriggers]) {
+          scanFiberAncestorsForAttachments(
+            seed,
+            localFiberMap,
+            6,
+            () => Array.from(localFiberMap.values()).some(matcher)
+          );
+          const hit = Array.from(localFiberMap.values()).find(
+            (c) => !usedUrls.has(c.url) && matcher(c)
+          );
+          if (hit) {
+            usedUrls.add(hit.url);
+            matchedAttachment = {
+              url: hit.url,
+              name: guessFileNameFromUrl(
+                hit.url,
+                slot.visibleName || hit.siblingName || hit.urlFileName
+              ),
+            };
+            break;
+          }
+        }
+      }
+
+      // 3. Quét React Fiber toàn modal nhưng BẮT BUỘC khớp `matcher` của đúng file này
+      if (!matchedAttachment && matcher) {
+        const allCandidates = Array.from(
+          ensureModalFiberCandidates().values()
+        );
+        const hit = allCandidates.find(
+          (c) => !usedUrls.has(c.url) && matcher(c)
+        );
+        if (hit) {
+          usedUrls.add(hit.url);
+          matchedAttachment = {
+            url: hit.url,
+            name: guessFileNameFromUrl(
+              hit.url,
+              slot.visibleName || hit.siblingName || hit.urlFileName
+            ),
+          };
+        }
+      }
+
+      return {
+        slotIndex: slot.slotIndex,
+        visibleName: slot.visibleName,
+        hasDownloadTrigger:
+          slot.downloadTriggers.length > 0 || slot.rowAnchors.length > 0,
+        attachment: matchedAttachment,
+      };
+    });
+
+    // Trường hợp hiếm không có dòng tên file nào hiển thị, giữ fallback cũ có lọc NON_FILE_DOC_HOST_RE
+    const attachments = [];
+    for (const s of resolvedSlots) {
+      if (s.attachment) {
+        attachments.push(s.attachment);
+      }
+    }
+
+    if (resolvedSlots.length === 0) {
+      for (const a of zoneAnchors) {
+        const href = (a.getAttribute("href") || "").trim();
+        if (!isLikelyAttachmentUrl(href, "href", true)) continue;
         const full = href.startsWith("/")
           ? new URL(href, window.location.origin).href
           : href;
-        foundMap.set(full, {
-          url: full,
-          name: guessFileNameFromUrl(
-            full,
-            a.getAttribute("download") || visibleFileName || a.textContent || ""
-          ),
-        });
+        if (!usedUrls.has(full)) {
+          usedUrls.add(full);
+          attachments.push({
+            url: full,
+            name: guessFileNameFromUrl(
+              full,
+              (a.getAttribute("download") || "").trim() ||
+                (a.textContent || "").trim()
+            ),
+          });
+        }
       }
     }
 
-    // 2. Leo lên 42 bậc Fiber từ dòng tên file & nút tải xuống
-    if (foundMap.size === 0) {
-      const fiberSeeds = [...fileNameEls, ...clickableDownloadEls];
-      for (const seed of fiberSeeds) {
-        scanFiberAncestorsForAttachments(seed, foundMap, 42);
-        if (foundMap.size > 0) break;
-      }
-    }
-
-    // 3. Quét toàn bộ cây Fiber CON bên trong modal + tổ tiên của modal
-    if (foundMap.size === 0) {
-      scanModalFiberSubtreeForAttachments(modal, foundMap, 600);
-    }
-    if (foundMap.size === 0) {
-      scanFiberAncestorsForAttachments(modal, foundMap, 42);
-    }
-
-    // Nếu trong modal có nhiều URL đính kèm nhưng chỉ có 1 tên file hiển thị khớp timestamp, ưu tiên lọc đúng file của popup đang mở
-    let rawList = Array.from(foundMap.values());
-    const tsMatch = visibleFileName.match(/^(\d{10,15})[-_]/);
-    if (tsMatch && rawList.length > 1) {
-      const exactTs = rawList.filter(
-        (item) =>
-          item.url.includes(tsMatch[1]) || item.name.includes(tsMatch[1])
-      );
-      if (exactTs.length > 0) {
-        rawList = exactTs;
-      }
-    }
-
-    const attachments = rawList.map((att) => ({
-      url: att.url,
-      name: guessFileNameFromUrl(att.url, visibleFileName || att.name),
-    }));
-
+    const visibleFileNames = resolvedSlots
+      .map((s) => s.visibleName)
+      .filter(Boolean);
+    const visibleFileName = visibleFileNames[0] || "";
     const pageInfo = readActiveLmsPageInfo();
 
     return {
       rawTitle,
       visibleFileName,
+      visibleFileNames,
+      slots: resolvedSlots,
       hasDownloadTrigger:
-        clickableDownloadEls.length > 0 ||
-        fileNameEls.length > 0 ||
-        anchorEls.length > 0,
+        resolvedSlots.some((s) => s.hasDownloadTrigger) ||
+        fallbackTriggers.length > 0,
       attachments,
       pageClassCode: pageInfo?.classCode || "",
       courseName: pageInfo?.courseName || "",
@@ -1166,7 +1566,7 @@
     };
   }
 
-  function triggerElementClickInMainWorld(el) {
+  function triggerElementClickInMainWorld(el, invokeReactFallbackOnly = false) {
     if (!el) return;
     const rProps = findReactProps(el);
     const mouseInit = {
@@ -1175,38 +1575,100 @@
       view: window,
       button: 0,
     };
+
+    if (invokeReactFallbackOnly) {
+      if (rProps && typeof rProps.onClick === "function") {
+        try {
+          rProps.onClick({
+            target: el,
+            currentTarget: el,
+            preventDefault() {},
+            stopPropagation() {},
+            nativeEvent: new MouseEvent("click", mouseInit),
+          });
+        } catch {
+          // Bỏ qua
+        }
+      }
+      return;
+    }
+
     if (typeof el.click === "function") {
       el.click();
       return;
     }
+
+    if (typeof PointerEvent === "function") {
+      el.dispatchEvent(new PointerEvent("pointerdown", mouseInit));
+    }
     el.dispatchEvent(new MouseEvent("mousedown", mouseInit));
+    if (typeof PointerEvent === "function") {
+      el.dispatchEvent(new PointerEvent("pointerup", mouseInit));
+    }
     el.dispatchEvent(new MouseEvent("mouseup", mouseInit));
     el.dispatchEvent(new MouseEvent("click", mouseInit));
-    if (rProps && typeof rProps.onClick === "function") {
-      try {
-        rProps.onClick({
-          target: el,
-          currentTarget: el,
-          preventDefault() {},
-          stopPropagation() {},
-          nativeEvent: new MouseEvent("click", mouseInit),
-        });
-      } catch {
-        // Bỏ qua
-      }
-    }
   }
 
+  function isNotebookJsonObject(obj) {
+    return Boolean(
+      obj &&
+        typeof obj === "object" &&
+        !Array.isArray(obj) &&
+        (Array.isArray(obj.cells) ||
+          Array.isArray(obj.worksheets) ||
+          typeof obj.nbformat === "number")
+    );
+  }
+
+  function isApiMetaEndpointUrl(rawUrl) {
+    const lower = String(rawUrl || "").toLowerCase();
+    return (
+      lower.includes("/graphql") ||
+      /(?:\/api\/|presigned|signed[-_]?url|get[-_]?url|auth|token)/i.test(lower)
+    );
+  }
+
+  function pickBestUrlFromApiJson(parsedJson, expectedVisibleName) {
+    const urlMap = new Map();
+    collectAttachmentUrlsFromValue(parsedJson, urlMap, 8);
+    if (urlMap.size === 0) return null;
+    const candidates = Array.from(urlMap.values());
+    const matcher = buildVisibleFileMatcher(expectedVisibleName);
+    if (matcher) {
+      const exact = candidates.find(matcher);
+      if (exact) return exact;
+    }
+    return candidates[0];
+  }
+
+  // Lưu bản gốc trình duyệt 1 lần duy nhất để an toàn tuyệt đối khi bắt tải động nhiều file liên tiếp
+  const TRUE_ORIG_OPEN = window.open;
+  const TRUE_ORIG_ANCHOR_CLICK = HTMLAnchorElement.prototype.click;
+  const TRUE_ORIG_DISPATCH_EVENT = EventTarget.prototype.dispatchEvent;
+  const TRUE_ORIG_CREATE_OBJECT_URL = URL.createObjectURL;
+  const TRUE_ORIG_FETCH = window.fetch;
+  const TRUE_ORIG_XHR_OPEN = XMLHttpRequest.prototype.open;
+  const TRUE_ORIG_XHR_SEND = XMLHttpRequest.prototype.send;
+  let postCaptureShieldTimer = null;
+
   /**
-   * Strategy C (Bắt 100% cơ chế tải file động trong RAM — 0 lưu xuống ổ cứng Windows):
-   * Khi LMS chỉ xin signed URL hoặc tải Blob sau khi bấm vào tên file / icon [↓],
-   * hàm này cài khiên chặn tải đĩa trong vài giây và bắt toàn bộ:
+   * Strategy C (Bắt 100% cơ chế tải file động trong RAM theo TỪNG DÒNG FILE `slotIndex` — 0 lưu ổ cứng):
+   * Khi LMS chỉ xin signed URL hoặc tải Blob sau khi bấm vào icon [↓] / tên file của dòng `slotIndex`,
+   * hàm này cài khiên chặn tải đĩa (kèm đệm 300ms hậu thuẫn chống tải trùng xuống Downloads) và bắt:
    * 1. `URL.createObjectURL(Blob/File)` (axios blob / fetch.blob() / FileSaver.js saveAs)
    * 2. `<a download>.click()` & `a.dispatchEvent(new MouseEvent('click'))` (kể cả thẻ <a> rời DOM)
    * 3. `window.open(signedUrl)`
-   * 4. Phản hồi `window.fetch` / `XMLHttpRequest` trả về link S3/CDN hoặc nội dung file trực tiếp.
+   * 4. Phản hồi `window.fetch` / `XMLHttpRequest` (phân biệt rõ JSON API trả signedUrl với nội dung `.ipynb` thật).
    */
-  async function captureDynamicSubmissionDownload() {
+  async function captureDynamicSubmissionDownload(options = {}) {
+    if (postCaptureShieldTimer) {
+      clearTimeout(postCaptureShieldTimer);
+      postCaptureShieldTimer = null;
+    }
+
+    const requestedSlotIndex =
+      typeof options?.slotIndex === "number" ? options.slotIndex : 0;
+
     const modal =
       document.querySelector('[data-codeluma-sub-modal-probe="1"]') ||
       document.querySelector('div.MuiDialog-paper[role="dialog"]') ||
@@ -1215,16 +1677,24 @@
       return { ok: false, error: "Không tìm thấy popup bài nộp đang mở." };
     }
 
-    const {
-      clickableDownloadEls,
-      fileNameEls,
-      visibleFileName,
-    } = findSubmissionAttachmentElements(modal);
+    const { slots, fallbackTriggers } = findSubmissionAttachmentSlots(modal);
+    const targetSlot =
+      slots.find((s) => s.slotIndex === requestedSlotIndex) ||
+      (requestedSlotIndex === 0 ? slots[0] : null);
 
-    const targets = [
-      ...clickableDownloadEls,
-      ...fileNameEls.filter((el) => !clickableDownloadEls.includes(el)),
-    ];
+    const expectedFileName = String(
+      options?.expectedFileName || targetSlot?.visibleName || ""
+    ).trim();
+    const expectedExt = fileExtOf(
+      expectedFileName.replace(/(?:\.{3}|…)+$/, "")
+    );
+    const expectsHtml = ["html", "htm", "xhtml"].includes(expectedExt);
+    const expectsJson = expectedExt === "json" || expectedExt === "jsonl";
+    const slotMatcher = buildVisibleFileMatcher(expectedFileName);
+
+    const targets = targetSlot
+      ? targetSlot.downloadTriggers
+      : fallbackTriggers;
 
     if (targets.length === 0) {
       return {
@@ -1233,15 +1703,16 @@
       };
     }
 
-    const origOpen = window.open;
-    const origAnchorClick = HTMLAnchorElement.prototype.click;
-    const origDispatchEvent = EventTarget.prototype.dispatchEvent;
-    const origCreateObjectURL = URL.createObjectURL;
-    const origFetch = window.fetch;
-    const origXhrOpen = XMLHttpRequest.prototype.open;
-    const origXhrSend = XMLHttpRequest.prototype.send;
+    const origOpen = TRUE_ORIG_OPEN;
+    const origAnchorClick = TRUE_ORIG_ANCHOR_CLICK;
+    const origDispatchEvent = TRUE_ORIG_DISPATCH_EVENT;
+    const origCreateObjectURL = TRUE_ORIG_CREATE_OBJECT_URL;
+    const origFetch = TRUE_ORIG_FETCH;
+    const origXhrOpen = TRUE_ORIG_XHR_OPEN;
+    const origXhrSend = TRUE_ORIG_XHR_SEND;
 
     let settled = false;
+    let activitySeen = false;
     let resolveCapture;
     const capturePromise = new Promise((resolve) => {
       resolveCapture = (val) => {
@@ -1261,25 +1732,29 @@
     // 1. Bắt trực tiếp Blob/File ngay khi LMS gọi URL.createObjectURL(blob)
     URL.createObjectURL = function interceptedCreateObjectURL(obj) {
       if (obj instanceof Blob && obj.size > 0) {
-        const nameHint =
-          (typeof File !== "undefined" && obj instanceof File && obj.name) ||
-          visibleFileName ||
-          "submission-file";
-        void obj
-          .arrayBuffer()
-          .then((buf) => {
-            resolveCapture({
-              ok: true,
-              directFile: {
-                name: nameHint,
-                mimeType: obj.type || "",
-                contentB64: arrayBufferToBase64(buf),
-                size: buf.byteLength,
-              },
-            });
-          })
-          .catch(() => {});
-        // Trả về chuỗi giả an toàn để thẻ <a> của LMS không lưu file rác xuống thư mục Downloads
+        activitySeen = true;
+        const blobMime = (obj.type || "").toLowerCase();
+        if (!settled && !(blobMime.includes("text/html") && !expectsHtml)) {
+          const nameHint =
+            (typeof File !== "undefined" && obj instanceof File && obj.name) ||
+            expectedFileName ||
+            "submission-file";
+          void obj
+            .arrayBuffer()
+            .then((buf) => {
+              resolveCapture({
+                ok: true,
+                directFile: {
+                  name: nameHint,
+                  mimeType: obj.type || "",
+                  contentB64: arrayBufferToBase64(buf),
+                  size: buf.byteLength,
+                },
+              });
+            })
+            .catch(() => {});
+        }
+        // Luôn trả chuỗi giả an toàn trong thời gian khiên bật để LMS không lưu file rác xuống Downloads
         return "javascript:void(0)";
       }
       return origCreateObjectURL.apply(this, arguments);
@@ -1287,12 +1762,13 @@
 
     // 2. Bắt window.open(signedUrl)
     window.open = function interceptedOpen(url) {
+      activitySeen = true;
       const strUrl = String(url || "").trim();
-      if (strUrl && strUrl !== "javascript:void(0)") {
+      if (!settled && strUrl && strUrl !== "javascript:void(0)") {
         resolveCapture({
           ok: true,
           rawHref: strUrl,
-          downloadName: visibleFileName,
+          downloadName: expectedFileName,
         });
       }
       return null;
@@ -1303,15 +1779,18 @@
       const href = this.getAttribute("href") || this.href || "";
       if (href === "javascript:void(0)") return;
       if (href && !href.startsWith("#") && !href.startsWith("javascript:")) {
-        resolveCapture({
-          ok: true,
-          rawHref: href,
-          downloadName:
-            this.getAttribute("download") ||
-            visibleFileName ||
-            this.textContent ||
-            "",
-        });
+        activitySeen = true;
+        if (!settled) {
+          resolveCapture({
+            ok: true,
+            rawHref: href,
+            downloadName:
+              (this.getAttribute("download") || "").trim() ||
+              expectedFileName ||
+              (this.textContent || "").trim() ||
+              "",
+          });
+        }
         return;
       }
       return origAnchorClick.apply(this, arguments);
@@ -1327,23 +1806,27 @@
         const href = this.getAttribute("href") || this.href || "";
         if (href === "javascript:void(0)") return true;
         if (href && !href.startsWith("#") && !href.startsWith("javascript:")) {
-          resolveCapture({
-            ok: true,
-            rawHref: href,
-            downloadName:
-              this.getAttribute("download") ||
-              visibleFileName ||
-              this.textContent ||
-              "",
-          });
+          activitySeen = true;
+          if (!settled) {
+            resolveCapture({
+              ok: true,
+              rawHref: href,
+              downloadName:
+                (this.getAttribute("download") || "").trim() ||
+                expectedFileName ||
+                (this.textContent || "").trim() ||
+                "",
+            });
+          }
           return true;
         }
       }
       return origDispatchEvent.apply(this, arguments);
     };
 
-    // 5. Quan sát fetch() phát sinh ngay khi bấm tải (bắt JSON trả về signedUrl hoặc nội dung file tải thẳng)
+    // 5. Quan sát fetch() phát sinh ngay khi bấm tải (ưu tiên bóc JSON signedUrl TRƯỚC khi coi là file trực tiếp)
     window.fetch = async function interceptedFetch(...args) {
+      activitySeen = true;
       const reqInfo = args[0];
       const reqUrl =
         typeof reqInfo === "string"
@@ -1357,32 +1840,71 @@
           const clone = resp.clone();
           const ct = (clone.headers.get("content-type") || "").toLowerCase();
           const disp = clone.headers.get("content-disposition") || "";
-          if (
-            disp.toLowerCase().includes("attachment") ||
-            isLikelyAttachmentUrl(reqUrl, "fetch")
+          const isAttachmentDisp = disp.toLowerCase().includes("attachment");
+
+          if (ct.includes("text/html") && !expectsHtml && !isAttachmentDisp) {
+            return resp;
+          }
+
+          if (ct.includes("application/json")) {
+            const text = await clone.text();
+            const parsed = JSON.parse(text.replace(/^\uFEFF+/, ""));
+            if (isNotebookJsonObject(parsed)) {
+              const enc = new TextEncoder().encode(text);
+              resolveCapture({
+                ok: true,
+                directFile: {
+                  name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                  mimeType: "application/x-ipynb+json",
+                  contentB64: arrayBufferToBase64(enc.buffer),
+                  size: enc.byteLength,
+                },
+              });
+            } else {
+              const picked = pickBestUrlFromApiJson(parsed, expectedFileName);
+              if (picked) {
+                resolveCapture({
+                  ok: true,
+                  rawHref: picked.url,
+                  downloadName: expectedFileName || picked.name,
+                });
+              } else if (
+                expectsJson &&
+                (isAttachmentDisp || !isApiMetaEndpointUrl(reqUrl))
+              ) {
+                const enc = new TextEncoder().encode(text);
+                resolveCapture({
+                  ok: true,
+                  directFile: {
+                    name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                    mimeType: "application/json",
+                    contentB64: arrayBufferToBase64(enc.buffer),
+                    size: enc.byteLength,
+                  },
+                });
+              }
+            }
+          } else if (
+            isAttachmentDisp ||
+            (slotMatcher &&
+              slotMatcher({
+                url: reqUrl,
+                urlFileName: extractFileNameFromUrlOnly(reqUrl),
+                siblingName: "",
+              })) ||
+            (!isApiMetaEndpointUrl(reqUrl) &&
+              isLikelyAttachmentUrl(reqUrl, "fetch", false))
           ) {
             const buf = await clone.arrayBuffer();
             if (buf.byteLength > 0) {
               resolveCapture({
                 ok: true,
                 directFile: {
-                  name: guessFileNameFromUrl(reqUrl, visibleFileName),
+                  name: guessFileNameFromUrl(reqUrl, expectedFileName),
                   mimeType: ct.split(";")[0].trim(),
                   contentB64: arrayBufferToBase64(buf),
                   size: buf.byteLength,
                 },
-              });
-            }
-          } else if (ct.includes("application/json")) {
-            const json = await clone.json();
-            const urlMap = new Map();
-            collectAttachmentUrlsFromValue(json, urlMap, 8);
-            if (urlMap.size > 0) {
-              const first = Array.from(urlMap.values())[0];
-              resolveCapture({
-                ok: true,
-                rawHref: first.url,
-                downloadName: visibleFileName || first.name,
               });
             }
           }
@@ -1400,21 +1922,78 @@
     };
 
     XMLHttpRequest.prototype.send = function interceptedXhrSend() {
+      activitySeen = true;
       this.addEventListener("load", function onXhrLoad() {
         if (settled) return;
+        // Bỏ qua phản hồi lỗi HTTP (401/403/404/500) để không bao giờ chấm nhầm body báo lỗi
+        if (this.status !== 0 && (this.status < 200 || this.status >= 300)) {
+          return;
+        }
         try {
           const reqUrl = this.__codelumaReqUrl || this.responseURL || "";
           const ct = (
             this.getResponseHeader("content-type") || ""
           ).toLowerCase();
           const disp = this.getResponseHeader("content-disposition") || "";
+          const isAttachmentDisp = disp.toLowerCase().includes("attachment");
 
           if (this.response instanceof Blob && this.response.size > 0) {
+            const blobMime = (this.response.type || ct).toLowerCase();
+            if (blobMime.includes("text/html") && !expectsHtml && !isAttachmentDisp) {
+              return;
+            }
+            if (blobMime.includes("application/json")) {
+              void this.response.text().then((txt) => {
+                if (settled) return;
+                try {
+                  const parsed = JSON.parse(txt.replace(/^\uFEFF+/, ""));
+                  if (isNotebookJsonObject(parsed)) {
+                    const enc = new TextEncoder().encode(txt);
+                    resolveCapture({
+                      ok: true,
+                      directFile: {
+                        name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                        mimeType: "application/x-ipynb+json",
+                        contentB64: arrayBufferToBase64(enc.buffer),
+                        size: enc.byteLength,
+                      },
+                    });
+                    return;
+                  }
+                  const picked = pickBestUrlFromApiJson(parsed, expectedFileName);
+                  if (picked) {
+                    resolveCapture({
+                      ok: true,
+                      rawHref: picked.url,
+                      downloadName: expectedFileName || picked.name,
+                    });
+                    return;
+                  }
+                } catch {
+                  // Không phải JSON hợp lệ -> rơi xuống đọc raw bytes nếu không phải API
+                }
+                if (expectsJson || isAttachmentDisp || !isApiMetaEndpointUrl(reqUrl)) {
+                  void this.response.arrayBuffer().then((buf) => {
+                    resolveCapture({
+                      ok: true,
+                      directFile: {
+                        name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                        mimeType: this.response.type || ct.split(";")[0].trim(),
+                        contentB64: arrayBufferToBase64(buf),
+                        size: buf.byteLength,
+                      },
+                    });
+                  });
+                }
+              });
+              return;
+            }
+
             void this.response.arrayBuffer().then((buf) => {
               resolveCapture({
                 ok: true,
                 directFile: {
-                  name: guessFileNameFromUrl(reqUrl, visibleFileName),
+                  name: guessFileNameFromUrl(reqUrl, expectedFileName),
                   mimeType: this.response.type || ct.split(";")[0].trim(),
                   contentB64: arrayBufferToBase64(buf),
                   size: buf.byteLength,
@@ -1428,10 +2007,41 @@
             this.response instanceof ArrayBuffer &&
             this.response.byteLength > 0
           ) {
+            if (ct.includes("text/html") && !expectsHtml && !isAttachmentDisp) {
+              return;
+            }
+            if (ct.includes("application/json")) {
+              const txt = new TextDecoder("utf-8").decode(this.response);
+              const parsed = JSON.parse(txt.replace(/^\uFEFF+/, ""));
+              if (isNotebookJsonObject(parsed)) {
+                resolveCapture({
+                  ok: true,
+                  directFile: {
+                    name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                    mimeType: "application/x-ipynb+json",
+                    contentB64: arrayBufferToBase64(this.response),
+                    size: this.response.byteLength,
+                  },
+                });
+                return;
+              }
+              const picked = pickBestUrlFromApiJson(parsed, expectedFileName);
+              if (picked) {
+                resolveCapture({
+                  ok: true,
+                  rawHref: picked.url,
+                  downloadName: expectedFileName || picked.name,
+                });
+                return;
+              }
+              if (!expectsJson && isApiMetaEndpointUrl(reqUrl)) {
+                return;
+              }
+            }
             resolveCapture({
               ok: true,
               directFile: {
-                name: guessFileNameFromUrl(reqUrl, visibleFileName),
+                name: guessFileNameFromUrl(reqUrl, expectedFileName),
                 mimeType: ct.split(";")[0].trim(),
                 contentB64: arrayBufferToBase64(this.response),
                 size: this.response.byteLength,
@@ -1441,27 +2051,64 @@
           }
 
           if (typeof this.responseText === "string" && this.responseText) {
+            if (ct.includes("text/html") && !expectsHtml && !isAttachmentDisp) {
+              return;
+            }
             if (ct.includes("application/json")) {
-              const parsed = JSON.parse(this.responseText);
-              const urlMap = new Map();
-              collectAttachmentUrlsFromValue(parsed, urlMap, 8);
-              if (urlMap.size > 0) {
-                const first = Array.from(urlMap.values())[0];
+              const parsed = JSON.parse(
+                this.responseText.replace(/^\uFEFF+/, "")
+              );
+              if (isNotebookJsonObject(parsed)) {
+                const enc = new TextEncoder().encode(this.responseText);
                 resolveCapture({
                   ok: true,
-                  rawHref: first.url,
-                  downloadName: visibleFileName || first.name,
+                  directFile: {
+                    name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                    mimeType: "application/x-ipynb+json",
+                    contentB64: arrayBufferToBase64(enc.buffer),
+                    size: enc.byteLength,
+                  },
+                });
+                return;
+              }
+              const picked = pickBestUrlFromApiJson(parsed, expectedFileName);
+              if (picked) {
+                resolveCapture({
+                  ok: true,
+                  rawHref: picked.url,
+                  downloadName: expectedFileName || picked.name,
+                });
+              } else if (
+                expectsJson &&
+                (isAttachmentDisp || !isApiMetaEndpointUrl(reqUrl))
+              ) {
+                const enc = new TextEncoder().encode(this.responseText);
+                resolveCapture({
+                  ok: true,
+                  directFile: {
+                    name: guessFileNameFromUrl(reqUrl, expectedFileName),
+                    mimeType: "application/json",
+                    contentB64: arrayBufferToBase64(enc.buffer),
+                    size: enc.byteLength,
+                  },
                 });
               }
             } else if (
-              disp.toLowerCase().includes("attachment") ||
-              isLikelyAttachmentUrl(reqUrl, "xhr")
+              isAttachmentDisp ||
+              (slotMatcher &&
+                slotMatcher({
+                  url: reqUrl,
+                  urlFileName: extractFileNameFromUrlOnly(reqUrl),
+                  siblingName: "",
+                })) ||
+              (!isApiMetaEndpointUrl(reqUrl) &&
+                isLikelyAttachmentUrl(reqUrl, "xhr", false))
             ) {
               const enc = new TextEncoder().encode(this.responseText);
               resolveCapture({
                 ok: true,
                 directFile: {
-                  name: guessFileNameFromUrl(reqUrl, visibleFileName),
+                  name: guessFileNameFromUrl(reqUrl, expectedFileName),
                   mimeType: ct.split(";")[0].trim() || "text/plain",
                   contentB64: arrayBufferToBase64(enc.buffer),
                   size: enc.byteLength,
@@ -1486,41 +2133,60 @@
       }
       ev.preventDefault();
       ev.stopPropagation();
-      resolveCapture({
-        ok: true,
-        rawHref: href,
-        downloadName:
-          anchor.getAttribute("download") ||
-          visibleFileName ||
-          anchor.textContent ||
-          "",
-      });
+      activitySeen = true;
+      if (!settled) {
+        resolveCapture({
+          ok: true,
+          rawHref: href,
+          downloadName:
+            (anchor.getAttribute("download") || "").trim() ||
+            expectedFileName ||
+            (anchor.textContent || "").trim() ||
+            "",
+        });
+      }
     };
 
     document.addEventListener("click", onDocClickCapture, true);
 
     let captured;
+    const retryTimers = [];
     try {
-      // Bấm phần tử tải xuống chính xác nhất; nếu sau 900ms chưa có phản hồi và còn nút dự phòng (VD tên file vs icon [↓]) thì thử nút kế
-      triggerElementClickInMainWorld(targets[0]);
-      if (targets.length > 1) {
+      // Bấm trigger chính của dòng file này; nếu không phát sinh hoạt động nào thì gọi thẳng React onClick dự phòng hoặc thử trigger kế trong cùng dòng
+      triggerElementClickInMainWorld(targets[0], false);
+      retryTimers.push(
         setTimeout(() => {
-          if (!settled) {
-            triggerElementClickInMainWorld(targets[1]);
+          if (!settled && !activitySeen) {
+            triggerElementClickInMainWorld(targets[0], true);
           }
-        }, 900);
+        }, 420)
+      );
+      if (targets.length > 1) {
+        retryTimers.push(
+          setTimeout(() => {
+            if (!settled) {
+              triggerElementClickInMainWorld(targets[1], false);
+            }
+          }, 950)
+        );
       }
       captured = await capturePromise;
     } finally {
       clearTimeout(timer);
-      URL.createObjectURL = origCreateObjectURL;
-      window.open = origOpen;
-      HTMLAnchorElement.prototype.click = origAnchorClick;
-      EventTarget.prototype.dispatchEvent = origDispatchEvent;
+      for (const rt of retryTimers) clearTimeout(rt);
       window.fetch = origFetch;
       XMLHttpRequest.prototype.open = origXhrOpen;
       XMLHttpRequest.prototype.send = origXhrSend;
-      document.removeEventListener("click", onDocClickCapture, true);
+      // Giữ khiên chặn mở tab / lưu file xuống Downloads thêm 320ms phòng trường hợp
+      // callback .then(res => a.click()) của trang LMS chạy ngay sau khi XHR/fetch vừa hoàn tất
+      postCaptureShieldTimer = setTimeout(() => {
+        postCaptureShieldTimer = null;
+        URL.createObjectURL = origCreateObjectURL;
+        window.open = origOpen;
+        HTMLAnchorElement.prototype.click = origAnchorClick;
+        EventTarget.prototype.dispatchEvent = origDispatchEvent;
+        document.removeEventListener("click", onDocClickCapture, true);
+      }, 320);
     }
 
     if (!captured || !captured.ok) {
@@ -1539,7 +2205,7 @@
           ...captured.directFile,
           name: guessFileNameFromUrl(
             "",
-            visibleFileName || captured.directFile.name
+            expectedFileName || captured.directFile.name
           ),
         },
       };
@@ -1559,7 +2225,7 @@
           directFile: {
             name: guessFileNameFromUrl(
               rawHref,
-              visibleFileName || captured.downloadName
+              expectedFileName || captured.downloadName
             ),
             mimeType: resp.headers.get("content-type") || "",
             contentB64: arrayBufferToBase64(buf),
@@ -1579,7 +2245,17 @@
 
     const fullUrl = rawHref.startsWith("/")
       ? new URL(rawHref, window.location.origin).href
-      : rawHref;
+      : rawHref.startsWith("//")
+        ? `${window.location.protocol}${rawHref}`
+        : rawHref;
+
+    if (NON_FILE_DOC_HOST_RE.test(fullUrl)) {
+      return {
+        ok: false,
+        error:
+          "Link bắt được là trang Google Docs/Sheets/Drive, không phải file bài nộp.",
+      };
+    }
 
     return {
       ok: true,
@@ -1587,7 +2263,7 @@
         url: fullUrl,
         name: guessFileNameFromUrl(
           fullUrl,
-          visibleFileName || captured.downloadName
+          expectedFileName || captured.downloadName
         ),
       },
     };
@@ -1739,7 +2415,11 @@
     } else if (data.type === "CAPTURE_SUBMISSION_DOWNLOAD") {
       (async () => {
         try {
-          const captured = await captureDynamicSubmissionDownload();
+          const captured = await captureDynamicSubmissionDownload({
+            slotIndex:
+              typeof data.slotIndex === "number" ? data.slotIndex : 0,
+            expectedFileName: data.expectedFileName || "",
+          });
           window.postMessage(
             {
               source: "codeluma-lms-page-reader",

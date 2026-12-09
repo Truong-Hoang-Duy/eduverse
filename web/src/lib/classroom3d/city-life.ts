@@ -77,7 +77,7 @@ export const CITY_DOORS: CityDoorDef[] = [
   },
   {
     id: "door-stadium",
-    label: "Cổng Sân Vận Động 3-5-7",
+    label: "Cổng Sân Bóng Đá",
     x: -3.4,
     z: 16.4,
     axis: "x",
@@ -123,31 +123,42 @@ export function getDoorClosedCollider(door: CityDoorDef): AABB {
   };
 }
 
-/** Tường mặt tiền kiến trúc của các tòa nhà chừa đúng ô cửa `CITY_DOORS` để mở cửa bước vào thực tế! */
+/** Tường mặt tiền & tường bao kiến trúc của các tòa nhà chừa đúng ô cửa `CITY_DOORS` để mở cửa bước vào thực tế (0 đi xuyên tường!). */
 export const CITY_ARCHITECTURAL_WALL_COLLIDERS: AABB[] = [
-  // Mặt tiền Nam & Tường Đông/Tây của Tòa Học viện + Thư viện/Lab AI (`door-academy` tại x=-24, z=-8.8)
-  { id: "wall-acad-front-left", minX: -51.5, maxX: -25.7, minZ: -9.1, maxZ: -8.5 },
-  { id: "wall-acad-front-right", minX: -22.3, maxX: -11.0, minZ: -9.1, maxZ: -8.5 },
-  { id: "wall-acad-west", minX: -51.8, maxX: -51.2, minZ: -36.4, maxZ: -8.6 },
-  { id: "wall-acad-east", minX: -11.3, maxX: -10.7, minZ: -36.4, maxZ: -8.6 },
-  // Vách kính ngăn Phòng Máy Tính và Thư viện/Lab AI (`door-lab` tại x=-37.8, z=-20.5)
-  { id: "wall-lab-div-north", minX: -38.1, maxX: -37.5, minZ: -36.0, maxZ: -22.1 },
-  { id: "wall-lab-div-south", minX: -38.1, maxX: -37.5, minZ: -18.9, maxZ: -8.9 },
+  // 1) Mặt tiền Nam & Tường Đông/Tây của Tòa Học viện + Thư viện/Lab AI (`door-academy` tại x=-24, z=-8.8, rộng 3.4m)
+  { id: "wall-acad-front-left", minX: -51.8, maxX: -25.7, minZ: -9.18, maxZ: -8.42 },
+  { id: "wall-acad-front-right", minX: -22.3, maxX: -10.7, minZ: -9.18, maxZ: -8.42 },
+  { id: "wall-acad-west", minX: -51.9, maxX: -51.1, minZ: -36.6, maxZ: -8.5 },
+  { id: "wall-acad-east", minX: -11.4, maxX: -10.6, minZ: -36.6, maxZ: -8.5 },
+  // Vách kính ngăn Phòng Máy Tính và Thư viện/Lab AI (`door-lab` tại x=-37.8, z=-20.5, rộng 3.2m)
+  { id: "wall-lab-div-north", minX: -38.18, maxX: -37.42, minZ: -36.2, maxZ: -22.1 },
+  { id: "wall-lab-div-south", minX: -38.18, maxX: -37.42, minZ: -18.9, maxZ: -8.8 },
 
-  // Mặt tiền Nam & Tường Đông/Tây của Tòa Cyber Arcade (`door-arcade` tại x=21.0, z=-16.2)
-  { id: "wall-arc-front-left", minX: 9.0, maxX: 19.3, minZ: -16.5, maxZ: -15.9 },
-  { id: "wall-arc-front-right", minX: 22.7, maxX: 33.0, minZ: -16.5, maxZ: -15.9 },
-  { id: "wall-arc-west", minX: 8.7, maxX: 9.3, minZ: -36.5, maxZ: -16.0 },
-  { id: "wall-arc-east", minX: 32.7, maxX: 33.3, minZ: -36.5, maxZ: -16.0 },
+  // 2) Mặt tiền Nam & Tường Đông/Tây của Tòa Cyber Arcade (`door-arcade` tại x=21.0, z=-16.2, rộng 3.4m)
+  { id: "wall-arc-front-left", minX: 8.7, maxX: 19.3, minZ: -16.58, maxZ: -15.82 },
+  { id: "wall-arc-front-right", minX: 22.7, maxX: 33.3, minZ: -16.58, maxZ: -15.82 },
+  { id: "wall-arc-west", minX: 8.6, maxX: 9.4, minZ: -36.7, maxZ: -15.9 },
+  { id: "wall-arc-east", minX: 32.6, maxX: 33.4, minZ: -36.7, maxZ: -15.9 },
 
-  // Mặt tiền Sảnh Triển Lãm (`door-expo` tại x=43.5, z=-8.8)
-  { id: "wall-expo-front-left", minX: 35.4, maxX: 41.8, minZ: -9.1, maxZ: -8.5 },
-  { id: "wall-expo-front-right", minX: 45.2, maxX: 51.6, minZ: -9.1, maxZ: -8.5 },
-  { id: "wall-expo-back", minX: 35.4, maxX: 51.6, minZ: -36.8, maxZ: -36.1 },
+  // 3) Tường bao 4 phía Sảnh Triển Lãm (`door-expo` tại x=43.5, z=-8.8, rộng 3.4m)
+  { id: "wall-expo-front-left", minX: 35.1, maxX: 41.8, minZ: -9.18, maxZ: -8.42 },
+  { id: "wall-expo-front-right", minX: 45.2, maxX: 51.9, minZ: -9.18, maxZ: -8.42 },
+  { id: "wall-expo-back", minX: 35.1, maxX: 51.9, minZ: -36.85, maxZ: -36.0 },
+  { id: "wall-expo-west", minX: 35.0, maxX: 35.8, minZ: -36.7, maxZ: -8.5 },
+  { id: "wall-expo-east", minX: 51.2, maxX: 52.0, minZ: -36.7, maxZ: -8.5 },
 
-  // Hàng rào lưới Sân Vận Động 3-5-7 (`door-stadium` tại x=-3.4, z=16.4)
-  { id: "fence-stad-north-left", minX: -14.8, maxX: -5.0, minZ: 16.15, maxZ: 16.65 },
-  { id: "fence-stad-north-right", minX: -1.8, maxX: 14.8, minZ: 16.15, maxZ: 16.65 },
+  // 4) Hàng rào bao quanh 4 phía Sân Vận Động Bóng Đá (`door-stadium` Bắc tại x=-3.4, z=16.4 & lối ra Nam rộng 4.4m tại x ∈ [-2.2..2.2])
+  { id: "fence-stad-north-left", minX: -15.0, maxX: -5.0, minZ: 16.05, maxZ: 16.75 },
+  { id: "fence-stad-north-right", minX: -1.8, maxX: 15.0, minZ: 16.05, maxZ: 16.75 },
+  { id: "fence-stad-west", minX: -15.15, maxX: -14.45, minZ: 16.2, maxZ: 35.8 },
+  { id: "fence-stad-east", minX: 14.45, maxX: 15.15, minZ: 16.2, maxZ: 35.8 },
+  { id: "fence-stad-south-left", minX: -15.0, maxX: -2.2, minZ: 35.25, maxZ: 35.95 },
+  { id: "fence-stad-south-right", minX: 2.2, maxX: 15.0, minZ: 35.25, maxZ: 35.95 },
+
+  // 5) Hàng rào gỗ Khu Hồ Bơi Bờ Biển (`door-pool` tại x=26.0, z=9.8, rộng 3.2m)
+  { id: "fence-pool-north-left", minX: 19.8, maxX: 24.4, minZ: 9.45, maxZ: 10.15 },
+  { id: "fence-pool-north-right", minX: 27.6, maxX: 48.8, minZ: 9.45, maxZ: 10.15 },
+  { id: "fence-pool-west", minX: 19.65, maxX: 20.35, minZ: 9.6, maxZ: 37.6 },
 ];
 
 export function getActiveDoorColliders(
@@ -182,6 +193,191 @@ export function getIntersectionTrafficState(
     return { eastWest: "red", northSouth: "green" };
   }
   return { eastWest: "red", northSouth: "yellow" };
+}
+
+export interface CityShuttleState {
+  id: "shuttle-beach" | "shuttle-academy";
+  name: string;
+  accentHex: string;
+  x: number;
+  z: number;
+  /** +1 = chạy Tây -> Đông (làn z = +2.15), -1 = chạy Đông -> Tây (làn z = -2.15) */
+  dirX: 1 | -1;
+  speed: number;
+  maxSpeed: number;
+  isBraking: boolean;
+  stoppedForPedestrian: boolean;
+  nextStopId: string;
+}
+
+export const SHUTTLE_HALF_LENGTH = 1.82;
+export const SHUTTLE_HALF_WIDTH = 0.86;
+
+export function createInitialCityShuttles(): CityShuttleState[] {
+  return [
+    {
+      id: "shuttle-beach",
+      name: "🚌 Xe Điện Tuyến Biển",
+      accentHex: "#10B981",
+      x: -36.0,
+      z: 2.15,
+      dirX: 1,
+      speed: 6.4,
+      maxSpeed: 6.4,
+      isBraking: false,
+      stoppedForPedestrian: false,
+      nextStopId: "bus-beach",
+    },
+    {
+      id: "shuttle-academy",
+      name: "🚌 Xe Điện Tuyến Học Viện",
+      accentHex: "#0EA5E9",
+      x: 36.0,
+      z: -2.15,
+      dirX: -1,
+      speed: 6.1,
+      maxSpeed: 6.1,
+      isBraking: false,
+      stoppedForPedestrian: false,
+      nextStopId: "bus-academy",
+    },
+  ];
+}
+
+/** Sinh hộp va chạm AABB rắn cho 2 Xe Điện Tự Hành để người chơi KHÔNG bao giờ đi xuyên qua thân xe! */
+export function getShuttleColliders(shuttles: CityShuttleState[]): AABB[] {
+  return shuttles.map((s) => ({
+    id: `collider-${s.id}`,
+    minX: s.x - SHUTTLE_HALF_LENGTH,
+    maxX: s.x + SHUTTLE_HALF_LENGTH,
+    minZ: s.z - SHUTTLE_HALF_WIDTH,
+    maxZ: s.z + SHUTTLE_HALF_WIDTH,
+  }));
+}
+
+/**
+ * Mô phỏng 60 FPS Xe Điện Tự Hành thông minh:
+ * - Tự phanh dừng trước vạch Zebra khi Đèn Đỏ / Đèn Vàng.
+ * - Phát hiện người chơi / NPC đang đứng chắn phía trước đầu xe (trong khoảng 5.2m) để PHANH MƯỢT & bật đèn phanh đỏ,
+ *   tuyệt đối không cán xuyên qua người!
+ */
+export function stepCityShuttles(
+  shuttles: CityShuttleState[],
+  dt: number,
+  elapsedSec: number,
+  obstacles: { x: number; z: number; y?: number }[]
+): { shuttles: CityShuttleState[]; anyNewlyHonked: boolean } {
+  const signal = getIntersectionTrafficState(elapsedSec);
+  let anyNewlyHonked = false;
+
+  const next = shuttles.map((s) => {
+    const mustStopLight =
+      signal.eastWest !== "green" &&
+      (s.dirX === 1
+        ? s.x >= -14.0 && s.x <= -9.4
+        : s.x <= 14.0 && s.x >= 9.4);
+
+    let personAhead = false;
+    for (const obs of obstacles) {
+      if ((obs.y ?? 0) >= 1.25) continue;
+      const ahead = (obs.x - s.x) * s.dirX;
+      const lateral = Math.abs(obs.z - s.z);
+      if (
+        ahead > -SHUTTLE_HALF_LENGTH * 0.4 &&
+        ahead < SHUTTLE_HALF_LENGTH + 3.6 &&
+        lateral < SHUTTLE_HALF_WIDTH + 0.68
+      ) {
+        personAhead = true;
+        break;
+      }
+    }
+
+    if (personAhead && !s.stoppedForPedestrian && s.speed > 1.8) {
+      anyNewlyHonked = true;
+    }
+
+    const shouldBrake = mustStopLight || personAhead;
+    const nextSpeed = shouldBrake
+      ? Math.max(0, s.speed - 20.0 * dt)
+      : Math.min(s.maxSpeed, s.speed + 7.5 * dt);
+
+    let nextX = s.x + s.dirX * nextSpeed * dt;
+    if (s.dirX === 1 && nextX > 51.5) nextX = -51.5;
+    if (s.dirX === -1 && nextX < -51.5) nextX = 51.5;
+
+    return {
+      ...s,
+      x: nextX,
+      speed: nextSpeed,
+      isBraking: shouldBrake || nextSpeed < s.maxSpeed * 0.85,
+      stoppedForPedestrian: personAhead,
+    };
+  });
+
+  return { shuttles: next, anyNewlyHonked };
+}
+
+/**
+ * Xử lý va chạm thân-với-thân chống xuyên thấu 100% giữa Người chơi với Xe Điện Tự Hành & Người đi bộ NPC:
+ * - Nếu người chơi lỡ nằm trong vùng thân Xe Điện (khi y < 1.24), đẩy mượt người chơi ra mép làn đường/vỉa hè gần nhất.
+ * - Nếu người chơi chạm sát Người đi bộ NPC, tách mềm 2 bên theo bán kính cơ thể thực (0.42m + 0.38m).
+ */
+export function resolveShuttleAndNpcBodyPush(
+  px: number,
+  pz: number,
+  py: number,
+  shuttles: CityShuttleState[],
+  npcs: { x: number; z: number }[],
+  playerRadius: number = 0.44
+): { x: number; z: number; pushedByShuttle: boolean } {
+  let x = px;
+  let z = pz;
+  let pushedByShuttle = false;
+
+  if (py < 1.24) {
+    for (const s of shuttles) {
+      const minX = s.x - SHUTTLE_HALF_LENGTH - playerRadius;
+      const maxX = s.x + SHUTTLE_HALF_LENGTH + playerRadius;
+      const minZ = s.z - SHUTTLE_HALF_WIDTH - playerRadius;
+      const maxZ = s.z + SHUTTLE_HALF_WIDTH + playerRadius;
+
+      if (x > minX && x < maxX && z > minZ && z < maxZ) {
+        pushedByShuttle = true;
+        const penLeft = x - minX;
+        const penRight = maxX - x;
+        const penTop = z - minZ;
+        const penBottom = maxZ - z;
+        // Ưu tiên đẩy sang 2 bên hông xe (về phía vỉa hè) để an toàn và tự nhiên nhất!
+        const minPenZ = Math.min(penTop, penBottom);
+        const minPenX = Math.min(penLeft, penRight);
+        if (minPenZ <= minPenX * 1.35) {
+          z = penTop < penBottom ? minZ - 0.02 : maxZ + 0.02;
+        } else {
+          x = penLeft < penRight ? minX - 0.02 : maxX + 0.02;
+        }
+      }
+    }
+  }
+
+  if (py < 1.15) {
+    const minDist = playerRadius + 0.36;
+    for (const npc of npcs) {
+      const dx = x - npc.x;
+      const dz = z - npc.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < minDist) {
+        if (dist < 0.001) {
+          z += minDist;
+        } else {
+          const push = minDist - dist;
+          x += (dx / dist) * push;
+          z += (dz / dist) * push;
+        }
+      }
+    }
+  }
+
+  return { x, z, pushedByShuttle };
 }
 
 // ===================== 3. TRẠM XE BUÝT ĐÔ THỊ THÔNG MINH =====================
@@ -452,12 +648,12 @@ export const CITY_NPC_PEDESTRIANS: CityNpcPedestrian[] = [
   {
     id: "npc-striker-nam",
     name: "Đội trưởng Nam",
-    roleBadge: "⚽ Tiền đạo 3-5-7",
+    roleBadge: "⚽ Tiền đạo Sân Bóng",
     greeting:
-      "Mở cổng Sân bóng 3-5-7 vào làm vài cú sút xa [F] không? Khởi động trí não 1 câu nhé!",
+      "Mở cổng Sân bóng đá vào làm vài cú sút xa [F] không? Khởi động trí não 1 câu nhé!",
     ambientQuotes: [
       "Đứng gần bóng bấm phím F là tung cú sút sấm sét! ⚽",
-      "Sút trúng góc chữ A trong bảng 3-5-7 ăn tới 70 điểm!",
+      "Nhắm sút góc chữ A trên Sân bóng đá là thủ môn khó cản phá nhất!",
     ],
     speed: 1.85,
     waypoints: [
@@ -847,7 +1043,7 @@ export const CITY_QUESTS: CityQuestDef[] = [
   {
     id: "outdoor_sport",
     emoji: "⚽",
-    title: "Đá bóng Sân 3-5-7 hoặc xuống bơi Hồ bơi Biển",
+    title: "Đá bóng trên Sân bóng đá hoặc xuống bơi Hồ bơi Biển",
     target: 1,
     rewardXp: 25,
     rewardCoins: 15,

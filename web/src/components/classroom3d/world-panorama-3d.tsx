@@ -13,7 +13,6 @@ import {
 } from "./glsl-shaders";
 import {
   buildProceduralViceIBL,
-  getLushGrassPBR,
   getViceSkyscraperFacadeTextures,
 } from "./pbr-textures";
 
@@ -27,20 +26,27 @@ export function SceneSkyAndFogSync({
   fogHex,
   timeOfDay,
   graphicsQuality,
+  isUnderwaterView = false,
 }: {
   skyTopHex: string;
   fogHex: string;
   timeOfDay: TimeOfDay;
   graphicsQuality: GraphicsQuality;
+  isUnderwaterView?: boolean;
 }) {
   const scene = useThree((s) => s.scene);
   const gl = useThree((s) => s.gl);
   const preset = getGraphicsPresetConfig(graphicsQuality);
 
   useEffect(() => {
-    scene.background = new THREE.Color(skyTopHex);
-    scene.fog = new THREE.Fog(fogHex, 115, 295);
-  }, [fogHex, scene, skyTopHex]);
+    if (isUnderwaterView) {
+      scene.background = new THREE.Color("#073B5C");
+      scene.fog = new THREE.Fog("#0A587E", 56, 235);
+    } else {
+      scene.background = new THREE.Color(skyTopHex);
+      scene.fog = new THREE.Fog(fogHex, 205, 520);
+    }
+  }, [fogHex, isUnderwaterView, scene, skyTopHex]);
 
   useEffect(() => {
     if (preset.envIntensity <= 0) {
@@ -357,36 +363,86 @@ function SkyDome3D({
   if (glslSkyMat) {
     return (
       <mesh material={glslSkyMat}>
-        <sphereGeometry args={[260, 32, 24]} />
+        <sphereGeometry args={[460, 32, 24]} />
       </mesh>
     );
   }
 
   return (
     <mesh>
-      <sphereGeometry args={[250, 20, 16]} />
+      <sphereGeometry args={[440, 20, 16]} />
       <meshBasicMaterial color={horizonHex || skyTopHex} side={THREE.BackSide} fog={false} />
     </mesh>
   );
 }
 
-/** Đại dương Sóng Gerstner GLSL 3D có ánh nắng lấp lánh & sóng bọt trắng xô bờ cát. */
+/** Tạo khối bãi cát bo góc tròn 3D có triền dốc mềm mại (bevel) đổ dần xuống làn nước biển ngọc lam */
+function createRoundedSandTierGeometry(
+  halfW: number,
+  halfD: number,
+  radius: number,
+  depth: number,
+  bevelSize: number,
+  bevelThickness: number
+): THREE.ExtrudeGeometry {
+  const r = Math.min(radius, halfW * 0.45, halfD * 0.45);
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW + r, -halfD);
+  shape.lineTo(halfW - r, -halfD);
+  shape.quadraticCurveTo(halfW, -halfD, halfW, -halfD + r);
+  shape.lineTo(halfW, halfD - r);
+  shape.quadraticCurveTo(halfW, halfD, halfW - r, halfD);
+  shape.lineTo(-halfW + r, halfD);
+  shape.quadraticCurveTo(-halfW, halfD, -halfW, halfD - r);
+  shape.lineTo(-halfW, -halfD + r);
+  shape.quadraticCurveTo(-halfW, -halfD, -halfW + r, -halfD);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    steps: 1,
+    bevelSize,
+    bevelThickness,
+    curveSegments: 14,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
 function OceanSurface3D({
   timeOfDay,
-  beachRadius,
+  shoreHalfW,
+  shoreHalfD,
   enableGlsl,
+  isUnderwaterView = false,
+  onOceanClick,
 }: {
   timeOfDay: TimeOfDay;
-  beachRadius: number;
+  shoreHalfW: number;
+  shoreHalfD: number;
   enableGlsl: boolean;
+  isUnderwaterView?: boolean;
+  onOceanClick?: (point: THREE.Vector3) => void;
 }) {
   const oceanMat = useMemo(
     () =>
-      enableGlsl ? createGerstnerOceanMaterial(timeOfDay, beachRadius) : null,
-    [beachRadius, enableGlsl, timeOfDay]
+      enableGlsl
+        ? createGerstnerOceanMaterial(timeOfDay, shoreHalfW, shoreHalfD)
+        : null,
+    [enableGlsl, shoreHalfD, shoreHalfW, timeOfDay]
   );
 
   useEffect(() => () => oceanMat?.dispose(), [oceanMat]);
+
+  useEffect(() => {
+    if (!oceanMat) return;
+    oceanMat.transparent = isUnderwaterView;
+    oceanMat.depthWrite = !isUnderwaterView;
+    oceanMat.side = isUnderwaterView ? THREE.DoubleSide : THREE.FrontSide;
+    oceanMat.uniforms.uOpacity.value = isUnderwaterView ? 0.22 : 1.0;
+    oceanMat.needsUpdate = true;
+  }, [isUnderwaterView, oceanMat]);
 
   useFrame(({ clock }) => {
     if (oceanMat) {
@@ -394,7 +450,10 @@ function OceanSurface3D({
     }
   });
 
-  const outerRadius = Math.max(180, beachRadius + 135);
+  const outerRadius = Math.max(
+    415,
+    Math.hypot(shoreHalfW, shoreHalfD) + 275
+  );
 
   if (oceanMat) {
     return (
@@ -402,6 +461,14 @@ function OceanSurface3D({
         position={[0, -1.16, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
         material={oceanMat}
+        onClick={
+          onOceanClick && !isUnderwaterView
+            ? (e) => {
+                e.stopPropagation();
+                onOceanClick(e.point.clone());
+              }
+            : undefined
+        }
       >
         <circleGeometry args={[outerRadius, 64]} />
       </mesh>
@@ -409,11 +476,26 @@ function OceanSurface3D({
   }
 
   return (
-    <mesh position={[0, -1.18, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh
+      position={[0, -1.18, 0]}
+      rotation={[-Math.PI / 2, 0, 0]}
+      onClick={
+        onOceanClick && !isUnderwaterView
+          ? (e) => {
+              e.stopPropagation();
+              onOceanClick(e.point.clone());
+            }
+          : undefined
+      }
+    >
       <circleGeometry args={[outerRadius, 40]} />
       <meshStandardMaterial
         color={timeOfDay === "studio_night" ? "#154966" : "#1CA9C9"}
         roughness={0.45}
+        transparent={isUnderwaterView}
+        opacity={isUnderwaterView ? 0.22 : 1}
+        depthWrite={!isUnderwaterView}
+        side={isUnderwaterView ? THREE.DoubleSide : THREE.FrontSide}
       />
     </mesh>
   );
@@ -427,6 +509,8 @@ export function WorldPanorama3D({
   fogHex,
   timeOfDay,
   graphicsQuality = "ultra",
+  isUnderwaterView = false,
+  onOceanClick,
 }: {
   islandWidth: number;
   islandDepth: number;
@@ -434,6 +518,8 @@ export function WorldPanorama3D({
   fogHex: string;
   timeOfDay: TimeOfDay;
   graphicsQuality?: GraphicsQuality;
+  isUnderwaterView?: boolean;
+  onOceanClick?: (point: THREE.Vector3) => void;
 }) {
   const preset = getGraphicsPresetConfig(graphicsQuality);
   const ferrisWheelRef = useRef<THREE.Group>(null);
@@ -444,9 +530,48 @@ export function WorldPanorama3D({
   const yachtsRef = useRef<(THREE.Group | null)[]>([]);
   const gullsRef = useRef<THREE.Group>(null);
 
-  const islandGrassPbr = useMemo(
-    () => (preset.enablePbrMaterials ? getLushGrassPBR(8, 8, false) : null),
-    [preset.enablePbrMaterials]
+  const halfW = islandWidth / 2;
+  const halfD = islandDepth / 2;
+  const shoreHalfW = halfW + 6.8;
+  const shoreHalfD = halfD + 6.8;
+  const bayRadius = Math.hypot(shoreHalfW, shoreHalfD);
+
+  // 3 tầng bãi cát san hô bo tròn ôm khít chu vi đảo, tạo triền cát thoai thoải đổ xuống biển ngọc lam (0 z-fighting!)
+  const sandTiersGeo = useMemo(() => {
+    const upperDrySand = createRoundedSandTierGeometry(
+      halfW + 2.6,
+      halfD + 2.6,
+      6.2,
+      0.16,
+      0.95,
+      0.1
+    );
+    const midGoldenSand = createRoundedSandTierGeometry(
+      halfW + 4.3,
+      halfD + 4.3,
+      8.0,
+      0.12,
+      1.15,
+      0.08
+    );
+    const wetTidalSand = createRoundedSandTierGeometry(
+      halfW + 5.8,
+      halfD + 5.8,
+      9.6,
+      0.08,
+      1.25,
+      0.06
+    );
+    return { upperDrySand, midGoldenSand, wetTidalSand };
+  }, [halfD, halfW]);
+
+  useEffect(
+    () => () => {
+      sandTiersGeo.upperDrySand.dispose();
+      sandTiersGeo.midGoldenSand.dispose();
+      sandTiersGeo.wetTidalSand.dispose();
+    },
+    [sandTiersGeo]
   );
 
   useFrame(({ clock }) => {
@@ -468,23 +593,25 @@ export function WorldPanorama3D({
       if (!b) return;
       b.position.y = 16 + idx * 3.5 + Math.sin(t * 0.7 + idx * 1.8) * 1.4;
     });
+    // Quỹ đạo elip rộng rãi vượt qua cả 4 mũi đảo và 3 bến cảng (0 va vào bờ cát!)
     boatsRef.current.forEach((boat, idx) => {
       if (!boat) return;
       const dir = idx === 0 ? 1 : -1;
       const angle = t * 0.055 * dir + idx * Math.PI;
-      const r = beachRadius + 13 + idx * 7;
+      const rx = shoreHalfW * 1.42 + 16 + idx * 9;
+      const rz = shoreHalfD * 1.42 + 16 + idx * 8;
       boat.position.set(
-        Math.cos(angle) * r,
+        Math.cos(angle) * rx,
         -1.08,
-        Math.sin(angle) * (r * 0.84)
+        Math.sin(angle) * rz
       );
       boat.rotation.y = -angle + (dir > 0 ? 0 : Math.PI);
     });
     yachtsRef.current.forEach((yacht, idx) => {
       if (!yacht) return;
-      const angle = -t * 0.09 + idx * 2.8 + 0.9;
-      const rx = beachRadius + 22 + idx * 8;
-      const rz = beachRadius * 0.85 + 14 + idx * 6;
+      const angle = -t * 0.085 + idx * 2.8 + 0.9;
+      const rx = shoreHalfW * 1.46 + 26 + idx * 10;
+      const rz = shoreHalfD * 1.46 + 24 + idx * 8;
       yacht.position.set(
         Math.cos(angle) * rx,
         -1.06,
@@ -497,9 +624,9 @@ export function WorldPanorama3D({
   const isNight = timeOfDay === "studio_night";
   const isSunset = timeOfDay === "sunset";
   const grassColor = isNight ? "#336B58" : "#6BCB77";
-  const beachRadius = Math.max(islandWidth, islandDepth) * 0.64 + 3.6;
+  const isMegaCity = islandWidth > 100;
   // Tự đẩy thuyền, quần đảo xa & cao ốc ra ngoài khơi tương ứng với kích thước Thành phố!
-  const bayScale = Math.max(1, (beachRadius + 12) / 28);
+  const bayScale = Math.max(1, (bayRadius + 14) / 28);
 
   const distantIslands: {
     pos: [number, number, number];
@@ -507,12 +634,12 @@ export function WorldPanorama3D({
     hillH: number;
     snow?: boolean;
   }[] = [
-    { pos: [-44 * bayScale, -1.15, -36 * bayScale], r: 15, hillH: 9, snow: true },
-    { pos: [46 * bayScale, -1.15, -34 * bayScale], r: 14, hillH: 7.5 },
-    { pos: [-50 * bayScale, -1.15, 16 * bayScale], r: 13, hillH: 6.5 },
-    { pos: [50 * bayScale, -1.15, 18 * bayScale], r: 13, hillH: 6.8 },
-    { pos: [-36 * bayScale, -1.15, 44 * bayScale], r: 14, hillH: 7.2 },
-    { pos: [38 * bayScale, -1.15, 44 * bayScale], r: 15, hillH: 8.0 },
+    { pos: [-60 * bayScale, -1.15, -48 * bayScale], r: 16, hillH: 9.5, snow: true },
+    { pos: [62 * bayScale, -1.15, -46 * bayScale], r: 15, hillH: 8.0 },
+    { pos: [-64 * bayScale, -1.15, 22 * bayScale], r: 14, hillH: 7.0 },
+    { pos: [64 * bayScale, -1.15, 24 * bayScale], r: 14, hillH: 7.2 },
+    { pos: [-50 * bayScale, -1.15, 56 * bayScale], r: 15, hillH: 7.6 },
+    { pos: [54 * bayScale, -1.15, 56 * bayScale], r: 16, hillH: 8.4 },
   ];
 
   const balloons: { pos: [number, number, number]; color: string }[] = [
@@ -521,13 +648,15 @@ export function WorldPanorama3D({
     { pos: [-38 * bayScale, 19, 22 * bayScale], color: "#38BDF8" },
   ];
 
-  // Rặng dừa cong nhiệt đới mọc quanh bãi cát vàng đảo chính
-  const beachPalms: [number, number, number, number][] = [
-    [-beachRadius + 1.8, -0.86, -beachRadius * 0.55, 0.7],
-    [beachRadius - 1.8, -0.86, -beachRadius * 0.52, -0.8],
-    [-beachRadius + 1.5, -0.86, beachRadius * 0.54, 2.2],
-    [beachRadius - 1.5, -0.86, beachRadius * 0.56, -2.1],
-  ];
+  // Rặng dừa cong nhiệt đới cho các đảo Diorama nhỏ (Thành phố lớn dùng tổ hợp bờ biển CityCoastline3D riêng)
+  const beachPalms: [number, number, number, number][] = isMegaCity
+    ? []
+    : [
+        [-(halfW + 2.2), -0.82, -(halfD + 1.4), 0.7],
+        [halfW + 2.2, -0.82, -(halfD + 1.4), -0.8],
+        [-(halfW + 2.2), -0.82, halfD + 1.4, 2.2],
+        [halfW + 2.2, -0.82, halfD + 1.4, -2.1],
+      ];
 
   return (
     <group>
@@ -536,6 +665,7 @@ export function WorldPanorama3D({
         fogHex={fogHex}
         timeOfDay={timeOfDay}
         graphicsQuality={graphicsQuality}
+        isUnderwaterView={isUnderwaterView}
       />
 
       <SkyDome3D
@@ -547,34 +677,77 @@ export function WorldPanorama3D({
 
       <OceanSurface3D
         timeOfDay={timeOfDay}
-        beachRadius={beachRadius}
+        shoreHalfW={shoreHalfW}
+        shoreHalfD={shoreHalfD}
         enableGlsl={preset.enableGlslSkyAndOcean}
+        isUnderwaterView={isUnderwaterView}
+        onOceanClick={onOceanClick}
       />
 
       {preset.enableViceCoastline && (
         <ViceCitySkyline3D
           timeOfDay={timeOfDay}
-          horizonZ={-Math.max(78, beachRadius + 34)}
+          horizonZ={-Math.max(82, shoreHalfD + 72)}
         />
       )}
 
-      {/* Bãi cát vàng mịn Coral Sand & Thảm cỏ PBR chân đảo chính */}
-      <mesh position={[0, -1.08, 0]} receiveShadow={preset.shadows}>
-        <cylinderGeometry args={[beachRadius, beachRadius + 2.8, 0.26, 48]} />
-        <meshStandardMaterial color="#F4DCAC" roughness={0.78} />
-      </mesh>
-      <mesh position={[0, -0.92, 0]} receiveShadow={preset.shadows}>
-        <cylinderGeometry args={[beachRadius - 1.7, beachRadius, 0.24, 48]} />
+      {/* 3 tầng Bãi Cát Vàng Coral Sand thoai thoải ôm khít chu vi đảo chính (Click-to-Walk/Swim từ dưới biển lên bờ tự ngoi lên chuẩn xác!) */}
+      <mesh
+        position={[0, -1.25, 0]}
+        geometry={sandTiersGeo.wetTidalSand}
+        receiveShadow={preset.shadows}
+        onClick={
+          onOceanClick
+            ? (e) => {
+                e.stopPropagation();
+                onOceanClick(e.point.clone());
+              }
+            : undefined
+        }
+      >
         <meshStandardMaterial
-          color={islandGrassPbr ? "#FFFFFF" : grassColor}
-          map={islandGrassPbr?.map}
-          normalMap={islandGrassPbr?.normalMap}
-          roughnessMap={islandGrassPbr?.roughnessMap}
-          roughness={0.82}
+          color={isNight ? "#8D7B5E" : "#DFBE84"}
+          roughness={0.46}
+        />
+      </mesh>
+      <mesh
+        position={[0, -1.16, 0]}
+        geometry={sandTiersGeo.midGoldenSand}
+        receiveShadow={preset.shadows}
+        onClick={
+          onOceanClick
+            ? (e) => {
+                e.stopPropagation();
+                onOceanClick(e.point.clone());
+              }
+            : undefined
+        }
+      >
+        <meshStandardMaterial
+          color={isNight ? "#9E8B6B" : "#F2D399"}
+          roughness={0.72}
+        />
+      </mesh>
+      <mesh
+        position={[0, -1.04, 0]}
+        geometry={sandTiersGeo.upperDrySand}
+        receiveShadow={preset.shadows}
+        onClick={
+          onOceanClick
+            ? (e) => {
+                e.stopPropagation();
+                onOceanClick(e.point.clone());
+              }
+            : undefined
+        }
+      >
+        <meshStandardMaterial
+          color={isNight ? "#B29F7E" : "#FAF0CA"}
+          roughness={0.8}
         />
       </mesh>
 
-      {/* Rặng dừa cong nhiệt đới bên bờ cát đảo Học viện */}
+      {/* Rặng dừa cong nhiệt đới bên bờ cát đảo Học viện nhỏ */}
       {preset.enableViceCoastline &&
         beachPalms.map(([px, py, pz, yaw], idx) => (
           <RealisticPalmTree3D

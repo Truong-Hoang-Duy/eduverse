@@ -111,25 +111,44 @@ def ipynb_to_text(name: str, data: bytes) -> str:
     """Trích xuất mã nguồn và markdown từ Jupyter Notebook (.ipynb).
 
     Lấy code cells, markdown cells và text outputs (bỏ ảnh base64 trong outputs
-    để tránh tràn token khi gửi AI). Nếu không parse được JSON thì giải mã UTF-8 thông thường.
+    để tránh tràn token khi gửi AI). Hỗ trợ cả UTF-8 BOM (`utf-8-sig`) lẫn
+    notebook v3 (`worksheets[].cells`). Nếu không phải JSON notebook hợp lệ thì
+    đính kèm cảnh báo hệ thống để AI không chấm nhầm nội dung HTML/lỗi tải.
     """
-    raw_str = data.decode("utf-8", errors="replace")
+    raw_str = data.decode("utf-8-sig", errors="replace")
+    invalid_notice = (
+        f"[CẢNH BÁO HỆ THỐNG] File \"{name}\" có đuôi .ipynb nhưng KHÔNG phải "
+        "Jupyter Notebook hợp lệ (không đọc được JSON notebook) — có thể file bị hỏng "
+        "hoặc hệ thống đã tải nhầm nội dung. Đừng mô tả nội dung bên dưới như bài làm "
+        "thật; hãy báo giáo viên kiểm tra lại file gốc.\n--- Nội dung thô ---\n"
+    )
     try:
         nb = json.loads(raw_str)
-        cells = nb.get("cells", [])
-        if not isinstance(cells, list):
-            return raw_str
-    except Exception:
-        return raw_str
+    except ValueError:
+        return invalid_notice + raw_str
+
+    cells: list[object] | None = None
+    if isinstance(nb, dict):
+        if isinstance(nb.get("cells"), list):
+            cells = nb["cells"]
+        elif isinstance(nb.get("worksheets"), list):
+            merged: list[object] = []
+            for ws in nb["worksheets"]:
+                if isinstance(ws, dict) and isinstance(ws.get("cells"), list):
+                    merged.extend(ws["cells"])
+            cells = merged
+
+    if not isinstance(cells, list):
+        return invalid_notice + raw_str
 
     parts: list[str] = []
     for idx, cell in enumerate(cells, start=1):
         if not isinstance(cell, dict):
             continue
         cell_type = cell.get("cell_type", "code")
-        source = cell.get("source", "")
+        source = cell.get("source", cell.get("input", ""))
         if isinstance(source, list):
-            source_text = "".join(source).strip()
+            source_text = "".join(str(line) for line in source).strip()
         else:
             source_text = str(source).strip()
 

@@ -16,25 +16,31 @@ import {
   MonitorPlay,
   Paintbrush,
   PartyPopper,
+  Power,
   Presentation,
   Skull,
   Sparkles,
   StopCircle,
   TrafficCone,
+  Trophy,
   Unlock,
   Users,
+  Video,
+  Wrench,
   Zap,
 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { MAP_THEME_OPTIONS } from "@/lib/classroom3d/emotes";
+import { WEATHER_OPTIONS } from "@/lib/classroom3d/world-life-upgrades";
 import type {
   ClassroomProjectItem,
   MapThemeId,
   PlayerState,
   RoomMode,
   RoomState,
+  WeatherKind,
 } from "@/lib/classroom3d/types";
 
 export interface TeacherCommandBarProps {
@@ -42,10 +48,13 @@ export interface TeacherCommandBarProps {
   players: PlayerState[];
   projects: ClassroomProjectItem[];
   isGeneratingQuiz: boolean;
+  room3DEnabledForStudents?: boolean;
+  onToggleRoom3DForStudents?: () => void;
   onSetMode: (mode: RoomMode) => void;
   onSetMapTheme: (theme: MapThemeId) => void;
   onToggleFreeChat: () => void;
   onGatherClass: () => void;
+  onGatherAndFocusDesk?: () => void;
   onTriggerFireworks: () => void;
   onRingBell: () => void;
   onFocusRaisedHand: () => void;
@@ -60,9 +69,18 @@ export interface TeacherCommandBarProps {
   onStartLavaFloor: () => void;
   onStartGemRush: () => void;
   onStartCodeFreeze: () => void;
+  onStartGlassBridge?: () => void;
+  onStartServerRescue?: () => void;
   onToggleCodeFreezeLight: () => void;
   onStopMiniGame: () => void;
   onStartPhotoBooth: () => void;
+  onStartFlycamTour?: () => void;
+  isRecordingFlycam?: boolean;
+  onSetWeather?: (weather: WeatherKind) => void;
+  onSetBreakTimerMinutes?: (minutes: number | null) => void;
+  onSpawnLessonBugs?: () => void;
+  isSpawningBugs?: boolean;
+  onOpenOscarCeremony?: () => void;
 }
 
 type DockSection = "control" | "stage" | "games" | "world";
@@ -72,10 +90,13 @@ export function TeacherCommandBar({
   players,
   projects,
   isGeneratingQuiz,
+  room3DEnabledForStudents = true,
+  onToggleRoom3DForStudents,
   onSetMode,
   onSetMapTheme,
   onToggleFreeChat,
   onGatherClass,
+  onGatherAndFocusDesk,
   onTriggerFireworks,
   onRingBell,
   onFocusRaisedHand,
@@ -90,9 +111,18 @@ export function TeacherCommandBar({
   onStartLavaFloor,
   onStartGemRush,
   onStartCodeFreeze,
+  onStartGlassBridge,
+  onStartServerRescue,
   onToggleCodeFreezeLight,
   onStopMiniGame,
   onStartPhotoBooth,
+  onStartFlycamTour,
+  isRecordingFlycam = false,
+  onSetWeather,
+  onSetBreakTimerMinutes,
+  onSpawnLessonBugs,
+  isSpawningBugs = false,
+  onOpenOscarCeremony,
 }: TeacherCommandBarProps) {
   const [expanded, setExpanded] = useState(false);
   const [section, setSection] = useState<DockSection>("control");
@@ -108,23 +138,39 @@ export function TeacherCommandBar({
         expanded ? "w-[300px] max-w-[92vw]" : "w-auto"
       }`}
     >
-      {/* Nút thu gọn mặc định (không choán màn hình 3D!) */}
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 bg-gradient-to-r from-teal-600/95 to-cyan-700/95 px-3.5 py-2 text-left text-xs font-bold"
-      >
-        <span className="flex items-center gap-1.5 whitespace-nowrap">
-          <span>👑</span>
-          <span>{expanded ? "Điều khiển Giáo viên" : "Điều khiển"}</span>
-          {raisedHandCount > 0 && (
-            <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
-              🙋 {raisedHandCount}
-            </span>
+      {/* Nút thu gọn mặc định + Nút 1-Click TẬP TRUNG HỌC VIỆN luôn hiện sẵn cho Giáo viên! */}
+      <div className="flex w-full items-center justify-between gap-1.5 bg-gradient-to-r from-teal-600/95 to-cyan-700/95 px-2.5 py-1.5">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left text-xs font-bold"
+        >
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
+            <span>👑</span>
+            <span>{expanded ? "Điều khiển GV" : "Điều khiển"}</span>
+            {raisedHandCount > 0 && (
+              <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                🙋 {raisedHandCount}
+              </span>
+            )}
+          </span>
+          {expanded ? (
+            <ChevronUp className="size-3.5 shrink-0" />
+          ) : (
+            <ChevronDown className="size-3.5 shrink-0" />
           )}
-        </span>
-        {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-      </button>
+        </button>
+
+        <button
+          type="button"
+          onClick={onGatherClass}
+          title="Triệu hồi tức thì toàn bộ học viên từ Trung tâm thương mại, Tòa nhà cao tầng, Phố ăn vặt & Biển về thẳng Tòa Học viện!"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-amber-300/70 bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 shadow-sm transition hover:bg-amber-300 active:scale-95"
+        >
+          <span>🏫</span>
+          <span>Tập trung Học viện</span>
+        </button>
+      </div>
 
       {expanded && (
         <div className="space-y-2.5 p-2.5 text-xs">
@@ -156,6 +202,30 @@ export function TeacherCommandBar({
           {/* 1) ĐIỀU KHIỂN LỚP HỌC & KỶ LUẬT */}
           {section === "control" && (
             <div className="space-y-2">
+              {onToggleRoom3DForStudents && (
+                <button
+                  type="button"
+                  onClick={onToggleRoom3DForStudents}
+                  className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 font-bold transition-colors ${
+                    room3DEnabledForStudents
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                      : "border-rose-400/60 bg-rose-500/25 text-rose-100 hover:bg-rose-500/35"
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Power className="size-3.5" />
+                    <span>
+                      {room3DEnabledForStudents
+                        ? "Phòng 3D: Đang MỞ cho HS"
+                        : "Phòng 3D: ĐÃ TẮT với HS"}
+                    </span>
+                  </span>
+                  <span className="rounded-md bg-black/30 px-2 py-0.5 text-[10px]">
+                    {room3DEnabledForStudents ? "Bấm để Tắt" : "Bấm Mở lại"}
+                  </span>
+                </button>
+              )}
+
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
@@ -184,6 +254,33 @@ export function TeacherCommandBar({
                 })}
               </div>
 
+              {/* Khối Nút Nổi Bật: Triệu hồi học viên từ TTTM / Tòa cao tầng / Ngoài biển về Học viện */}
+              <div className="rounded-xl border border-amber-400/45 bg-amber-500/12 p-2">
+                <p className="mb-1.5 text-[10px] font-bold text-amber-200">
+                  🏫 Quản lý học viên đi dạo TTTM · Cao ốc · Biển:
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onGatherClass}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 shadow transition hover:bg-amber-300"
+                  >
+                    <Megaphone className="size-3.5" />
+                    <span>🏫 Tập trung cả lớp về Học viện</span>
+                  </button>
+                  {onGatherAndFocusDesk && (
+                    <button
+                      type="button"
+                      onClick={onGatherAndFocusDesk}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-300/50 bg-teal-500/25 px-3 py-1.5 text-[11px] font-bold text-teal-100 transition hover:bg-teal-500/40"
+                    >
+                      <MonitorPlay className="size-3.5 text-teal-300" />
+                      <span>💻 Tập trung & Ngồi khóa tại máy Học viện</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-1.5">
                 <Button
                   size="xs"
@@ -192,7 +289,7 @@ export function TeacherCommandBar({
                   className="justify-start gap-1.5 bg-white/8 text-white hover:bg-white/15"
                 >
                   <Megaphone className="size-3.5 text-sky-400" />
-                  Tập hợp lớp
+                  Tập hợp nhanh
                 </Button>
                 <Button
                   size="xs"
@@ -240,6 +337,53 @@ export function TeacherCommandBar({
                   {roomState.freeChatEnabled ? "BẬT" : "TẮT"}
                 </span>
               </button>
+
+              {/* Hẹn Giờ Giải Lao Tự Động Khóa Phòng 3D */}
+              {onSetBreakTimerMinutes && (
+                <div className="space-y-1 rounded-xl border border-amber-400/30 bg-amber-500/10 p-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-amber-200">
+                    <span>⏱️ Mở giải lao tự khóa:</span>
+                    {roomState.breakEndsAt && (
+                      <button
+                        type="button"
+                        onClick={() => onSetBreakTimerMinutes(null)}
+                        className="text-[10px] text-rose-300 hover:underline"
+                      >
+                        Huỷ hẹn giờ
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {[5, 10, 15].map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => onSetBreakTimerMinutes(mins)}
+                        className="rounded-lg bg-amber-500/25 py-1 text-[11px] font-black text-amber-100 hover:bg-amber-500 hover:text-slate-950"
+                      >
+                        ☕ {mins} phút
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Thả 10 Quái Vật Bug Theo Bài Học Hôm Nay */}
+              {onSpawnLessonBugs && (
+                <Button
+                  size="xs"
+                  disabled={isSpawningBugs}
+                  onClick={onSpawnLessonBugs}
+                  className="w-full gap-1.5 bg-gradient-to-r from-rose-600 to-amber-600 font-bold text-white hover:brightness-110"
+                >
+                  <span>🐛</span>
+                  <span>
+                    {isSpawningBugs
+                      ? "Đang thả 10 Quái Vật Bug..."
+                      : "Thả 10 Bug Bài Hôm Nay Ra Phố!"}
+                  </span>
+                </Button>
+              )}
             </div>
           )}
 
@@ -289,6 +433,17 @@ export function TeacherCommandBar({
                   </button>
                 ))}
               </div>
+
+              {onOpenOscarCeremony && (
+                <Button
+                  size="xs"
+                  onClick={onOpenOscarCeremony}
+                  className="w-full gap-1.5 bg-gradient-to-r from-amber-400 via-yellow-500 to-orange-500 font-black text-slate-950 hover:brightness-105"
+                >
+                  <Trophy className="size-3.5" />
+                  🏆 Mở Gala Trao Giải Oscar Demo Day
+                </Button>
+              )}
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] text-slate-300">
@@ -353,7 +508,11 @@ export function TeacherCommandBar({
                               ? "🌋 Sàn Dung Nham Code"
                               : roomState.activeGame.kind === "gem_rush"
                                 ? "💎 Đua Săn Ngọc Code"
-                                : "🚦 Đèn Đỏ – Đèn Xanh"}
+                                : roomState.activeGame.kind === "glass_bridge"
+                                  ? "🌉 Cầu Kính Thuật Toán"
+                                  : roomState.activeGame.kind === "server_rescue"
+                                    ? "🛠️ Giải Cứu Trạm Server"
+                                    : "🚦 Đèn Đỏ – Đèn Xanh"}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {roomState.activeGame.kind === "quiz_arena" &&
@@ -425,6 +584,16 @@ export function TeacherCommandBar({
                       <Skull className="size-3.5 shrink-0" />
                       <span>🐉 Boss Raid: Cả lớp Diệt Trùm</span>
                     </Button>
+                    {onStartServerRescue && (
+                      <Button
+                        size="xs"
+                        onClick={onStartServerRescue}
+                        className="w-full justify-start gap-2 bg-gradient-to-r from-red-600 to-amber-600 font-bold text-white hover:opacity-95"
+                      >
+                        <Wrench className="size-3.5 shrink-0" />
+                        <span>🛠️ Giải Cứu Trạm Server (Co-op)</span>
+                      </Button>
+                    )}
                   </div>
 
                   {/* Game Hành động & Sinh tồn */}
@@ -432,6 +601,16 @@ export function TeacherCommandBar({
                     <div className="text-[10px] font-bold tracking-wider text-amber-300 uppercase">
                       🎮 Sinh tồn & Tốc độ (Fall Guys)
                     </div>
+                    {onStartGlassBridge && (
+                      <Button
+                        size="xs"
+                        onClick={onStartGlassBridge}
+                        className="w-full justify-start gap-2 bg-gradient-to-r from-cyan-500 to-blue-600 font-bold text-white hover:opacity-95"
+                      >
+                        <Sparkles className="size-3.5 shrink-0" />
+                        <span>🌉 Cầu Kính Thuật Toán (6 Bậc)</span>
+                      </Button>
+                    )}
                     <Button
                       size="xs"
                       onClick={onStartLavaFloor}
@@ -510,6 +689,34 @@ export function TeacherCommandBar({
                 </div>
               </div>
 
+              {onSetWeather && (
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-300">
+                    Thời tiết Động Toàn Thành Phố:
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {WEATHER_OPTIONS.map((w) => {
+                      const active = (roomState.weather ?? "clear") === w.id;
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => onSetWeather(w.id)}
+                          title={w.desc}
+                          className={`rounded-lg border px-1.5 py-1 text-left text-[10px] font-bold transition ${
+                            active
+                              ? "border-amber-300 bg-amber-500/25 text-white"
+                              : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                          }`}
+                        >
+                          {w.emoji} {w.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <Button
                 size="sm"
                 onClick={onStartPhotoBooth}
@@ -521,6 +728,20 @@ export function TeacherCommandBar({
                   ? `Đang đếm ngược ${roomState.photoBoothCountdown}...`
                   : "📸 Chụp ảnh Kỷ niệm Lớp 3D (PNG)"}
               </Button>
+
+              {onStartFlycamTour && (
+                <Button
+                  size="sm"
+                  disabled={isRecordingFlycam}
+                  onClick={onStartFlycamTour}
+                  className="w-full gap-1.5 bg-gradient-to-r from-rose-500 via-fuchsia-600 to-cyan-600 font-bold text-white hover:brightness-110"
+                >
+                  <Video className="size-4" />
+                  {isRecordingFlycam
+                    ? "🎥 Flycam đang bay quay phim..."
+                    : "🎥 Quay Video Flycam Kỷ Yếu (.webm)"}
+                </Button>
+              )}
               <p className="flex items-center gap-1 text-[10px] text-slate-400">
                 <Sparkles className="size-3 shrink-0 text-amber-300" />
                 Tự xếp cả lớp vào phông nền kỷ niệm, đếm ngược 3–2–1 và tải ảnh PNG gửi Zalo!

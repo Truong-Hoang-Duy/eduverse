@@ -1,11 +1,24 @@
 "use client";
 
 import { Stars } from "@react-three/drei";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  memo,
+  type MutableRefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import * as THREE from "three";
 
 import type { ArcadeMachineId } from "@/lib/classroom3d/arcade-machines";
-import type { CityDoorId } from "@/lib/classroom3d/city-life";
+import type { CityFleetCraftId } from "@/lib/classroom3d/city-fleet";
+import type { GrabbablePropEntity } from "@/lib/classroom3d/city-grabbables";
+import {
+  createInitialCityShuttles,
+  type CityDoorId,
+  type CityShuttleState,
+} from "@/lib/classroom3d/city-life";
 import { DESK_STATION_BY_ID } from "@/lib/classroom3d/desk-stations";
 import { get3DThemePalette } from "@/lib/classroom3d/emotes";
 import { getGraphicsPresetConfig } from "@/lib/classroom3d/graphics-preset";
@@ -14,6 +27,7 @@ import {
   type ClassroomLayout,
 } from "@/lib/classroom3d/layout";
 import type {
+  CityVenueHubId,
   ClassroomProjectItem,
   ExpoBoothSlot,
   GraphicsQuality,
@@ -492,9 +506,16 @@ export interface ClassroomEnvironmentProps {
   lofiPlaying: boolean;
   shadowsEnabled: boolean;
   graphicsQuality?: GraphicsQuality;
+  isUnderwaterView?: boolean;
   arcadeChampionLabel?: string | null;
   openDoors?: Partial<Record<CityDoorId, boolean>>;
   collectedCrystals?: string[];
+  shuttlesRef?: MutableRefObject<CityShuttleState[]>;
+  npcPositionsRef?: MutableRefObject<{ id: string; x: number; z: number }[]>;
+  selfPosRef?: MutableRefObject<{ x: number; y: number; z: number }>;
+  grabbableProps?: GrabbablePropEntity[];
+  grabbablesRef?: MutableRefObject<GrabbablePropEntity[]>;
+  draggingPropIdRef?: MutableRefObject<string | null>;
   onFloorClick: (point: THREE.Vector3) => void;
   onOpenProject: (projectId: string) => void;
   onOpenWhiteboard: () => void;
@@ -517,9 +538,19 @@ export interface ClassroomEnvironmentProps {
   onToggleDoor?: (doorId: CityDoorId) => void;
   onTalkNpc?: (npcId: string) => void;
   onTakeBusStop?: (stopId: string) => void;
+  onBoardShuttle?: (shuttleId: string) => void;
+  onGrabProp?: (propId: string) => void;
+  onFinishMouseDragProp?: (propId: string, x: number, y: number, z: number) => void;
+  onOpenVenueHub?: (venueId: CityVenueHubId) => void;
+  onBoardCraft?: (craftId: CityFleetCraftId) => void;
 }
 
-export function ClassroomEnvironment({
+const EMPTY_OPEN_DOORS: Partial<Record<CityDoorId, boolean>> = {};
+const EMPTY_CRYSTALS: string[] = [];
+const EMPTY_GRABBABLES: GrabbablePropEntity[] = [];
+const NOOP = () => {};
+
+export const ClassroomEnvironment = memo(function ClassroomEnvironment({
   zone,
   classCode,
   courseCode,
@@ -538,10 +569,17 @@ export function ClassroomEnvironment({
   soccerBall,
   lofiPlaying,
   shadowsEnabled,
-  graphicsQuality = "ultra",
+  graphicsQuality = "balanced",
+  isUnderwaterView = false,
   arcadeChampionLabel,
-  openDoors = {},
-  collectedCrystals = [],
+  openDoors = EMPTY_OPEN_DOORS,
+  collectedCrystals = EMPTY_CRYSTALS,
+  shuttlesRef,
+  npcPositionsRef,
+  selfPosRef,
+  grabbableProps = EMPTY_GRABBABLES,
+  grabbablesRef,
+  draggingPropIdRef,
   onFloorClick,
   onOpenProject,
   onOpenWhiteboard,
@@ -561,10 +599,24 @@ export function ClassroomEnvironment({
   onIceCreamCart,
   onPoolBar,
   onOpenSoccerBoard,
-  onToggleDoor = () => {},
-  onTalkNpc = () => {},
-  onTakeBusStop = () => {},
+  onToggleDoor = NOOP,
+  onTalkNpc = NOOP,
+  onTakeBusStop = NOOP,
+  onBoardShuttle = NOOP,
+  onGrabProp = NOOP,
+  onFinishMouseDragProp = NOOP,
+  onOpenVenueHub = NOOP,
+  onBoardCraft = NOOP,
 }: ClassroomEnvironmentProps) {
+  const fallbackShuttlesRef = useRef<CityShuttleState[]>(createInitialCityShuttles());
+  const fallbackNpcPosRef = useRef<{ id: string; x: number; z: number }[]>([]);
+  const fallbackSelfPosRef = useRef<{ x: number; y: number; z: number }>({
+    x: 0,
+    y: 0,
+    z: 0,
+  });
+  const fallbackGrabbablesRef = useRef<GrabbablePropEntity[]>([]);
+  const fallbackDraggingPropRef = useRef<string | null>(null);
   const effectiveMapTheme: MapThemeId =
     zone === "arena" ? "space_station" : mapTheme;
 
@@ -696,6 +748,42 @@ export function ClassroomEnvironment({
     };
   }, [gfxPreset.enablePbrMaterials]);
 
+  const renderInstancedDesks = useCallback(
+    (desks: ClassroomLayout["desks"]) => (
+      <InstancedDesks
+        desks={desks}
+        mapTheme={mapTheme}
+        castShadow={shadowsEnabled}
+        onClickDeskMonitor={onOpenDeskIde}
+      />
+    ),
+    [mapTheme, onOpenDeskIde, shadowsEnabled]
+  );
+
+  const renderExpoBooth = useCallback(
+    (booth: ExpoBoothSlot) => (
+      <ExpoBooth3D
+        key={booth.id}
+        booth={booth}
+        accentHex={palette.accentHex}
+        onOpenProject={onOpenProject}
+      />
+    ),
+    [onOpenProject, palette.accentHex]
+  );
+
+  const renderWhiteboardAt = useCallback(
+    (wx: number, wy: number, wz: number) => (
+      <SharedWhiteboard3D
+        strokes={whiteboardStrokes}
+        classCode={classCode}
+        onOpenWhiteboard={onOpenWhiteboard}
+        positionOverride={[wx, wy, wz]}
+      />
+    ),
+    [classCode, onOpenWhiteboard, whiteboardStrokes]
+  );
+
   return (
     <group>
       {/* TOÀN CẢNH QUẦN ĐẢO, ĐƯỜNG CHÂN TRỜI ĐÔ THỊ BIỂN VICE & BẦU TRỜI GLSL 360°! */}
@@ -706,6 +794,8 @@ export function ClassroomEnvironment({
         fogHex={palette.fogHex}
         timeOfDay={timeOfDay}
         graphicsQuality={graphicsQuality}
+        isUnderwaterView={isUnderwaterView}
+        onOceanClick={zone === "city" ? onFloorClick : undefined}
       />
 
       {/* Hệ thống đèn PBR 3 điểm + Rim Golden Bounce chuẩn điện ảnh */}
@@ -723,10 +813,10 @@ export function ClassroomEnvironment({
         shadow-mapSize-height={gfxPreset.shadowMapSize}
         shadow-bias={-0.0014}
         shadow-normalBias={0.05}
-        shadow-camera-left={zone === "city" ? -56 : -22}
-        shadow-camera-right={zone === "city" ? 56 : 22}
-        shadow-camera-top={zone === "city" ? 48 : 22}
-        shadow-camera-bottom={zone === "city" ? -48 : -22}
+        shadow-camera-left={zone === "city" ? -116 : -22}
+        shadow-camera-right={zone === "city" ? 116 : 22}
+        shadow-camera-top={zone === "city" ? 94 : 22}
+        shadow-camera-bottom={zone === "city" ? -94 : -22}
       />
       <directionalLight
         position={[-14, 10, -12]}
@@ -747,6 +837,7 @@ export function ClassroomEnvironment({
         <CodeLumaCity3D
           layout={layout}
           mapTheme={mapTheme}
+          timeOfDay={timeOfDay}
           shadowsEnabled={shadowsEnabled}
           oakFloorTex={oakFloorTex}
           tvTexture={tvTexture}
@@ -758,30 +849,15 @@ export function ClassroomEnvironment({
           arcadeChampionLabel={arcadeChampionLabel}
           openDoors={openDoors}
           collectedCrystals={collectedCrystals}
-          renderInstancedDesks={(desks) => (
-            <InstancedDesks
-              desks={desks}
-              mapTheme={mapTheme}
-              castShadow={shadowsEnabled}
-              onClickDeskMonitor={onOpenDeskIde}
-            />
-          )}
-          renderExpoBooth={(booth) => (
-            <ExpoBooth3D
-              key={booth.id}
-              booth={booth}
-              accentHex={palette.accentHex}
-              onOpenProject={onOpenProject}
-            />
-          )}
-          renderWhiteboardAt={(wx, wy, wz) => (
-            <SharedWhiteboard3D
-              strokes={whiteboardStrokes}
-              classCode={classCode}
-              onOpenWhiteboard={onOpenWhiteboard}
-              positionOverride={[wx, wy, wz]}
-            />
-          )}
+          shuttlesRef={shuttlesRef ?? fallbackShuttlesRef}
+          npcPositionsRef={npcPositionsRef ?? fallbackNpcPosRef}
+          selfPosRef={selfPosRef ?? fallbackSelfPosRef}
+          grabbableProps={grabbableProps}
+          grabbablesRef={grabbablesRef ?? fallbackGrabbablesRef}
+          draggingPropIdRef={draggingPropIdRef ?? fallbackDraggingPropRef}
+          renderInstancedDesks={renderInstancedDesks}
+          renderExpoBooth={renderExpoBooth}
+          renderWhiteboardAt={renderWhiteboardAt}
           onFloorClick={onFloorClick}
           onVendingDrink={onVendingDrink}
           onBookshelfTip={onBookshelfTip}
@@ -801,6 +877,11 @@ export function ClassroomEnvironment({
           onToggleDoor={onToggleDoor}
           onTalkNpc={onTalkNpc}
           onTakeBusStop={onTakeBusStop}
+          onBoardShuttle={onBoardShuttle}
+          onGrabProp={onGrabProp}
+          onFinishMouseDragProp={onFinishMouseDragProp}
+          onOpenVenueHub={onOpenVenueHub}
+          onBoardCraft={onBoardCraft}
         />
       ) : (
         <FloatingDioramaDeck
@@ -853,4 +934,4 @@ export function ClassroomEnvironment({
       )}
     </group>
   );
-}
+});

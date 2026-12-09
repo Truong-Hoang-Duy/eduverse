@@ -36,14 +36,24 @@ const CONTROL_ROWS: { keys: string[]; title: string; desc: string }[] = [
     desc: "Mở/đóng 6 cánh cửa tòa nhà 3D, trò chuyện & giải đố lập trình nhận Xu với Người đi bộ NPC, bắt Xe buýt nhanh hoặc mở 16 máy tính & 8 máy thùng Arcade!",
   },
   {
-    keys: ["Q", "V", "M"],
-    title: "Hộ chiếu Nhiệm vụ · Gara 4 Xe Đô Thị · Bản đồ",
-    desc: "Phím Q mở 6 Nhiệm vụ Thành phố & Gara 4 phương tiện (Hoverboard, E-Scooter, Xe Mui Trần, Siêu Xe Cyber 50 Xu). Phím V gọi/cất xe. Phím M bật/tắt Radar.",
+    keys: ["G", "R", "Chuột"],
+    title: "Cầm nắm · Ném bắt cùng bạn bè · Úp rổ 3D",
+    desc: "Click vào đồ vật hoặc nhấn G để cầm; nhấn R hoặc Shift+Click để ném parabol chuyền cho bạn cùng lớp bắt dính trên không (Combo Catch) hoặc ném bóng rổ vào rổ 3D ngoài sân!",
+  },
+  {
+    keys: ["X"],
+    title: "Lặn Biển Sâu Scuba & Khám Phá 6 Quần Xã Đáy Đại Dương",
+    desc: "Đi bộ từ Bãi Cát Vàng bờ Nam xuống nước (hoặc khi đang đi tàu ngoài khơi) rồi nhấn phím X để mặc Đồ Lặn Scuba lặn xuống đáy biển (-8.6m): ngắm Vườn San Hô, Đền Cổ Atlantis, Tàu Đắm Galleon, Cá Voi Xanh 9m, Rừng Sứa Pha Lê & thu thập 8 Cổ Vật!",
+  },
+  {
+    keys: ["B", "V", "E", "M"],
+    title: "13 Phương Tiện (Tàu Ngầm Nautilus · Du Thuyền · Xe Đua F1) & Bản Đồ",
+    desc: "Nhấn B chọn 13 phương tiện gồm cả Tàu Ngầm Kính Cầu Nautilus lặn đáy biển chở được 2 bạn đi chung! Đứng cạnh xe/tàu của bạn nhấn E để ngồi ghế phụ; lái ra biển câu cá & khám phá 3 Đảo Kho Báu!",
   },
   {
     keys: ["F"],
     title: "Sút Bóng Mạnh / Bắn Tia Luma / Bom Sơn",
-    desc: "Sút bóng căng từ xa trên Sân Đá Banh 3-5-7, bắn tia Luma đánh Trùm Mega Bug, ném Bom Sơn (Splatoon) hoặc cản địch cầm cờ.",
+    desc: "Sút bóng căng từ xa trên Sân Bóng Đá, bắn tia Luma đánh Trùm Mega Bug, ném Bom Sơn (Splatoon) hoặc cản địch cầm cờ.",
   },
   {
     keys: ["1", "–", "9"],
@@ -51,9 +61,9 @@ const CONTROL_ROWS: { keys: string[]; title: string; desc: string }[] = [
     desc: "Giơ tay hỏi bài (1), Xong bài (2), Vỗ tay (3), Pháo hoa (4), Nhảy (5), Thả tim (6), Trà sữa (7), Debug (8), Coder (9).",
   },
   {
-    keys: ["C", "Cuộn"],
-    title: "Góc nhìn Camera & Zoom",
-    desc: "Phím C đổi giữa Isometric (mặc định) ↔ Góc thứ 3 (kéo chuột xoay 360°) ↔ Góc thứ 1. Cuộn chuột để phóng to/thu nhỏ.",
+    keys: ["C", "[", "]", "Cuộn"],
+    title: "Khóa Isometric 60 FPS & Xoay nhanh 4 góc 90°",
+    desc: "Bấm phím C (hoặc [ / ] và cụm nút 90° dưới Mini-Map) để xoay nhanh 4 hướng Bắc · Đông · Nam · Tây mượt mà kiểu Play Together. Cuộn chuột để Zoom xa/gần; chuột trái chuyên dùng để đi & cầm đồ.",
   },
   {
     keys: ["Enter", "H"],
@@ -97,11 +107,29 @@ const ROOM_CARDS = [
     ],
   },
   {
-    title: "⚽ Sân Bóng Đá 3-5-7",
+    title: "⚽ Sân Vận Động Bóng Đá",
     color: "border-lime-400/40 bg-lime-500/12",
     items: [
-      "Sân cỏ sọc chuyên nghiệp có **khán đài, 4 trụ đèn pha Stadium & bảng tỉ số điện tử** — chạy dẫn bóng hoặc bấm **[F] Sút bóng căng** từ xa ghi bàn!",
-      "Tương tác **Bảng Đá Banh 3-5-7** (hoặc ghế Khu Kỹ Thuật) để thi **Sút Phạt góc 3đ · 5đ · 7đ đấu Thủ môn AI** và chia kèo **Sân 3v3 · 5v5 · 7v7**.",
+      "Sân cỏ sọc chuyên nghiệp có **khán đài, 4 trụ đèn pha Stadium & bảng tỉ số trực tiếp** — chạy dẫn bóng hoặc bấm **[F] Sút bóng căng** từ xa ghi bàn (1 quả vào gôn = 1 bàn thắng)!",
+      "Tương tác **Bàn Chiến Thuật Sân Bóng** để đá giao hữu trực tiếp hoặc thi **Sút Luân Lưu 11m** 5 lượt với Thủ môn AI.",
+    ],
+  },
+  {
+    title: "🏀 Khu Liên Hợp Thể Thao · Go-Kart · Bóng Chuyền Biển",
+    color: "border-orange-400/40 bg-orange-500/12",
+    items: [
+      "**Sân Bóng Rổ Đường Phố 3x3 (NBA Street):** thi ném rổ parabol 3 điểm & Swish không chạm vành.",
+      "**Sân Đôi Cầu Lông & Pickleball + Sân Bóng Chuyền Bãi Biển:** thi đấu phản xạ đối kháng qua lưới.",
+      "**Đường Đua Go-Kart F1 & Lòng Chảo Skatepark:** có dải tăng tốc Turbo 3D thật trên mặt đường để phóng xe **[V]** và đua bấm giờ Time-Trial!",
+    ],
+  },
+  {
+    title: "🎡 Công Viên Carnival · Phố Đêm Ẩm Thực · Đài Thiên Văn",
+    color: "border-pink-400/40 bg-pink-500/12",
+    items: [
+      "**Công viên Carnival:** Vòng quay Ngựa gỗ Carousel 3D, Đấu trường Xe Điện Đụng Neon và **3 Bạt Nhún Trampoline** bật tung lên không trung!",
+      "**Phố Đêm Ẩm Thực Đèn Lồng & Bến Du Thuyền:** 4 quầy món ngon (Takoyaki, Trà chanh giã tay, BBQ, Chè) cầm trực tiếp trên tay nhân vật.",
+      "**Đài Thiên Văn Vũ Trụ & Đồi Lửa Trại:** xoay kính viễn vọng ngắm 6 Thiên thể Hệ Mặt Trời, ngồi khúc gỗ lửa trại và dạo bàn cờ khổng lồ.",
     ],
   },
   {
@@ -195,6 +223,16 @@ const GAME_CARDS = [
     badge: "TỐC ĐỘ",
     title: "💎 Đua Săn Ngọc & Sao Bay Cao (60s)",
     desc: "Nhặt Lam Ngọc (+10đ), đạp Bệ Phóng lấy Sao Vàng trên cao (+30đ), ăn Ngọc Nam Châm + Turbo và giữ chuỗi Combo tới x4!",
+  },
+  {
+    badge: "MỚI · OBBI",
+    title: "🌉 Cầu Kính Thuật Toán & 🛠️ Giải Cứu Trạm Server",
+    desc: "Nhảy qua 6 bậc Cầu Kính đôi chọn biểu thức code đúng để tới Đích Vàng, hoặc cả lớp hợp sức chạy vá 4 Tủ Server đang bốc khói trước khi quá nhiệt!",
+  },
+  {
+    badge: "MỚI · THẾ GIỚI",
+    title: "🚁 Code Python Bay Drone 3D · 🎵 Ban Nhạc · 🎣 Câu Cá & 🐛 Săn Bug",
+    desc: "Viết code Python trong VS Code điều khiển Drone 3D bay vẽ hình trên bầu trời, hòa tấu 4 nhạc cụ 120 BPM ở Sân khấu Biển, câu 12 loài cá lập trình & thu phục 10 Quái vật Bug vào sổ BugDex!",
   },
   {
     badge: "ÔN BÀI",

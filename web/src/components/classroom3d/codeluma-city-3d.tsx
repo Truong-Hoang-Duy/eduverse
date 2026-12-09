@@ -1,10 +1,12 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, type MutableRefObject, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import type { ArcadeMachineId } from "@/lib/classroom3d/arcade-machines";
+import type { CityFleetCraftId } from "@/lib/classroom3d/city-fleet";
+import type { GrabbablePropEntity } from "@/lib/classroom3d/city-grabbables";
 import {
   CITY_BUS_STOPS,
   CITY_DOORS,
@@ -14,6 +16,7 @@ import {
   getIntersectionTrafficState,
   type CityDoorDef,
   type CityDoorId,
+  type CityShuttleState,
 } from "@/lib/classroom3d/city-life";
 import {
   CITY_LANDMARKS,
@@ -22,14 +25,19 @@ import {
   type ClassroomLayout,
 } from "@/lib/classroom3d/layout";
 import type {
+  CityVenueHubId,
   ExpoBoothSlot,
   MapThemeId,
   SoccerBallState,
+  TimeOfDay,
   WhiteboardStroke,
 } from "@/lib/classroom3d/types";
 
 import { ArcadeRoom3D } from "./arcade-room-3d";
 import { AvatarCharacterMesh } from "./avatar-3d";
+import { CityCoastline3D } from "./city-coastline-3d";
+import { CityGrabbablesLayer3D } from "./city-grabbables-3d";
+import { CityOuterDistricts3D } from "./city-outer-districts-3d";
 import {
   JapaneseVendingMachine3D,
   LiveWallClock3D,
@@ -43,6 +51,7 @@ import { RealisticPalmTree3D } from "./world-panorama-3d";
 export interface CodeLumaCity3DProps {
   layout: ClassroomLayout;
   mapTheme: MapThemeId;
+  timeOfDay?: TimeOfDay;
   shadowsEnabled: boolean;
   oakFloorTex?: THREE.Texture | null;
   tvTexture: THREE.Texture;
@@ -54,6 +63,12 @@ export interface CodeLumaCity3DProps {
   arcadeChampionLabel?: string | null;
   openDoors: Partial<Record<CityDoorId, boolean>>;
   collectedCrystals: string[];
+  shuttlesRef: MutableRefObject<CityShuttleState[]>;
+  npcPositionsRef: MutableRefObject<{ id: string; x: number; z: number }[]>;
+  selfPosRef: MutableRefObject<{ x: number; y: number; z: number }>;
+  grabbableProps: GrabbablePropEntity[];
+  grabbablesRef: MutableRefObject<GrabbablePropEntity[]>;
+  draggingPropIdRef: MutableRefObject<string | null>;
   renderInstancedDesks: (desks: ClassroomLayout["desks"]) => React.ReactNode;
   renderExpoBooth: (booth: ExpoBoothSlot) => React.ReactNode;
   renderWhiteboardAt: (x: number, y: number, z: number) => React.ReactNode;
@@ -76,6 +91,11 @@ export interface CodeLumaCity3DProps {
   onToggleDoor: (doorId: CityDoorId) => void;
   onTalkNpc: (npcId: string) => void;
   onTakeBusStop: (stopId: string) => void;
+  onBoardShuttle: (shuttleId: string) => void;
+  onGrabProp: (propId: string) => void;
+  onFinishMouseDragProp: (propId: string, x: number, y: number, z: number) => void;
+  onOpenVenueHub?: (venueId: CityVenueHubId) => void;
+  onBoardCraft?: (craftId: CityFleetCraftId) => void;
 }
 
 /**
@@ -107,15 +127,29 @@ function ArchitecturalGlassWall({
 
   return (
     <group position={[x, 0, z]} rotation={[0, rotY, 0]}>
-      {/* Chân tường gạch/đá thấp 0.72m */}
-      <mesh position={[0, 0.36, 0]}>
-        <boxGeometry args={[length, 0.72, 0.24]} />
-        <meshStandardMaterial color={baseColor} roughness={0.72} />
+      {/* Phào đá chân tường (Granite Skirting Baseboard) chống thấm thực tế */}
+      <mesh position={[0, 0.09, 0]}>
+        <boxGeometry args={[length + 0.04, 0.18, 0.34]} />
+        <meshStandardMaterial color="#94A3B8" roughness={0.62} />
       </mesh>
-      {/* Dầm viền mái kiến trúc phía trên */}
-      <mesh position={[0, height - 0.14, 0]}>
-        <boxGeometry args={[length + 0.08, 0.28, 0.28]} />
-        <meshStandardMaterial color={trimColor} roughness={0.55} />
+      {/* Chân tường gạch/đá thấp 0.76m + Nẹp bậu cửa sổ gỗ sồi */}
+      <mesh position={[0, 0.44, 0]}>
+        <boxGeometry args={[length, 0.62, 0.28]} />
+        <meshStandardMaterial color={baseColor} roughness={0.7} />
+      </mesh>
+      <mesh position={[0, 0.78, 0]}>
+        <boxGeometry args={[length + 0.06, 0.08, 0.34]} />
+        <meshStandardMaterial color={trimColor} roughness={0.48} />
+      </mesh>
+      {/* Thanh đố ngang ô thoáng kính phía trên (Window Transom Bar) */}
+      <mesh position={[0, height - 0.68, 0]}>
+        <boxGeometry args={[length - 0.1, 0.07, 0.24]} />
+        <meshStandardMaterial color={trimColor} roughness={0.5} />
+      </mesh>
+      {/* Dầm viền mái đua kiến trúc phía trên */}
+      <mesh position={[0, height - 0.12, 0]}>
+        <boxGeometry args={[length + 0.14, 0.32, 0.42]} />
+        <meshStandardMaterial color={trimColor} roughness={0.52} />
       </mesh>
       {/* Các cột đố kính chia ô mặt tiền */}
       {Array.from({ length: mullionCount }, (_, idx) => {
@@ -123,21 +157,21 @@ function ArchitecturalGlassWall({
         const mx = -length / 2 + ratio * length;
         return (
           <mesh key={idx} position={[mx, height / 2, 0]}>
-            <boxGeometry args={[0.16, height, 0.26]} />
-            <meshStandardMaterial color={trimColor} roughness={0.52} />
+            <boxGeometry args={[0.18, height, 0.3]} />
+            <meshStandardMaterial color={trimColor} roughness={0.5} />
           </mesh>
         );
       })}
       {/* Kính kiến trúc trong suốt (depthWrite=false chống z-fighting tuyệt đối!) */}
-      <mesh position={[0, 0.72 + glassH / 2, 0]}>
+      <mesh position={[0, 0.78 + glassH / 2, 0]}>
         <boxGeometry args={[Math.max(0.2, length - 0.18), glassH, 0.06]} />
         <meshStandardMaterial
           color={glassColor}
           transparent
-          opacity={0.18}
+          opacity={0.2}
           depthWrite={false}
           roughness={0.12}
-          metalness={0.1}
+          metalness={0.12}
         />
       </mesh>
     </group>
@@ -334,18 +368,21 @@ function InteractiveCityDoor3D({
  */
 function CityTrafficAndShuttles3D({
   shadowsEnabled,
+  shuttlesRef,
+  onBoardShuttle,
 }: {
   shadowsEnabled: boolean;
+  shuttlesRef: MutableRefObject<CityShuttleState[]>;
+  onBoardShuttle: (shuttleId: string) => void;
 }) {
   const ewBulbRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const nsBulbRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const shuttleEastRef = useRef<THREE.Group>(null);
   const shuttleWestRef = useRef<THREE.Group>(null);
-  const shuttleEastXRef = useRef(-36.0);
-  const shuttleWestXRef = useRef(36.0);
+  const brakeEastRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const brakeWestRefs = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
 
-  useFrame(({ clock }, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
+  useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const signal = getIntersectionTrafficState(t);
 
@@ -366,34 +403,34 @@ function CityTrafficAndShuttles3D({
     applySignal(ewBulbRefs.current, signal.eastWest);
     applySignal(nsBulbRefs.current, signal.northSouth);
 
-    // Xe điện Shuttle 1: Chạy hướng Tây -> Đông trên làn z = 2.15, dừng trước vạch Zebra x = -9.6 khi Đỏ/Vàng
-    let x1 = shuttleEastXRef.current;
-    const mustStopEast = signal.eastWest !== "green" && x1 >= -13.5 && x1 <= -9.3;
-    if (!mustStopEast) {
-      x1 += 6.4 * dt;
-      if (x1 > 51.5) x1 = -51.5;
-      shuttleEastXRef.current = x1;
+    const [s0, s1] = shuttlesRef.current;
+    if (s0 && shuttleEastRef.current) {
+      shuttleEastRef.current.position.set(s0.x, 0.04, s0.z);
+      brakeEastRefs.current.forEach((m) =>
+        m?.color.set(s0.isBraking ? "#FF1744" : "#7F1D1D")
+      );
     }
-    if (shuttleEastRef.current) {
-      shuttleEastRef.current.position.set(x1, 0.04, 2.15);
-    }
-
-    // Xe điện Shuttle 2: Chạy hướng Đông -> Tây trên làn z = -2.15, dừng trước vạch Zebra x = +9.6 khi Đỏ/Vàng
-    let x2 = shuttleWestXRef.current;
-    const mustStopWest = signal.eastWest !== "green" && x2 <= 13.5 && x2 >= 9.3;
-    if (!mustStopWest) {
-      x2 -= 6.1 * dt;
-      if (x2 < -51.5) x2 = 51.5;
-      shuttleWestXRef.current = x2;
-    }
-    if (shuttleWestRef.current) {
-      shuttleWestRef.current.position.set(x2, 0.04, -2.15);
+    if (s1 && shuttleWestRef.current) {
+      shuttleWestRef.current.position.set(s1.x, 0.04, s1.z);
+      brakeWestRefs.current.forEach((m) =>
+        m?.color.set(s1.isBraking ? "#FF1744" : "#7F1D1D")
+      );
     }
   });
 
-  const renderShuttleBody = (accentHex: string, routeText: string) => (
-    <group>
-      {/* Thân xe điện bo gọn hiện đại */}
+  const renderShuttleBody = (
+    shuttleId: string,
+    accentHex: string,
+    routeText: string,
+    brakeRefs: MutableRefObject<(THREE.MeshBasicMaterial | null)[]>
+  ) => (
+    <group
+      onClick={(e) => {
+        e.stopPropagation();
+        onBoardShuttle(shuttleId);
+      }}
+    >
+      {/* Thân xe điện bo gọn hiện đại có va chạm thật */}
       <mesh position={[0, 0.72, 0]} castShadow={shadowsEnabled}>
         <boxGeometry args={[3.5, 1.08, 1.56]} />
         <meshStandardMaterial color="#F8FAFC" roughness={0.32} metalness={0.12} />
@@ -412,7 +449,7 @@ function CityTrafficAndShuttles3D({
         <boxGeometry args={[2.95, 0.1, 1.46]} />
         <meshStandardMaterial color="#FFFFFF" roughness={0.4} />
       </mesh>
-      {/* Đèn pha trước & đèn hậu */}
+      {/* Đèn pha trước & đèn phanh hậu sáng đỏ khi nhường người đi bộ / dừng đèn đỏ */}
       {[-0.55, 0.55].map((wz, wi) => (
         <group key={wi}>
           <mesh position={[1.77, 0.52, wz]}>
@@ -420,8 +457,13 @@ function CityTrafficAndShuttles3D({
             <meshBasicMaterial color="#FEF08A" />
           </mesh>
           <mesh position={[-1.77, 0.52, wz]}>
-            <boxGeometry args={[0.05, 0.14, 0.24]} />
-            <meshBasicMaterial color="#EF4444" />
+            <boxGeometry args={[0.06, 0.16, 0.28]} />
+            <meshBasicMaterial
+              ref={(el) => {
+                brakeRefs.current[wi] = el;
+              }}
+              color="#EF4444"
+            />
           </mesh>
         </group>
       ))}
@@ -438,12 +480,12 @@ function CityTrafficAndShuttles3D({
         </mesh>
       ))}
       <SpritePillLabel
-        position={[0, 1.88, 0]}
+        position={[0, 1.92, 0]}
         text={routeText}
-        subtext="Tự dừng đèn đỏ ngã tư"
+        subtext="Tự nhường người đi bộ · [E] Lên xe"
         borderHex={accentHex}
-        scaleX={2.35}
-        scaleY={0.5}
+        scaleX={2.85}
+        scaleY={0.52}
       />
     </group>
   );
@@ -508,36 +550,68 @@ function CityTrafficAndShuttles3D({
 
       {/* 2 Xe Điện Tự Hành Campus */}
       <group ref={shuttleEastRef} position={[-36, 0.04, 2.15]}>
-        {renderShuttleBody("#10B981", "🚌 Shuttle Tuyến Biển")}
+        {renderShuttleBody(
+          "shuttle-beach",
+          "#10B981",
+          "🚌 Xe Điện Tuyến Biển",
+          brakeEastRefs
+        )}
       </group>
       <group
         ref={shuttleWestRef}
         position={[36, 0.04, -2.15]}
         rotation={[0, Math.PI, 0]}
       >
-        {renderShuttleBody("#0EA5E9", "🚌 Shuttle Tuyến Học Viện")}
+        {renderShuttleBody(
+          "shuttle-academy",
+          "#0EA5E9",
+          "🚌 Xe Điện Tuyến Học Viện",
+          brakeWestRefs
+        )}
       </group>
     </group>
   );
 }
 
-/** 🚶‍♂️ Hệ thống 10 Người Đi Bộ NPC 3D dạo phố & đố vui kiến thức lập trình nhận Xu! */
+/** 🚶‍♂️ Hệ thống 10 Người Đi Bộ NPC 3D dạo phố (biết dừng lại nhường/chào khi người chơi đứng trước mặt!) */
 function CityPedestrians3D({
+  npcPositionsRef,
+  selfPosRef,
   onTalkNpc,
 }: {
+  npcPositionsRef: MutableRefObject<{ id: string; x: number; z: number }[]>;
+  selfPosRef: MutableRefObject<{ x: number; y: number; z: number }>;
   onTalkNpc: (npcId: string) => void;
 }) {
   const npcRefs = useRef<(THREE.Group | null)[]>([]);
+  const npcTimesRef = useRef<number[]>(CITY_NPC_PEDESTRIANS.map(() => 0));
 
-  useFrame(({ clock }) => {
-    const t = clock.getElapsedTime();
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const selfPos = selfPosRef.current;
+    const liveList: { id: string; x: number; z: number }[] = [];
+
     CITY_NPC_PEDESTRIANS.forEach((npc, idx) => {
       const grp = npcRefs.current[idx];
+      const curTr = computeNpcTransformAtTime(npc, npcTimesRef.current[idx]);
+      const distToSelf = Math.hypot(selfPos.x - curTr.x, selfPos.z - curTr.z);
+      const isPlayerRightInFront = selfPos.y < 1.3 && distToSelf < 1.48;
+
+      if (!isPlayerRightInFront) {
+        npcTimesRef.current[idx] += dt;
+      }
+
+      const tr = computeNpcTransformAtTime(npc, npcTimesRef.current[idx]);
+      liveList.push({ id: npc.id, x: tr.x, z: tr.z });
+
       if (!grp) return;
-      const tr = computeNpcTransformAtTime(npc, t);
       grp.position.set(tr.x, 0.04, tr.z);
-      grp.rotation.y = tr.yaw;
+      grp.rotation.y = isPlayerRightInFront
+        ? Math.atan2(selfPos.x - tr.x, selfPos.z - tr.z)
+        : tr.yaw;
     });
+
+    npcPositionsRef.current = liveList;
   });
 
   return (
@@ -745,8 +819,9 @@ function CityCrystalsBusStopsAndPier3D({
  * Đầy đủ kiến trúc mặt kính Cutaway, 6 Cửa đóng/mở vật lý, 10 Người đi bộ NPC đố vui lập trình,
  * Đèn giao thông 16s điều tiết 2 Xe Điện Tự Hành, 3 Trạm Xe buýt, Cầu cảng biển & 5 Tinh thể Tri thức!
  */
-export function CodeLumaCity3D({
+export const CodeLumaCity3D = memo(function CodeLumaCity3D({
   layout,
+  timeOfDay = "morning",
   shadowsEnabled,
   oakFloorTex,
   tvTexture,
@@ -756,6 +831,12 @@ export function CodeLumaCity3D({
   arcadeChampionLabel,
   openDoors,
   collectedCrystals,
+  shuttlesRef,
+  npcPositionsRef,
+  selfPosRef,
+  grabbableProps,
+  grabbablesRef,
+  draggingPropIdRef,
   renderInstancedDesks,
   renderExpoBooth,
   renderWhiteboardAt,
@@ -778,6 +859,11 @@ export function CodeLumaCity3D({
   onToggleDoor,
   onTalkNpc,
   onTakeBusStop,
+  onBoardShuttle,
+  onGrabProp,
+  onFinishMouseDragProp,
+  onOpenVenueHub,
+  onBoardCraft,
 }: CodeLumaCity3DProps) {
   const fountainJetsRef = useRef<(THREE.Mesh | null)[]>([]);
   const aiCoreRingRef = useRef<THREE.Mesh>(null);
@@ -844,8 +930,11 @@ export function CodeLumaCity3D({
   const poolCx = (CITY_POOL_WATER_BOUNDS.minX + CITY_POOL_WATER_BOUNDS.maxX) / 2;
   const poolCz = (CITY_POOL_WATER_BOUNDS.minZ + CITY_POOL_WATER_BOUNDS.maxZ) / 2;
 
-  const ewDashes = [-48, -42, -36, -30, -24, -18, -12, 12, 18, 24, 30, 36, 42, 48];
-  const nsDashes = [-39, -33, -27, -21, -15, -9];
+  const ewDashes = [
+    -78, -72, -66, -60, -54, -48, -42, -36, -30, -24, -18, -12, 12, 18, 24, 30,
+    36, 42, 48, 54, 60, 66, 72, 78,
+  ];
+  const nsDashes = [-45, -39, -33, -27, -21, -15, -9];
 
   const streetLamps: [number, number][] = [
     [-38, -5.6],
@@ -876,10 +965,10 @@ export function CodeLumaCity3D({
 
   return (
     <group>
-      {/* ===================== 0. NỀN ĐẢO THÀNH PHỐ & ĐẠI LỘ NHỰA ASPHALT (0 Z-FIGHTING!) ===================== */}
-      <mesh position={[0, -0.46, 0]}>
-        <boxGeometry args={[cityW + 1.4, 0.9, cityD + 1.4]} />
-        <meshStandardMaterial color="#4A5A67" roughness={0.75} />
+      {/* ===================== 0. KÈ ĐÁ TRAVERTINE BỜ BIỂN, NỀN ĐẢO THÀNH PHỐ & ĐẠI LỘ NHỰA ASPHALT (0 Z-FIGHTING!) ===================== */}
+      <mesh position={[0, -0.42, 0]}>
+        <boxGeometry args={[cityW + 0.8, 0.82, cityD + 0.8]} />
+        <meshStandardMaterial color="#DFD2BE" roughness={0.68} />
       </mesh>
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
@@ -907,14 +996,14 @@ export function CodeLumaCity3D({
         <meshStandardMaterial color="#E7DEC8" roughness={0.82} />
       </mesh>
       <mesh
-        position={[0, 0.022, -16.5]}
+        position={[0, 0.022, -19.5]}
         rotation={[-Math.PI / 2, 0, 0]}
         onClick={(e) => {
           e.stopPropagation();
           onFloorClick(e.point.clone());
         }}
       >
-        <planeGeometry args={[11.6, 54]} />
+        <planeGeometry args={[11.6, 60]} />
         <meshStandardMaterial color="#E7DEC8" roughness={0.82} />
       </mesh>
 
@@ -931,14 +1020,14 @@ export function CodeLumaCity3D({
         <meshStandardMaterial color="#364152" roughness={0.85} />
       </mesh>
       <mesh
-        position={[0, 0.038, -16.5]}
+        position={[0, 0.038, -19.5]}
         rotation={[-Math.PI / 2, 0, 0]}
         onClick={(e) => {
           e.stopPropagation();
           onFloorClick(e.point.clone());
         }}
       >
-        <planeGeometry args={[8.4, 53.6]} />
+        <planeGeometry args={[8.4, 59.6]} />
         <meshStandardMaterial color="#364152" roughness={0.85} />
       </mesh>
 
@@ -1320,6 +1409,11 @@ export function CodeLumaCity3D({
           <planeGeometry args={[24.2, 20.6]} />
           <meshStandardMaterial color="#1B2E40" roughness={0.68} />
         </mesh>
+        {/* Tường hậu đặc cho Tòa Cyber Arcade (khớp 100% với city-arcade-backwall) */}
+        <mesh position={[21.0, 2.2, -36.4]}>
+          <boxGeometry args={[24.4, 4.4, 0.42]} />
+          <meshStandardMaterial color="#162231" roughness={0.55} />
+        </mesh>
         {/* Mặt kính Kiến trúc Cyber Slate cho Tòa Arcade chừa đúng Cửa trượt `door-arcade` tại x=21, z=-16.2 */}
         <ArchitecturalGlassWall
           x={14.15}
@@ -1516,6 +1610,25 @@ export function CodeLumaCity3D({
           <boxGeometry args={[16.2, 4.6, 0.4]} />
           <meshStandardMaterial color="#1E293B" roughness={0.55} />
         </mesh>
+        {/* Tường kính 2 cánh Tây & Đông cho Sảnh Triển Lãm (khớp 100% wall-expo-west & wall-expo-east) */}
+        <ArchitecturalGlassWall
+          x={35.4}
+          z={-22.6}
+          length={27.6}
+          axis="z"
+          baseColor="#EDE6DA"
+          trimColor="#D97706"
+          glassColor="#FEF3C7"
+        />
+        <ArchitecturalGlassWall
+          x={51.6}
+          z={-22.6}
+          length={27.6}
+          axis="z"
+          baseColor="#EDE6DA"
+          trimColor="#D97706"
+          glassColor="#FEF3C7"
+        />
 
         {/* Sân khấu Demo Day */}
         <mesh position={[43.5, 0.18, -34.2]} castShadow={shadowsEnabled}>
@@ -1746,6 +1859,47 @@ export function CodeLumaCity3D({
           trimColor="#22C55E"
           glassColor="#86EFAC"
         />
+        {/* Hàng rào bao Tây, Đông & Nam Sân Bóng Đá (chừa cổng Nam rộng 4.4m tại x ∈ [-2.2..2.2]) */}
+        <ArchitecturalGlassWall
+          x={-14.8}
+          z={26.0}
+          length={19.2}
+          axis="z"
+          height={1.45}
+          baseColor="#1E293B"
+          trimColor="#22C55E"
+          glassColor="#86EFAC"
+        />
+        <ArchitecturalGlassWall
+          x={14.8}
+          z={26.0}
+          length={19.2}
+          axis="z"
+          height={1.45}
+          baseColor="#1E293B"
+          trimColor="#22C55E"
+          glassColor="#86EFAC"
+        />
+        <ArchitecturalGlassWall
+          x={-8.5}
+          z={35.55}
+          length={12.6}
+          axis="x"
+          height={1.45}
+          baseColor="#1E293B"
+          trimColor="#22C55E"
+          glassColor="#86EFAC"
+        />
+        <ArchitecturalGlassWall
+          x={8.5}
+          z={35.55}
+          length={12.6}
+          axis="x"
+          height={1.45}
+          baseColor="#1E293B"
+          trimColor="#22C55E"
+          glassColor="#86EFAC"
+        />
 
         {/* Vạch vôi trắng sân bóng có polygonOffset chống chớp nháy */}
         <mesh position={[0, 0.055, pitchCz]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -1840,7 +1994,7 @@ export function CodeLumaCity3D({
           );
         })}
 
-        {/* Bàn Chiến Thuật & Bảng Tỉ Số Đá Banh 3-5-7 */}
+        {/* Bàn Chiến Thuật & Bảng Tỉ Số Sân Bóng Đá */}
         <group
           position={[
             CITY_LANDMARKS.soccerBoard.x,
@@ -1859,7 +2013,7 @@ export function CodeLumaCity3D({
           <SpritePillLabel
             position={[0, 2.2, 0]}
             text={`⚽ XANH ${soccerBall.scoreLeft} : ${soccerBall.scoreRight} CAM`}
-            subtext="[E] Sút Phạt 3-5-7 · [F] Sút mạnh"
+            subtext="[E] Bảng Bóng Đá · [F] Sút mạnh"
             borderHex="#22C55E"
             scaleX={3.3}
           />
@@ -1897,15 +2051,37 @@ export function CodeLumaCity3D({
           <meshStandardMaterial color="#F2EAE0" roughness={0.65} />
         </mesh>
 
-        {/* Giàn gỗ Pergola Resort hai bên cổng `door-pool` (x=26.0, z=9.8) */}
-        {[22.2, 29.8].map((px, idx) => (
-          <group key={`perg-${idx}`} position={[px, 0, 9.8]}>
-            <mesh position={[0, 0.55, 0]}>
-              <boxGeometry args={[4.2, 1.1, 0.24]} />
-              <meshStandardMaterial color="#D4A373" roughness={0.65} />
-            </mesh>
-          </group>
-        ))}
+        {/* Bờ Tường Gỗ & Kính Resort bao quanh Khu Hồ Bơi chừa đúng Cổng `door-pool` (x=26.0, z=9.8) */}
+        <ArchitecturalGlassWall
+          x={22.2}
+          z={9.8}
+          length={4.4}
+          axis="x"
+          height={1.65}
+          baseColor="#D4A373"
+          trimColor="#8B5E3C"
+          glassColor="#A5F3FC"
+        />
+        <ArchitecturalGlassWall
+          x={38.2}
+          z={9.8}
+          length={21.2}
+          axis="x"
+          height={1.65}
+          baseColor="#D4A373"
+          trimColor="#8B5E3C"
+          glassColor="#A5F3FC"
+        />
+        <ArchitecturalGlassWall
+          x={20.0}
+          z={23.7}
+          length={27.8}
+          axis="z"
+          height={1.65}
+          baseColor="#D4A373"
+          trimColor="#8B5E3C"
+          glassColor="#A5F3FC"
+        />
 
         {/* Lòng nước Hồ Bơi 4 làn êm dịu */}
         <mesh
@@ -2064,12 +2240,43 @@ export function CodeLumaCity3D({
         />
       ))}
 
-      <CityTrafficAndShuttles3D shadowsEnabled={shadowsEnabled} />
-      <CityPedestrians3D onTalkNpc={onTalkNpc} />
+      <CityTrafficAndShuttles3D
+        shadowsEnabled={shadowsEnabled}
+        shuttlesRef={shuttlesRef}
+        onBoardShuttle={onBoardShuttle}
+      />
+      <CityPedestrians3D
+        npcPositionsRef={npcPositionsRef}
+        selfPosRef={selfPosRef}
+        onTalkNpc={onTalkNpc}
+      />
       <CityCrystalsBusStopsAndPier3D
         collectedCrystals={collectedCrystals}
         shadowsEnabled={shadowsEnabled}
         onTakeBusStop={onTakeBusStop}
+        onFloorClick={onFloorClick}
+      />
+      <CityGrabbablesLayer3D
+        propsList={grabbableProps}
+        grabbablesRef={grabbablesRef}
+        draggingPropIdRef={draggingPropIdRef}
+        onGrabProp={onGrabProp}
+        onFinishMouseDragProp={onFinishMouseDragProp}
+      />
+
+      {onOpenVenueHub && (
+        <CityOuterDistricts3D
+          shadowsEnabled={shadowsEnabled}
+          onFloorClick={onFloorClick}
+          onOpenVenueHub={onOpenVenueHub}
+          onBoardCraft={onBoardCraft}
+        />
+      )}
+
+      {/* Tổ hợp Đường Bờ Biển Địa Trung Hải · Vịnh Bãi Tắm Cát Vàng · Hải Đăng & Chòi Hoàng Hôn 360° */}
+      <CityCoastline3D
+        timeOfDay={timeOfDay}
+        shadowsEnabled={shadowsEnabled}
         onFloorClick={onFloorClick}
       />
 
@@ -2088,4 +2295,4 @@ export function CodeLumaCity3D({
       ))}
     </group>
   );
-}
+});

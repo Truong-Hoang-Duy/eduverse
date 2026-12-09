@@ -16,6 +16,7 @@
 interface NotebookCell {
   cell_type?: string;
   source?: string | string[];
+  input?: string | string[];
   outputs?: NotebookOutput[];
 }
 
@@ -27,24 +28,41 @@ interface NotebookOutput {
   evalue?: string;
 }
 
+interface NotebookWorksheet {
+  cells?: NotebookCell[];
+}
+
 interface NotebookData {
   cells?: NotebookCell[];
+  worksheets?: NotebookWorksheet[];
 }
 
 export function ipynbToText(raw: string): string {
   try {
-    const nb = JSON.parse(raw) as NotebookData;
-    if (!nb || !Array.isArray(nb.cells)) return raw;
+    const cleaned = raw.replace(/^\uFEFF+/, "");
+    const nb = JSON.parse(cleaned) as NotebookData;
+    if (!nb || typeof nb !== "object" || Array.isArray(nb)) return raw;
+
+    let cells: NotebookCell[] | null = null;
+    if (Array.isArray(nb.cells)) {
+      cells = nb.cells;
+    } else if (Array.isArray(nb.worksheets)) {
+      cells = nb.worksheets.flatMap((ws) =>
+        ws && Array.isArray(ws.cells) ? ws.cells : []
+      );
+    }
+    if (!cells) return raw;
 
     const parts: string[] = [];
     let idx = 1;
 
-    for (const cell of nb.cells) {
+    for (const cell of cells) {
       if (!cell || typeof cell !== "object") continue;
       const cellType = cell.cell_type || "code";
-      const source = Array.isArray(cell.source)
-        ? cell.source.join("")
-        : String(cell.source ?? "");
+      const rawSource = cell.source ?? cell.input ?? "";
+      const source = Array.isArray(rawSource)
+        ? rawSource.join("")
+        : String(rawSource);
 
       const trimmedSource = source.trim();
       if (!trimmedSource) {

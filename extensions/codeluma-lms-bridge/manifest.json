@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CodeLuma → MindX LMS Bridge",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Liên kết 2 chiều CodeLuma ↔ MindX LMS: chấm bài tập Mark Submission 1-click & hàng loạt trong RAM (0 lưu DB, tự xóa tạm), điền nhận xét 14 buổi, 9 ĐNL, điểm Checkpoint, kéo lớp Dạy thay và tạo lớp mới ở Buổi 1.",
   "icons": {
     "16": "icons/icon16.png",

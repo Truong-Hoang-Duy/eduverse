@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { TrackIcon } from "@/components/motion/studio-motion";
+import { isRoom3DEnabledForClass } from "@/lib/classroom3d/room-access";
 import { getCourseTrackTheme } from "@/lib/course-theme";
 import { requireRole } from "@/lib/get-profile";
 import { createClient } from "@/lib/supabase/server";
@@ -17,6 +18,7 @@ interface EnrollmentClassRow {
     id: string;
     class_code: string;
     total_sessions: number;
+    teacher_id: string;
     courses: { code: string; name: string } | null;
   } | null;
 }
@@ -40,7 +42,7 @@ export default async function StudentClassLayout({
   const { data } = await supabase
     .from("enrollments")
     .select(
-      "class_id, classes(id, class_code, total_sessions, courses(code, name))"
+      "class_id, classes(id, class_code, total_sessions, teacher_id, courses(code, name))"
     )
     .eq("student_id", profile.id)
     .order("joined_at", { ascending: false });
@@ -55,6 +57,16 @@ export default async function StudentClassLayout({
   }
 
   const cls = currentEnrollment.classes;
+  const { data: teacherAvatarRow } = await supabase
+    .from("user_avatars")
+    .select("config")
+    .eq("user_id", cls.teacher_id)
+    .maybeSingle();
+  const room3DEnabled = isRoom3DEnabledForClass(
+    teacherAvatarRow?.config,
+    classId
+  );
+
   const theme = getCourseTrackTheme(
     cls.courses?.code ?? cls.class_code,
     cls.courses?.name
@@ -117,7 +129,10 @@ export default async function StudentClassLayout({
               </div>
             </div>
 
-            <StudentSectionTabs classId={classId} />
+            <StudentSectionTabs
+              classId={classId}
+              room3DEnabled={room3DEnabled}
+            />
           </div>
         </div>
       </div>

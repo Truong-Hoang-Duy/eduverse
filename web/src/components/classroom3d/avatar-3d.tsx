@@ -1,14 +1,35 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { type MutableRefObject, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { EMOTE_BY_ID } from "@/lib/classroom3d/emotes";
-import type { CityVehicleId } from "@/lib/classroom3d/city-life";
-import type { AvatarConfig, EmoteId, PetId } from "@/lib/classroom3d/types";
+import {
+  GRABBABLE_PROP_META,
+  type GrabbablePropKind,
+} from "@/lib/classroom3d/city-grabbables";
+import type { CityFleetCraftId } from "@/lib/classroom3d/city-fleet";
+import type {
+  AvatarConfig,
+  EmoteId,
+  PetId,
+  PlayerState,
+} from "@/lib/classroom3d/types";
 
+import { GrabbablePropMesh3D } from "./city-grabbables-3d";
+import { FleetCraftMesh3D } from "./fleet-craft-3d";
 import { AvatarOverheadSprite } from "./sprite-label-3d";
+
+export interface AvatarLiveMotionState {
+  isMoving: boolean;
+  isRunning: boolean;
+  isJumping: boolean;
+  isDashing: boolean;
+  isSeated: boolean;
+  isSwimming: boolean;
+  isDiving?: boolean;
+}
 
 interface CharacterMeshProps {
   avatar: AvatarConfig;
@@ -18,9 +39,14 @@ interface CharacterMeshProps {
   isDashing?: boolean;
   isSeated: boolean;
   isSwimming?: boolean;
+  isDiving?: boolean;
+  heldPropKind?: GrabbablePropKind | null;
+  petEvolutionTier?: 1 | 2 | 3;
+  petGreeting?: boolean;
   emote: EmoteId | null;
   role: "teacher" | "student";
   scale?: number;
+  liveMotionRef?: MutableRefObject<AvatarLiveMotionState | null>;
 }
 
 /** Hình khối 3D mái tóc (10 phong cách Cozy Stylized Low-Poly). */
@@ -443,25 +469,74 @@ function BackpackMesh({ type }: { type: AvatarConfig["backpack"] }) {
 export function CodingPetMesh({
   pet,
   isMoving,
+  evolutionTier = 1,
+  isGreeting = false,
 }: {
   pet: PetId;
   isMoving: boolean;
+  evolutionTier?: 1 | 2 | 3;
+  isGreeting?: boolean;
 }) {
   const petRef = useRef<THREE.Group>(null);
+  const tierScale =
+    evolutionTier === 3 ? 1.26 : evolutionTier === 2 ? 1.1 : 0.94;
 
   useFrame(({ clock }) => {
     if (!petRef.current) return;
     const t = clock.getElapsedTime();
-    const bobSpeed = isMoving ? 8 : 3.2;
+    const bobSpeed = isGreeting ? 11 : isMoving ? 8 : 3.2;
     const baseY = pet === "luma_robot" || pet === "pixel_dragon" ? 0.85 : 0.26;
-    petRef.current.position.y = baseY + Math.sin(t * bobSpeed) * (isMoving ? 0.12 : 0.07);
-    petRef.current.rotation.y = Math.sin(t * 2) * 0.22;
+    petRef.current.position.y =
+      baseY +
+      Math.sin(t * bobSpeed) * (isGreeting ? 0.2 : isMoving ? 0.12 : 0.07);
+    petRef.current.rotation.y = isGreeting
+      ? t * 3.8
+      : Math.sin(t * 2) * 0.22;
   });
 
   if (pet === "none") return null;
 
   return (
-    <group ref={petRef} position={[-0.85, 0.3, -0.55]}>
+    <group
+      ref={petRef}
+      position={[-0.85, 0.3, -0.55]}
+      scale={[tierScale, tierScale, tierScale]}
+    >
+      {/* Hào quang Tiến hóa Cấp 2 (Xanh Sky) & Cấp 3 (Hoàng Kim Vương Miện) */}
+      {evolutionTier >= 2 && (
+        <mesh position={[0, -0.14, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.25, 0.32, 20]} />
+          <meshBasicMaterial
+            color={evolutionTier === 3 ? "#FACC15" : "#38BDF8"}
+            side={THREE.DoubleSide}
+            transparent
+            opacity={0.85}
+          />
+        </mesh>
+      )}
+      {evolutionTier === 3 && (
+        <mesh position={[0, 0.44, 0.06]}>
+          <coneGeometry args={[0.09, 0.14, 5]} />
+          <meshStandardMaterial
+            color="#FACC15"
+            emissive="#F59E0B"
+            emissiveIntensity={1.1}
+            metalness={0.6}
+            roughness={0.2}
+          />
+        </mesh>
+      )}
+      {/* Biểu tượng Tim hồng khi 2 thú cưng của bạn cùng lớp gặp & chào nhau! */}
+      {isGreeting && (
+        <mesh position={[0, 0.56, 0]}>
+          <octahedronGeometry args={[0.085, 0]} />
+          <meshStandardMaterial
+            color="#FB7185"
+            emissive="#F43F5E"
+            emissiveIntensity={1.5}
+          />
+        </mesh>
+      )}
       {pet === "rubber_duck" && (
         <group>
           <mesh castShadow>
@@ -671,9 +746,14 @@ export function AvatarCharacterMesh({
   isDashing = false,
   isSeated,
   isSwimming = false,
+  isDiving = false,
+  heldPropKind = null,
+  petEvolutionTier = 1,
+  petGreeting = false,
   emote,
   role,
   scale = 1,
+  liveMotionRef,
 }: CharacterMeshProps) {
   const bodyRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
@@ -686,12 +766,21 @@ export function AvatarCharacterMesh({
   const rippleRef = useRef<THREE.Mesh>(null);
 
   const isFemale = avatar.gender === "female";
-  const outfit = isSwimming
-    ? "summer_swim"
-    : (avatar.outfitStyle ?? (isFemale ? "pleated_skirt" : "hoodie"));
+  const outfit =
+    isSwimming || isDiving
+      ? "summer_swim"
+      : (avatar.outfitStyle ?? (isFemale ? "pleated_skirt" : "hoodie"));
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
+    const live = liveMotionRef?.current;
+    const activeMoving = live ? live.isMoving : isMoving;
+    const activeRunning = live ? live.isRunning : isRunning;
+    const activeJumping = live ? live.isJumping : isJumping;
+    const activeDashing = live ? live.isDashing : isDashing;
+    const activeSeated = live ? live.isSeated : isSeated;
+    const activeSwimming = live ? live.isSwimming : isSwimming;
+    const activeDiving = live ? Boolean(live.isDiving) : isDiving;
 
     if (auraRef.current) {
       auraRef.current.rotation.z = t * 1.4;
@@ -711,15 +800,20 @@ export function AvatarCharacterMesh({
 
     // Hoạt ảnh toàn thân (nhún khi đi/chạy, lắc lư khi nhảy ăn mừng, ngồi thấp xuống ghế)
     if (bodyRef.current) {
-      if (isSeated) {
+      if (activeSeated) {
         bodyRef.current.position.y = -0.18;
         bodyRef.current.rotation.z = 0;
         bodyRef.current.rotation.x = 0;
-      } else if (isSwimming) {
+      } else if (activeDiving) {
+        // Tư thế Thợ Lặn Scuba lướt ngang không trọng lực dưới đáy đại dương!
+        bodyRef.current.position.y = 0.35 + Math.sin(t * 2.4) * 0.08;
+        bodyRef.current.rotation.x = activeMoving ? 1.08 : 0.42;
+        bodyRef.current.rotation.z = Math.sin(t * 2.1) * 0.06;
+      } else if (activeSwimming) {
         bodyRef.current.position.y = Math.sin(t * 3.4) * 0.05;
-        bodyRef.current.rotation.x = isMoving ? 0.34 : 0.08;
+        bodyRef.current.rotation.x = activeMoving ? 0.34 : 0.08;
         bodyRef.current.rotation.z = Math.sin(t * 2.6) * 0.05;
-      } else if (isDashing) {
+      } else if (activeDashing) {
         bodyRef.current.position.y = 0.08;
         bodyRef.current.rotation.x = 0.28;
         bodyRef.current.rotation.z = 0;
@@ -727,11 +821,11 @@ export function AvatarCharacterMesh({
         bodyRef.current.position.y = Math.abs(Math.sin(t * 7)) * 0.16;
         bodyRef.current.rotation.z = Math.sin(t * 7) * 0.14;
         bodyRef.current.rotation.x = 0;
-      } else if (isMoving) {
-        const freq = isRunning ? 13 : 9;
+      } else if (activeMoving) {
+        const freq = activeRunning ? 13 : 9;
         bodyRef.current.position.y = Math.abs(Math.sin(t * freq)) * 0.08;
         bodyRef.current.rotation.z = Math.sin(t * freq) * 0.05;
-        bodyRef.current.rotation.x = isRunning ? 0.12 : 0.05;
+        bodyRef.current.rotation.x = activeRunning ? 0.12 : 0.05;
       } else {
         bodyRef.current.position.y = Math.sin(t * 2.5) * 0.025;
         bodyRef.current.rotation.z = 0;
@@ -742,11 +836,11 @@ export function AvatarCharacterMesh({
     if (headRef.current) {
       headRef.current.rotation.y =
         emote === "thinking" ? Math.sin(t * 2) * 0.28 : Math.sin(t * 1.3) * 0.06;
-      headRef.current.rotation.x = isSeated ? 0.14 : 0;
+      headRef.current.rotation.x = activeSeated ? 0.14 : 0;
     }
 
-    const swingFreq = isRunning ? 13 : 9;
-    const swingAmp = isMoving ? (isRunning ? 0.78 : 0.5) : 0;
+    const swingFreq = activeRunning ? 13 : 9;
+    const swingAmp = activeMoving ? (activeRunning ? 0.78 : 0.5) : 0;
 
     if (leftArmRef.current && rightArmRef.current) {
       if (emote === "raise_hand") {
@@ -770,20 +864,39 @@ export function AvatarCharacterMesh({
         rightArmRef.current.rotation.z = -0.1;
         leftArmRef.current.rotation.x = 0.1;
         leftArmRef.current.rotation.z = 0.12;
-      } else if (isSwimming) {
-        const swimCycle = t * (isMoving ? 7.5 : 3.5);
+      } else if (activeDiving) {
+        const diveCycle = t * (activeMoving ? 5.2 : 2.4);
+        leftArmRef.current.rotation.x = -0.45 + Math.sin(diveCycle) * 0.25;
+        rightArmRef.current.rotation.x = -0.45 + Math.sin(diveCycle) * 0.25;
+        leftArmRef.current.rotation.z = 0.38;
+        rightArmRef.current.rotation.z = -0.38;
+      } else if (activeSwimming) {
+        const swimCycle = t * (activeMoving ? 7.5 : 3.5);
         leftArmRef.current.rotation.x = -1.25 + Math.cos(swimCycle) * 0.45;
         rightArmRef.current.rotation.x = -1.25 + Math.cos(swimCycle) * 0.45;
         leftArmRef.current.rotation.z = 0.55 + Math.sin(swimCycle) * 0.45;
         rightArmRef.current.rotation.z = -0.55 - Math.sin(swimCycle) * 0.45;
-      } else if (isSeated) {
+      } else if (activeSeated) {
         // Gõ phím lạch cạch cực dễ thương!
         const typeSpeed = emote === "speed_coder" ? 24 : 13;
         leftArmRef.current.rotation.x = -1.15 + Math.sin(t * typeSpeed) * 0.14;
         rightArmRef.current.rotation.x = -1.15 + Math.cos(t * typeSpeed) * 0.14;
         leftArmRef.current.rotation.z = -0.12;
         rightArmRef.current.rotation.z = 0.12;
-      } else if (isJumping) {
+      } else if (heldPropKind && !activeSwimming) {
+        const twoHanded = GRABBABLE_PROP_META[heldPropKind].twoHanded;
+        if (twoHanded) {
+          leftArmRef.current.rotation.x = -1.04;
+          rightArmRef.current.rotation.x = -1.04;
+          leftArmRef.current.rotation.z = -0.22;
+          rightArmRef.current.rotation.z = 0.22;
+        } else {
+          leftArmRef.current.rotation.x = Math.sin(t * swingFreq) * swingAmp;
+          leftArmRef.current.rotation.z = 0.14;
+          rightArmRef.current.rotation.x = -1.02;
+          rightArmRef.current.rotation.z = -0.1;
+        }
+      } else if (activeJumping) {
         leftArmRef.current.rotation.x = -2.3;
         rightArmRef.current.rotation.x = -2.3;
         leftArmRef.current.rotation.z = 0.3;
@@ -797,10 +910,15 @@ export function AvatarCharacterMesh({
     }
 
     if (leftLegRef.current && rightLegRef.current) {
-      if (isSeated) {
+      if (activeSeated) {
         leftLegRef.current.rotation.x = -1.35;
         rightLegRef.current.rotation.x = -1.35;
-      } else if (isJumping) {
+      } else if (activeDiving) {
+        // Đập đôi Chân Vịt Lặn Biển nhịp nhàng!
+        const kick = Math.sin(t * (activeMoving ? 9.5 : 4.2)) * 0.42;
+        leftLegRef.current.rotation.x = kick;
+        rightLegRef.current.rotation.x = -kick;
+      } else if (activeJumping) {
         leftLegRef.current.rotation.x = -0.35;
         rightLegRef.current.rotation.x = 0.25;
       } else {
@@ -948,8 +1066,35 @@ export function AvatarCharacterMesh({
           </mesh>
         </group>
 
-        {/* Balo / Cánh / Jetpack */}
-        <BackpackMesh type={avatar.backpack} />
+        {/* Balo / Cánh / Jetpack hoặc Bình Dưỡng Khí Vàng SCUBA + Bọt Khí khi đang Lặn Biển! */}
+        {isDiving ? (
+          <group position={[0, 0.88, -0.26]}>
+            {/* Bình Oxy Vàng Đôi SCUBA */}
+            {[-0.09, 0.09].map((tx) => (
+              <mesh key={tx} position={[tx, 0, 0]}>
+                <capsuleGeometry args={[0.075, 0.28, 8, 12]} />
+                <meshStandardMaterial
+                  color="#FACC15"
+                  metalness={0.45}
+                  roughness={0.22}
+                />
+              </mesh>
+            ))}
+            {/* Chuỗi Bong Bóng Khí thở bay lên */}
+            {[0.45, 0.82, 1.22].map((by, bi) => (
+              <mesh key={bi} position={[bi * 0.06 - 0.06, by, 0.1]}>
+                <sphereGeometry args={[0.045 + bi * 0.015, 8, 8]} />
+                <meshBasicMaterial
+                  color="#E0F2FE"
+                  transparent
+                  opacity={0.72}
+                />
+              </mesh>
+            ))}
+          </group>
+        ) : (
+          <BackpackMesh type={avatar.backpack} />
+        )}
 
         {/* Đầu Chibi tròn mịn + Tai + Đôi mắt long lanh biết nháy + Nụ cười */}
         <group ref={headRef} position={[0, 1.32, 0]}>
@@ -1048,6 +1193,24 @@ export function AvatarCharacterMesh({
           )}
           <HeadAccessoryMesh type={avatar.headAccessory} />
           <EyewearMesh type={avatar.eyewear} />
+          {/* Kính Lặn Biển Toàn Cảnh & Ống Thở Scuba khi đang lặn dưới đại dương */}
+          {isDiving && (
+            <group position={[0, 0.18, 0.28]}>
+              <mesh>
+                <boxGeometry args={[0.38, 0.16, 0.08]} />
+                <meshPhysicalMaterial
+                  color="#22D3EE"
+                  transparent
+                  opacity={0.62}
+                  roughness={0.08}
+                />
+              </mesh>
+              <mesh position={[0.21, 0.08, -0.04]}>
+                <cylinderGeometry args={[0.022, 0.022, 0.34, 8]} />
+                <meshStandardMaterial color="#FACC15" />
+              </mesh>
+            </group>
+          )}
         </group>
 
         {/* Tay trái có bo cổ tay trắng */}
@@ -1080,7 +1243,7 @@ export function AvatarCharacterMesh({
             <sphereGeometry args={[0.072, 10, 10]} />
             <meshStandardMaterial color={avatar.skinTone} roughness={0.45} />
           </mesh>
-          {emote === "boba" && (
+          {emote === "boba" && !heldPropKind && (
             <group position={[0, -0.38, 0.14]} rotation={[1.05, 0, 0]}>
               <mesh>
                 <cylinderGeometry args={[0.075, 0.055, 0.18, 10]} />
@@ -1092,7 +1255,23 @@ export function AvatarCharacterMesh({
               </mesh>
             </group>
           )}
+          {heldPropKind &&
+            !isSwimming &&
+            !GRABBABLE_PROP_META[heldPropKind].twoHanded && (
+              <group position={[0, -0.38, 0.16]} rotation={[1.02, 0, 0]}>
+                <GrabbablePropMesh3D kind={heldPropKind} scale={0.78} />
+              </group>
+            )}
         </group>
+
+        {/* Đồ vật lớn cầm bằng 2 tay ôm phía trước ngực */}
+        {heldPropKind &&
+          !isSwimming &&
+          GRABBABLE_PROP_META[heldPropKind].twoHanded && (
+            <group position={[0, 0.72, 0.44]}>
+              <GrabbablePropMesh3D kind={heldPropKind} scale={0.82} />
+            </group>
+          )}
 
         {/* Chân trái + Giày Sneaker 2 tông đế trắng */}
         <group ref={leftLegRef} position={[-0.12, 0.52, 0]}>
@@ -1121,6 +1300,16 @@ export function AvatarCharacterMesh({
             <boxGeometry args={[0.165, 0.036, 0.265]} />
             <meshStandardMaterial color="#FFFFFF" roughness={0.35} />
           </mesh>
+          {isDiving && (
+            <mesh position={[0, -0.46, 0.22]}>
+              <boxGeometry args={[0.2, 0.03, 0.42]} />
+              <meshStandardMaterial
+                color="#22D3EE"
+                emissive="#0891B2"
+                emissiveIntensity={0.35}
+              />
+            </mesh>
+          )}
         </group>
 
         {/* Chân phải + Giày Sneaker 2 tông đế trắng */}
@@ -1150,10 +1339,25 @@ export function AvatarCharacterMesh({
             <boxGeometry args={[0.165, 0.036, 0.265]} />
             <meshStandardMaterial color="#FFFFFF" roughness={0.35} />
           </mesh>
+          {isDiving && (
+            <mesh position={[0, -0.46, 0.22]}>
+              <boxGeometry args={[0.2, 0.03, 0.42]} />
+              <meshStandardMaterial
+                color="#22D3EE"
+                emissive="#0891B2"
+                emissiveIntensity={0.35}
+              />
+            </mesh>
+          )}
         </group>
       </group>
 
-      <CodingPetMesh pet={avatar.pet} isMoving={isMoving && !isSeated} />
+      <CodingPetMesh
+        pet={avatar.pet}
+        isMoving={isMoving && !isSeated}
+        evolutionTier={petEvolutionTier}
+        isGreeting={petGreeting}
+      />
       <EmoteParticles3D emote={emote} />
     </group>
   );
@@ -1175,8 +1379,13 @@ export interface ClassroomAvatarProps {
   isDashing?: boolean;
   isSeated: boolean;
   isSwimming?: boolean;
+  isDiving?: boolean;
   isDriving?: boolean;
-  vehicleId?: CityVehicleId;
+  vehicleId?: CityFleetCraftId;
+  heldPropKind?: GrabbablePropKind | null;
+  petEvolutionTier?: 1 | 2 | 3;
+  petGreeting?: boolean;
+  hasStarlightWish?: boolean;
   emote: EmoteId | null;
   speechBubble: string | null;
   isSpotlighted: boolean;
@@ -1185,6 +1394,8 @@ export interface ClassroomAvatarProps {
   carryingFlagHex?: string | null;
   hideLabels?: boolean;
   onSelect?: () => void;
+  /** Callback lấy trực tiếp tọa độ & góc xoay 60–144 FPS từ ref vật lý mà không cần React setState. */
+  getLivePlayer?: () => PlayerState | undefined;
 }
 
 /** Nhân vật hoàn chỉnh đặt trong thế giới 3D, kèm biển tên, bong bóng thoại, vòng đội và cờ. */
@@ -1202,8 +1413,13 @@ export function ClassroomAvatar({
   isDashing = false,
   isSeated,
   isSwimming = false,
+  isDiving = false,
   isDriving = false,
   vehicleId = "convertible",
+  heldPropKind = null,
+  petEvolutionTier = 1,
+  petGreeting = false,
+  hasStarlightWish = false,
   emote,
   speechBubble,
   isSpotlighted,
@@ -1212,12 +1428,65 @@ export function ClassroomAvatar({
   carryingFlagHex = null,
   hideLabels = false,
   onSelect,
+  getLivePlayer,
 }: ClassroomAvatarProps) {
   const emoteMeta = useMemo(() => (emote ? EMOTE_BY_ID[emote] : null), [emote]);
   const shadowScale = Math.max(0.42, 1 - y * 0.16);
+  const rootRef = useRef<THREE.Group>(null);
+  const shadowRef = useRef<THREE.Mesh>(null);
+  const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const teamRingRef = useRef<THREE.Mesh>(null);
+  const dashRingRef = useRef<THREE.Mesh>(null);
+  const liveMotionRef = useRef<AvatarLiveMotionState | null>(null);
+
+  useFrame(() => {
+    if (!getLivePlayer || !rootRef.current) return;
+    const p = getLivePlayer();
+    if (!p) return;
+
+    rootRef.current.position.set(p.x, p.y, p.z);
+    rootRef.current.rotation.y = p.yaw;
+
+    const sScale = Math.max(0.42, 1 - p.y * 0.16);
+    if (shadowRef.current) {
+      shadowRef.current.position.y = -p.y + 0.025;
+      shadowRef.current.scale.set(sScale, sScale, 1);
+    }
+    if (shadowMatRef.current) {
+      shadowMatRef.current.opacity = Math.max(0.14, 0.34 - p.y * 0.05);
+    }
+    if (teamRingRef.current) {
+      teamRingRef.current.position.y = -p.y + 0.04;
+    }
+    if (dashRingRef.current) {
+      dashRingRef.current.visible = Boolean(p.isDashing);
+    }
+
+    const movingNow = Math.hypot(p.vx, p.vz) > 0.25;
+    const standingCraft =
+      vehicleId === "hoverboard" ||
+      vehicleId === "scooter" ||
+      vehicleId === "jet_ski" ||
+      vehicleId === "sailboat" ||
+      vehicleId === "hover_ufo";
+    const seatedNow =
+      Boolean(p.seatedAt) ||
+      (isDriving && !isSwimming && !standingCraft);
+
+    liveMotionRef.current = {
+      isMoving: movingNow && !isDriving,
+      isRunning: p.isRunning && !isDriving,
+      isJumping: p.isJumping,
+      isDashing: p.isDashing,
+      isSeated: seatedNow,
+      isSwimming,
+      isDiving,
+    };
+  });
 
   return (
     <group
+      ref={rootRef}
       position={[x, y, z]}
       rotation={[0, yaw, 0]}
       onClick={(e) => {
@@ -1229,12 +1498,14 @@ export function ClassroomAvatar({
     >
       {/* Bóng tròn mềm cố định trên mặt sàn (Contact Shadow) giúp căn nhảy cực chuẩn */}
       <mesh
+        ref={shadowRef}
         position={[0, -y + 0.025, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
         scale={[shadowScale, shadowScale, 1]}
       >
         <circleGeometry args={[0.46, 20]} />
         <meshBasicMaterial
+          ref={shadowMatRef}
           color="#0F172A"
           transparent
           opacity={Math.max(0.14, 0.34 - y * 0.05)}
@@ -1244,7 +1515,11 @@ export function ClassroomAvatar({
 
       {/* Vòng nhận diện Đội (Xanh / Cam / Đỏ) trong game đồng đội */}
       {teamRingHex && (
-        <mesh position={[0, -y + 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh
+          ref={teamRingRef}
+          position={[0, -y + 0.04, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
           <ringGeometry args={[0.52, 0.7, 28]} />
           <meshBasicMaterial color={teamRingHex} side={THREE.DoubleSide} />
         </mesh>
@@ -1268,13 +1543,24 @@ export function ClassroomAvatar({
         </group>
       )}
 
-      {/* Vòng sáng khi Lướt nhanh Dash */}
-      {isDashing && (
-        <mesh position={[0, 0.65, -0.35]}>
-          <torusGeometry args={[0.42, 0.05, 8, 20]} />
-          <meshBasicMaterial color="#38BDF8" transparent opacity={0.8} />
+      {/* Hào quang Sao Băng Ước Nguyện lấp lánh dưới chân */}
+      {hasStarlightWish && (
+        <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.62, 0.78, 24]} />
+          <meshBasicMaterial
+            color="#FDE047"
+            side={THREE.DoubleSide}
+            transparent
+            opacity={0.78}
+          />
         </mesh>
       )}
+
+      {/* Vòng sáng khi Lướt nhanh Dash */}
+      <mesh ref={dashRingRef} visible={isDashing} position={[0, 0.65, -0.35]}>
+        <torusGeometry args={[0.42, 0.05, 8, 20]} />
+        <meshBasicMaterial color="#38BDF8" transparent opacity={0.8} />
+      </mesh>
 
       {/* 🏎️ 4 PHƯƠNG TIỆN ĐÔ THỊ 3D (Bấm phím [V] để lái dạo quanh Thành Phố!) */}
       {isDriving && !isSeated && !isSwimming && (
@@ -1360,7 +1646,7 @@ export function ClassroomAvatar({
                 </mesh>
               ))}
             </group>
-          ) : (
+          ) : vehicleId === "convertible" ? (
             <group>
               {/* Thân xe mui trần sơn bóng theo màu áo nhân vật */}
               <mesh position={[0, 0.34, 0]} castShadow>
@@ -1432,6 +1718,11 @@ export function ClassroomAvatar({
                 </mesh>
               ))}
             </group>
+          ) : (
+            <FleetCraftMesh3D
+              craftId={vehicleId}
+              shirtColor={avatar.shirtColor || "#EF4444"}
+            />
           )}
         </group>
       )}
@@ -1440,9 +1731,19 @@ export function ClassroomAvatar({
         position={[
           0,
           isDriving && !isSeated && !isSwimming
-            ? vehicleId === "hoverboard" || vehicleId === "scooter"
-              ? 0.2
-              : 0.16
+            ? vehicleId === "luxury_yacht"
+              ? 0.62
+              : vehicleId === "metro_train"
+                ? 0.42
+                : vehicleId === "mini_copter"
+                  ? 0.34
+                  : vehicleId === "hover_ufo" ||
+                      vehicleId === "jet_ski" ||
+                      vehicleId === "sailboat" ||
+                      vehicleId === "hoverboard" ||
+                      vehicleId === "scooter"
+                    ? 0.24
+                    : 0.16
             : 0,
           0,
         ]}
@@ -1458,11 +1759,19 @@ export function ClassroomAvatar({
             (isDriving &&
               !isSwimming &&
               vehicleId !== "hoverboard" &&
-              vehicleId !== "scooter")
+              vehicleId !== "scooter" &&
+              vehicleId !== "jet_ski" &&
+              vehicleId !== "sailboat" &&
+              vehicleId !== "hover_ufo")
           }
           isSwimming={isSwimming}
+          isDiving={isDiving}
+          heldPropKind={heldPropKind}
+          petEvolutionTier={petEvolutionTier}
+          petGreeting={petGreeting}
           emote={emote}
           role={role}
+          liveMotionRef={liveMotionRef}
         />
       </group>
 

@@ -396,6 +396,17 @@ export function getSeatActivity(seatId: string | null): SeatActivityMeta | null 
     };
   }
 
+  if (seatId.startsWith("seat-campfire-")) {
+    return {
+      kind: "park_picnic",
+      emoji: "🔥",
+      actionLabel: "Đàn Guitar & Lửa trại",
+      dialogTitle: "Đồi Lửa Trại Glamping & Nhạc Acoustic",
+      subtitle: "Gảy hợp âm Guitar bên ánh lửa trại bập bùng & nướng kẹo Marshmallow",
+      accentHex: "#EA580C",
+    };
+  }
+
   if (seatId.startsWith("seat-park-")) {
     return {
       kind: "park_picnic",

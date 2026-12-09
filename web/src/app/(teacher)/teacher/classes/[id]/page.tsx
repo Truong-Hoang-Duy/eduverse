@@ -22,6 +22,7 @@ import type { ProjectView } from "@/components/project-card";
 import { StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { driveLinksOfStudents } from "@/lib/actions/drive-link";
+import { isRoom3DEnabledForClass } from "@/lib/classroom3d/room-access";
 import { getCourseTrackTheme } from "@/lib/course-theme";
 import {
   getSessionFormatBadge,
@@ -156,7 +157,7 @@ export default async function ClassDetailPage({
 
   // Gom việc đọc link Drive của học viên và nhận xét phụ huynh (showcase_ratings)
   // vào cùng 1 lượt chạy song song thay vì xếp hàng chờ nhau.
-  const [driveLinks, ratingResult] = await Promise.all([
+  const [driveLinks, ratingResult, teacherAvatarRes] = await Promise.all([
     driveLinksOfStudents(enrolledStudentIds),
     showcase
       ? isShowcaseExpiredNow
@@ -173,7 +174,16 @@ export default async function ClassDetailPage({
             .eq("showcase_id", showcase.id)
             .order("created_at", { ascending: false })
       : Promise.resolve({ data: null }),
+    supabase
+      .from("user_avatars")
+      .select("config")
+      .eq("user_id", cls.teacher_id)
+      .maybeSingle(),
   ]);
+  const room3DEnabledForStudents = isRoom3DEnabledForClass(
+    teacherAvatarRes.data?.config,
+    cls.id
+  );
 
   const students: StudentRow[] = enrollments
     .filter((e) => e.profiles !== null)
@@ -352,6 +362,8 @@ export default async function ClassDetailPage({
               <TeacherRoom3DButton
                 href={`/teacher/classes/${cls.id}/room-3d`}
                 classCode={cls.class_code}
+                classId={cls.id}
+                initialEnabledForStudents={room3DEnabledForStudents}
               />
               <ProductTutorialTv classCode={cls.class_code} />
               <BreakScreen classCode={cls.class_code} />
