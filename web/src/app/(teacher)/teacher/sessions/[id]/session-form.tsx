@@ -202,12 +202,10 @@ function SessionFormatSelector({
   );
 }
 
-/** Buổi mới chưa có ngày học thường là buổi ĐÃ dạy hôm qua (GV hay điền nhận
- *  xét sau buổi một ngày) — điền sẵn hôm nay trừ 1 để đỡ phải gõ tay mỗi lần,
- *  vẫn sửa được bình thường (yêu cầu user 2026-08-05). */
-function yesterdayIso(): string {
+/** Buổi mới chưa có ngày học sẽ điền sẵn ngày hiện tại (múi giờ máy, không
+ *  trừ đi 1 ngày — user đổi 2026-12-13), vẫn sửa tay được bình thường. */
+function todayIso(): string {
   const d = new Date();
-  d.setDate(d.getDate() - 1);
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
@@ -404,7 +402,7 @@ export function SessionForm({
             id="session_date"
             name="session_date"
             type="date"
-            defaultValue={session.session_date ?? yesterdayIso()}
+            defaultValue={session.session_date ?? todayIso()}
           />
         </div>
       </div>
@@ -479,10 +477,10 @@ export function SessionForm({
         sessionNumber={session.session_number}
       />
       {copyFromSessions.length > 0 && (
-        <div className="space-y-1.5 rounded-lg border border-dashed p-3">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="copy_from_session_id">
-              Áp nhận xét giống buổi trước cho CẢ LỚP (tùy chọn)
+        <div className="space-y-2 rounded-lg border border-dashed p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label htmlFor="copy_from_session_id" className="font-semibold">
+              📋 Kế thừa nhận xét cả lớp từ buổi trước
             </Label>
             <span className="text-xs text-muted-foreground">
               Hình thức: {SESSION_FORMATS[format].shortLabel}
@@ -498,14 +496,14 @@ export function SessionForm({
             onValueChange={(v) => setCopyFrom(v === "none" ? "" : v)}
             disabled={availableCopySessions.length === 0}
           >
-            <SelectTrigger id="copy_from_session_id" size="sm" className="w-[320px]">
-              <SelectValue placeholder="Không áp" />
+            <SelectTrigger id="copy_from_session_id" size="sm" className="w-full sm:w-[320px]">
+              <SelectValue placeholder="Không áp dụng" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">
                 {availableCopySessions.length === 0
-                  ? `Không có buổi ${SESSION_FORMATS[format].shortLabel.toLowerCase()} nào khác có nhận xét`
-                  : "Không áp"}
+                  ? `Chưa có buổi ${SESSION_FORMATS[format].shortLabel.toLowerCase()} nào khác để kế thừa`
+                  : "Không áp dụng"}
               </SelectItem>
               {availableCopySessions.map((s) => (
                 <SelectItem key={s.id} value={s.id}>
@@ -514,25 +512,6 @@ export function SessionForm({
               ))}
             </SelectContent>
           </Select>
-          {availableCopySessions.length === 0 ? (
-            <p className="text-xs text-muted-foreground italic">
-              Chưa có buổi {SESSION_FORMATS[format].shortLabel.toLowerCase()} nào khác trong lớp có nhận xét để áp sang buổi này.
-            </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Bấm &quot;Lưu nội dung&quot; sẽ GỘP{" "}
-              {format === "project_period"
-                ? "quan sát quá trình làm đồ án (SPCK) và ghi chú riêng"
-                : format === "periodic_test"
-                  ? "quan sát bài kiểm tra và ghi chú riêng"
-                  : "điểm mạnh / cần cải thiện và ghi chú riêng"}{" "}
-              của buổi đó vào mọi em ở buổi này (không xóa thứ đã tích), rồi gọi
-              AI viết nhận xét mới cho từng em theo ngữ cảnh buổi học này. Bỏ
-              qua em đã đánh vắng. ⚠️ Mỗi em tốn 1 lượt Gemini — hết lượt thì em
-              đó để trống, đổi key rồi bấm &quot;AI tạo nhận xét&quot; ở từng
-              em.
-            </p>
-          )}
         </div>
       )}
       <div className="flex items-center gap-3">

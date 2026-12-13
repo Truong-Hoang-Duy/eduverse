@@ -9,7 +9,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { listMyCombos } from "@/lib/actions/review-combos";
 import { requireProfile } from "@/lib/get-profile";
 import { createClient } from "@/lib/supabase/server";
 
@@ -105,7 +104,6 @@ export default async function SessionDetailPage({
     { data: initialSessionData },
     { data: optionsData },
     { data: templatesData },
-    combos,
   ] = await Promise.all([
     supabase
       .from("sessions")
@@ -126,7 +124,6 @@ export default async function SessionDetailPage({
       .not("name", "like", "__CODE_SNIPPET__:%")
       .not("name", "like", "__SUBSTITUTE_CLASS__:%")
       .order("name"),
-    listMyCombos(profile.id),
   ]);
 
   let sessionData = initialSessionData;
@@ -410,7 +407,7 @@ export default async function SessionDetailPage({
                   ? "Buổi kiểm tra định kỳ: Chọn quan sát làm bài rồi bấm 'AI đánh giá bài kiểm tra' để chấm Đánh Giá Năng Lực."
                   : session.is_project_period
                     ? "Giai đoạn làm sản phẩm cuối khóa: Điền quan sát tiến độ SPCK rồi bấm 'AI tạo nhận xét'."
-                    : "Áp bộ combo điểm mạnh/cần cải thiện rồi bấm \"AI tạo nhận xét\"."}
+                    : "Chọn điểm mạnh / cần cải thiện rồi bấm \"AI tạo nhận xét\"."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -437,7 +434,7 @@ export default async function SessionDetailPage({
                   <Link href="/teacher/settings" className="text-primary underline">
                     vào Cài đặt để thêm
                   </Link>{" "}
-                  rồi tạo bộ combo áp nhanh (có nút thêm nhanh bộ mặc định).
+                  các lựa chọn điểm mạnh / cần cải thiện.
                 </p>
               )}
               {students.length > 0 && (
@@ -460,7 +457,6 @@ export default async function SessionDetailPage({
                   priorSelectionsByStudentId={priorSelectionsByStudentId}
                   allPriorReviewsByStudentId={allPriorReviewsByStudentId}
                   projectsByStudentId={projectByStudentId}
-                  combos={combos}
                 />
               )}
             </>

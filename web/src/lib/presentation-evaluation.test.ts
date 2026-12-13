@@ -251,6 +251,13 @@ describe("presentation-evaluation", () => {
     expect(isImprovementObservation("Còn bị động khi gặp lỗi phát sinh")).toBe(true);
     expect(isImprovementObservation("Làm bài tập trung cao độ, thái độ rất nghiêm túc")).toBe(false);
     expect(isImprovementObservation("Nắm chắc kiến thức trọng tâm")).toBe(false);
+    expect(isImprovementObservation("Căng thẳng, hồi hộp khi làm bài")).toBe(true);
+    expect(isImprovementObservation("Tốc độ làm bài còn chậm")).toBe(true);
+    expect(isImprovementObservation("Đọc lướt đề nên bỏ sót một vài yêu cầu nhỏ trong bài")).toBe(true);
+    expect(isImprovementObservation("Quên lưu bài hoặc nộp nhầm/thiếu tệp đính kèm, cần nhắc kiểm tra lại")).toBe(true);
+    expect(isImprovementObservation("Đã nhớ cú pháp cơ bản nhưng vận dụng vào bài thực hành chưa linh hoạt")).toBe(true);
+    expect(isImprovementObservation("Biết áp dụng kiến thức cũ")).toBe(false);
+    expect(isImprovementObservation("Kiên trì xử lý bài khó, không bỏ cuộc giữa chừng")).toBe(false);
 
     // Kiểm tra mọi level trong cả 2 nhóm đều có ít nhất 2 mục cải thiện và ít nhất 2 mục ưu điểm
     for (const grp of FINAL_EXAM_OBSERVATION_GROUPS) {

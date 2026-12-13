@@ -34,7 +34,6 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ACADEMIC_LEVELS } from "@/lib/academic-levels";
-import type { ReviewCombo } from "@/lib/actions/review-combos";
 import type { PriorReviewHistoryItem } from "@/lib/actions/reviews";
 import {
   addSubstituteStudents,
@@ -93,7 +92,6 @@ export function SubstituteDetailClient({
   courses,
   options,
   templates,
-  combos,
   teacherName,
 }: {
   substituteClass: SubstituteClass;
@@ -101,7 +99,6 @@ export function SubstituteDetailClient({
   courses: CourseChoice[];
   options: ReviewOptionItem[];
   templates: TemplateChoice[];
-  combos: ReviewCombo[];
   teacherName: string;
 }) {
   const router = useRouter();
@@ -1032,7 +1029,7 @@ export function SubstituteDetailClient({
                 ✍️ Nhận xét học viên — Buổi {activeSession.sessionNumber}
               </CardTitle>
               <CardDescription>
-                Dùng chung Bộ Combo nhận xét, AI viết nhận xét (tự nhận diện bối
+                Dùng chung danh mục nhận xét, AI viết nhận xét (tự nhận diện bối
                 cảnh dạy thay để không bịa lịch sử buổi cũ), Bảng 9 ĐNL và nút{" "}
                 <strong>🚀 Gửi cả lớp sang LMS</strong>.
               </CardDescription>
@@ -1065,7 +1062,6 @@ export function SubstituteDetailClient({
                   priorCommentsByStudentId={priorCommentsByStudentId}
                   priorSelectionsByStudentId={priorSelectionsByStudentId}
                   allPriorReviewsByStudentId={allPriorReviewsByStudentId}
-                  combos={combos}
                   saveAction={saveSubstituteStudentReview}
                   extraHiddenFields={{
                     substitute_class_id: substituteClass.id,
