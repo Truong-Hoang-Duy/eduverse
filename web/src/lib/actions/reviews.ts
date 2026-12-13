@@ -251,7 +251,9 @@ export async function applyReviewsFromSession(input: {
       .not("ai_generated_comment", "is", null),
     supabase
       .from("projects")
-      .select("student_id, name, description, features")
+      .select(
+        "student_id, name, description, features, repo_url, demo_url, extra_notes, image_urls"
+      )
       .eq("class_id", sessionData.class_id),
   ]);
 
@@ -320,6 +322,10 @@ export async function applyReviewsFromSession(input: {
       name: string;
       description: string | null;
       features: string[] | null;
+      repo_url: string | null;
+      demo_url: string | null;
+      extra_notes: string | null;
+      image_urls: string[] | null;
     }[]).map((p) => [p.student_id, p])
   );
 
@@ -503,6 +509,10 @@ export async function applyReviewsFromSession(input: {
           project_name: proj?.name || null,
           project_description: proj?.description || null,
           project_features: proj?.features ?? [],
+          project_repo_url: proj?.repo_url || null,
+          project_demo_url: proj?.demo_url || null,
+          project_extra_notes: proj?.extra_notes || null,
+          project_image_count: proj?.image_urls?.length ?? 0,
           session_context: sessionData.review_context || null,
           student_note: a.studentNote || null,
           is_periodic_test: sessionData.is_periodic_test,
@@ -662,6 +672,10 @@ export interface GenerateReviewInput {
   projectName?: string;
   projectDescription?: string;
   projectFeatures?: string[];
+  projectRepoUrl?: string;
+  projectDemoUrl?: string;
+  projectExtraNotes?: string;
+  projectImageCount?: number;
   /** Bối cảnh buổi học GV gõ 1 lần cho cả buổi (VD: hôm nay kiểm tra) — chỉ để
    *  AI tham khảo, không phải nội dung nhận xét. */
   sessionContext?: string;
@@ -721,6 +735,10 @@ export async function generateAiReview(
       project_name: input.projectName || null,
       project_description: input.projectDescription || null,
       project_features: input.projectFeatures ?? [],
+      project_repo_url: input.projectRepoUrl || null,
+      project_demo_url: input.projectDemoUrl || null,
+      project_extra_notes: input.projectExtraNotes || null,
+      project_image_count: input.projectImageCount ?? 0,
       session_context: input.sessionContext || null,
       student_note: input.studentNote || null,
       is_periodic_test: input.isPeriodicTest ?? false,
@@ -759,6 +777,10 @@ export interface GenerateFinalPresentationReviewInput {
   projectName?: string;
   projectDescription?: string;
   projectFeatures?: string[];
+  projectRepoUrl?: string;
+  projectDemoUrl?: string;
+  projectExtraNotes?: string;
+  projectImageCount?: number;
   presentationNotes?: string;
   gradingSummary?: string;
   priorReviews?: PriorReviewHistoryItem[];
@@ -802,6 +824,10 @@ export async function generateFinalPresentationReview(
         project_name: input.projectName || null,
         project_description: input.projectDescription || null,
         project_features: input.projectFeatures ?? [],
+        project_repo_url: input.projectRepoUrl || null,
+        project_demo_url: input.projectDemoUrl || null,
+        project_extra_notes: input.projectExtraNotes || null,
+        project_image_count: input.projectImageCount ?? 0,
         presentation_notes: input.presentationNotes || null,
         grading_summary: input.gradingSummary || null,
         prior_reviews: input.priorReviews ?? [],

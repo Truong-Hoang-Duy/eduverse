@@ -14,6 +14,7 @@ import { requireProfile } from "@/lib/get-profile";
 import { createClient } from "@/lib/supabase/server";
 
 import type { PriorReviewHistoryItem } from "@/lib/actions/reviews";
+import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
 
 import { ReviewList } from "./review-list";
 import {
@@ -201,7 +202,9 @@ export default async function SessionDetailPage({
       .neq("sessions.id", session.id),
     supabase
       .from("projects")
-      .select("id, student_id, name, description, features")
+      .select(
+        "id, student_id, name, description, features, repo_url, demo_url, extra_notes, image_urls"
+      )
       .eq("class_id", session.class_id),
   ]);
 
@@ -258,13 +261,9 @@ export default async function SessionDetailPage({
     isHandled(reviewByStudentId.get(s.id) ?? null)
   ).length;
 
-  const projects = (projectsData ?? []) as {
-    id: string;
+  const projects = (projectsData ?? []) as (SpckProjectSnapshot & {
     student_id: string;
-    name: string;
-    description: string | null;
-    features: string[] | null;
-  }[];
+  })[];
   const projectByStudentId = new Map(projects.map((p) => [p.student_id, p]));
 
   const priorReviews = ((priorReviewsData ?? []) as unknown as PriorReviewRow[]).filter(

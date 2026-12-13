@@ -65,6 +65,10 @@ class GenerateReviewRequest(AiRequest):
     project_name: str | None = None
     project_description: str | None = None
     project_features: list[str] = []
+    project_repo_url: str | None = None
+    project_demo_url: str | None = None
+    project_extra_notes: str | None = None
+    project_image_count: int = 0
 
 
 class GenerateReviewResponse(BaseModel):
@@ -167,6 +171,10 @@ class FinalPresentationReviewRequest(AiRequest):
     project_name: str | None = None
     project_description: str | None = None
     project_features: list[str] = []
+    project_repo_url: str | None = None
+    project_demo_url: str | None = None
+    project_extra_notes: str | None = None
+    project_image_count: int = 0
     presentation_notes: str | None = None
     grading_summary: str | None = None
     prior_reviews: list[SessionReviewItem] = []

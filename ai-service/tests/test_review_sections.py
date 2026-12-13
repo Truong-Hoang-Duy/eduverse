@@ -63,3 +63,47 @@ def test_should_leave_plain_session_comment_untouched() -> None:
     raw = "Em tiếp thu nhanh và chủ động hỏi bài. Em cần làm bài tập về nhà đầy đủ hơn."
 
     assert format_review_sections(raw) == raw
+
+
+def test_should_format_spck_three_part_review_with_project_title() -> None:
+    raw = (
+        "- **Sản phẩm:** Phân tích thị trường bất động sản và dự đoán giá nhà\n"
+        "- **Những phần em đã thực hiện:** Làm việc nghiêm túc.\n"
+        "- Rà soát bộ dữ liệu 1.500 tin đăng.\n"
+        "- **Điểm cần lưu ý & cải thiện:**\n"
+        "- Cần bổ sung thêm slide thuyết trình Canva.\n"
+        "- **Hướng thực hiện tiếp theo:** Hoàn thiện mạch trình bày trước buổi sau."
+    )
+
+    assert format_review_sections(raw) == (
+        "Sản phẩm: Phân tích thị trường bất động sản và dự đoán giá nhà\n"
+        "\n"
+        "Những phần em đã thực hiện:\n"
+        "- Làm việc nghiêm túc.\n"
+        "- Rà soát bộ dữ liệu 1.500 tin đăng.\n"
+        "\n"
+        "Điểm cần lưu ý & cải thiện:\n"
+        "- Cần bổ sung thêm slide thuyết trình Canva.\n"
+        "\n"
+        "Hướng thực hiện tiếp theo:\n"
+        "- Hoàn thiện mạch trình bày trước buổi sau."
+    )
+
+
+def test_should_strip_empty_or_placeholder_project_title_line() -> None:
+    raw = (
+        "Sản phẩm: Chưa cập nhật\n"
+        "\n"
+        "Những phần em đã thực hiện:\n"
+        "- Tập trung thực hành theo hướng dẫn của thầy.\n"
+        "\n"
+        "Điểm cần lưu ý & cải thiện:\n"
+        "- Cần sớm cập nhật đầy đủ thông tin dự án.\n"
+        "\n"
+        "Hướng thực hiện tiếp theo:\n"
+        "- Hoàn thiện các chức năng chính trước buổi sau."
+    )
+
+    result = format_review_sections(raw)
+    assert not result.startswith("Sản phẩm:")
+    assert result.startswith("Những phần em đã thực hiện:\n- Tập trung")

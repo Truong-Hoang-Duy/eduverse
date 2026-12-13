@@ -77,15 +77,19 @@ def test_project_period_includes_teacher_notes_about_spck() -> None:
     assert "SPCK" in prompt
 
 
-def test_project_period_without_notes_omits_the_block() -> None:
+def test_project_period_without_project_hides_title_and_reminds_update() -> None:
+    # Khi học viên chưa nhập sản phẩm trên hệ thống, prompt vẫn giữ bố cục 3 phần
+    # khoa học, ẩn dòng "Sản phẩm:" (không ghi "Chưa có") và nhắc khéo cập nhật hồ sơ.
     prompt = build(is_project_period=True, project_progress_notes=None)
 
-    assert "SPCK" not in prompt
+    assert "BỐ CỤC KHOA HỌC 3 PHẦN" in prompt
+    assert "BỎ HẲN dòng `Sản phẩm:`" in prompt
+    assert "Chưa cập nhật thông tin sản phẩm cuối khóa" in prompt
 
 
-def test_project_period_does_not_split_into_two_sections() -> None:
-    # KHÁC is_periodic_test: SPCK chỉ hòa vào đoạn nhận xét chung, không tách
-    # phần riêng — đây là chủ ý (xem prompts.py).
+def test_project_period_uses_three_part_scientific_structure() -> None:
+    # Nâng cấp 2026-12-13 (Phương án 1): buổi làm đồ án SPCK tách rõ 3 khối
+    # gạch đầu dòng khoa học, dễ hiểu với phụ huynh thay vì 1 đoạn văn xuôi.
     prompt = build(
         is_periodic_test=False,
         is_project_period=True,
@@ -93,7 +97,10 @@ def test_project_period_does_not_split_into_two_sections() -> None:
     )
 
     assert "HAI PHẦN TÁCH BIỆT" not in prompt
-    assert "KHÔNG tách thành mục riêng" in prompt
+    assert "Những phần em đã thực hiện:" in prompt
+    assert "Điểm cần lưu ý & cải thiện:" in prompt
+    assert "Hướng thực hiện tiếp theo:" in prompt
+    assert "SPCK PLAIN LANGUAGE" in prompt
 
 
 def test_normal_session_ignores_project_progress_notes_when_flag_is_off() -> None:

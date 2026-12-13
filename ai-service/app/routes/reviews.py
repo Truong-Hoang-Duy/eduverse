@@ -41,7 +41,20 @@ _MID_SENTENCE_COMMON_NOUN_RE = re.compile(
 )
 
 
-# Section headings the two-part review prompts ask for. The model sometimes
+# Dòng tiêu đề đề tài ở đầu nhận xét giai đoạn làm đồ án (SPCK): "Sản phẩm: <tên>".
+# Giữ nguyên trên 1 dòng (không tách thành gạch đầu dòng) và loại bỏ nếu lỡ viết "Chưa có".
+_PROJECT_TITLE_LINE_RE = re.compile(
+    r"^[ \t]*(?:[-*•+][ \t]+)?(?:\*\*)?[ \t]*"
+    r"Sản phẩm(?:[ \t]+(?:cuối khóa|đang thực hiện))?[ \t]*(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(?P<name>.*)$",
+    flags=re.IGNORECASE,
+)
+
+_EMPTY_PROJECT_PLACEHOLDER_RE = re.compile(
+    r"^(?:chưa có|chưa cập nhật|chưa nhập(?:\s+sản phẩm)?|không có|trống|none|n/a)\.?$",
+    flags=re.IGNORECASE,
+)
+
+# Section headings the structured review prompts ask for. The model sometimes
 # emits them as bullets ("- Kết quả bài kiểm tra định kỳ:"), which merges the
 # headings into the bullet list — normalize them back into standalone lines.
 _SECTION_HEADING_RE = re.compile(
@@ -49,18 +62,27 @@ _SECTION_HEADING_RE = re.compile(
     r"(?P<heading>"
     r"Quá trình học tập(?: các buổi vừa qua| suốt khóa)?|"
     r"Kết quả (?:bài )?kiểm tra(?: định kỳ| cuối khóa)?|"
-    r"Sản phẩm cuối khóa và buổi thuyết trình"
+    r"Sản phẩm cuối khóa và buổi thuyết trình|"
+    r"Những phần em đã thực hiện|"
+    r"Điểm cần lưu ý(?:\s*(?:&|và)\s*cải thiện)?|"
+    r"Điểm cần cải thiện|"
+    r"Hướng thực hiện tiếp theo|"
+    r"Bước tiếp theo"
     r")[ \t]*(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*(?P<rest>.*)$",
     flags=re.IGNORECASE,
 )
 
 
 def format_review_sections(text: str) -> str:
-    """Đưa tiêu đề phần ('Quá trình học tập...', 'Kết quả bài kiểm tra...')
-    về dòng riêng, không gạch đầu dòng, và cách phần trước bằng 1 dòng trống.
+    """Đưa tiêu đề phần ('Quá trình học tập...', 'Kết quả bài kiểm tra...',
+    'Những phần em đã thực hiện:', 'Điểm cần lưu ý & cải thiện:',
+    'Hướng thực hiện tiếp theo:') về dòng riêng, không gạch đầu dòng,
+    và cách phần trước bằng 1 dòng trống.
 
-    Nội dung lỡ viết chung dòng với tiêu đề được tách thành gạch đầu dòng mới.
-    Văn bản không có tiêu đề phần nào được giữ nguyên.
+    Dòng đầu 'Sản phẩm: <tên>' giữ nguyên trên 1 dòng riêng (bỏ qua nếu giá trị
+    rỗng/placeholder kiểu 'Chưa có'). Nội dung lỡ viết chung dòng với tiêu đề
+    mục được tách thành gạch đầu dòng mới. Văn bản không có tiêu đề phần nào
+    được giữ nguyên.
     """
     if not text:
         return text
@@ -71,6 +93,15 @@ def format_review_sections(text: str) -> str:
 
     output: list[str] = []
     for line in lines:
+        title_match = _PROJECT_TITLE_LINE_RE.match(line)
+        if title_match and not _SECTION_HEADING_RE.match(line):
+            raw_name = title_match.group("name").strip().strip("*").strip()
+            if raw_name and not _EMPTY_PROJECT_PLACEHOLDER_RE.match(raw_name):
+                if output and output[-1].strip():
+                    output.append("")
+                output.append(f"Sản phẩm: {raw_name}")
+            continue
+
         match = _SECTION_HEADING_RE.match(line)
         if not match:
             if line.strip() or (output and output[-1].strip()):
@@ -81,7 +112,7 @@ def format_review_sections(text: str) -> str:
         if output and output[-1].strip():
             output.append("")
         output.append(f"{heading}:")
-        rest = match.group("rest").strip()
+        rest = match.group("rest").strip().strip("*").strip()
         if rest:
             output.append(rest if rest.startswith("- ") else f"- {rest}")
 
@@ -158,6 +189,10 @@ def generate_review(body: GenerateReviewRequest) -> GenerateReviewResponse:
         project_name=body.project_name,
         project_description=body.project_description,
         project_features=body.project_features,
+        project_repo_url=body.project_repo_url,
+        project_demo_url=body.project_demo_url,
+        project_extra_notes=body.project_extra_notes,
+        project_image_count=body.project_image_count,
         student_note=body.student_note,
     )
     data = generate_json(
@@ -305,6 +340,10 @@ def generate_final_presentation_review(
         project_name=body.project_name,
         project_description=body.project_description,
         project_features=body.project_features,
+        project_repo_url=body.project_repo_url,
+        project_demo_url=body.project_demo_url,
+        project_extra_notes=body.project_extra_notes,
+        project_image_count=body.project_image_count,
         presentation_notes=body.presentation_notes,
         grading_summary=body.grading_summary,
         prior_reviews_text=prior_reviews_text,

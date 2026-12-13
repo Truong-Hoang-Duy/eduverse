@@ -2,6 +2,8 @@
 
 import re
 
+from app.project_audit import audit_project_submission
+
 SYSTEM_ROLE = (
     "Bạn là giáo viên dạy lập trình cho học sinh nhỏ tuổi tại Việt Nam. "
     "Luôn trả lời bằng tiếng Việt, giọng thân thiện và khích lệ. "
@@ -410,6 +412,28 @@ EXAM_ABSTRACTION_RULE = (
 )
 
 
+SPCK_PLAIN_LANGUAGE_RULE = (
+    "QUY TẮC CHUYỂN HÓA SẢN PHẨM CUỐI KHÓA SANG NGÔN NGỮ KHOA HỌC, GẦN GŨI PHỤ HUYNH (SPCK PLAIN LANGUAGE):\n"
+    "- Nhận xét giai đoạn làm sản phẩm phải KHOA HỌC, RÀNH MẠCH theo từng việc cụ thể em đã làm, "
+    "nhưng KHÔNG quá kỹ thuật để phụ huynh không chuyên công nghệ đọc vẫn hiểu ngay con đang xây dựng sản phẩm gì và đã làm được tới đâu.\n"
+    "- TUYỆT ĐỐI CẤM sao chép nguyên các thuật ngữ chuyên sâu, tên thư viện/thuật toán phức tạp, tên cột dữ liệu, tên file hoặc chỉ số kỹ thuật thô từ mô tả của học viên: "
+    "cấm viết 'HistGradientBoostingRegressor', 'ColumnTransformer', 'SimpleImputer', 'OneHotEncoder', 'OrdinalEncoder', 'StandardScaler', "
+    "'Pipeline', 'IQR', 'Outliers', 'LightGBM', 'Random Forest', 'Gradient Boosting', 'Ridge Regression', 'LinearRegression', "
+    "'permutation_importance', 'Cross-Validation', 'MAE', 'MSE', 'RMSE', 'R² = 0.9687', 'log1p', 'NaN', 'train/test 80/20', tên tệp `.csv`/`.xlsx`, "
+    "hay giữ lại rác định dạng Markdown (`##`, `**`, `` ` ``, `$R^2$`) và tiêu đề VIẾT IN HOA toàn bộ.\n"
+    "- HÃY CHUYỂN HÓA từng đầu việc thành hành động & giá trị thực tế gần gũi:\n"
+    "  + Làm sạch dữ liệu / IQR / xử lý ngoại lai / kiểm tra dữ liệu thiếu → 'rà soát, làm sạch bộ dữ liệu và xử lý các thông tin thiếu hoặc bất thường để số liệu sát thực tế hơn'.\n"
+    "  + Feature Engineering → 'tự tính toán thêm các chỉ số phân tích mới (như tuổi đời sản phẩm, doanh số ước tính, điểm chất lượng...) để khai thác dữ liệu sâu hơn'.\n"
+    "  + So sánh các mô hình dự đoán / giảm sai số MAE, RMSE / nâng R² → 'thử nghiệm và nâng cấp mô hình dự đoán giúp mức sai lệch giảm rõ rệt, kết quả sát thực tế hơn'.\n"
+    "  + Xếp hạng tầm quan trọng đặc trưng (permutation_importance) → 'tìm ra và xếp hạng các yếu tố tác động mạnh nhất đến kết quả (khu vực, diện tích, mức độ quan tâm...)'.\n"
+    "  + Triển khai Streamlit / Vercel / GitHub Pages / Scratch / itch.io → 'đưa sản phẩm lên trang web dùng thử trực tuyến' hoặc 'hoàn thiện bản chạy thử của trò chơi/ứng dụng'.\n"
+    "  + Trực quan hóa bằng nhiều biểu đồ → 'xây dựng hệ thống biểu đồ trực quan giúp so sánh xu hướng và quan sát dữ liệu dễ hiểu hơn'.\n"
+    "  + Chuẩn bị slide trên Canva / Google Slides → 'đã chuẩn bị slide thuyết trình đầy đủ trên Canva (hoặc Google Slides)'.\n"
+    "- CHỐNG SUY DIỄN / BỊA TÍNH NĂNG: CHỈ nhận xét dựa trên dữ liệu sản phẩm và quan sát thực tế được cung cấp. "
+    "Nếu sản phẩm là bài phân tích dữ liệu (chưa có web demo tương tác) thì TUYỆT ĐỐI KHÔNG bịa nhận xét về 'phần giao diện người dùng nhập dữ liệu'."
+)
+
+
 def build_review_prompt(
     student_name: str,
     session_title: str,
@@ -429,6 +453,10 @@ def build_review_prompt(
     project_name: str | None = None,
     project_description: str | None = None,
     project_features: list[str] | None = None,
+    project_repo_url: str | None = None,
+    project_demo_url: str | None = None,
+    project_extra_notes: str | None = None,
+    project_image_count: int = 0,
     student_note: str | None = None,
 ) -> str:
     """`is_periodic_test`: buổi có kiểm tra định kỳ (GV tự đánh dấu — KHÔNG cứng
@@ -437,8 +465,24 @@ def build_review_prompt(
     KHÔNG viết chung một đoạn — khác hẳn nhận xét buổi thường (3-5 câu liền).
 
     `is_project_period`: buổi có làm sản phẩm cuối khóa/SPCK (GV tự đánh dấu,
-    cùng cơ chế is_periodic_test, thêm 2026-08-28). KHÁC is_periodic_test: quan
-    sát SPCK CHỈ hòa vào đoạn nhận xét chung, KHÔNG tách phần riêng."""
+    cùng cơ chế is_periodic_test; nâng cấp 2026-12-13 sang cấu trúc khoa học
+    3 phần gạch đầu dòng nêu rõ em đã làm được gì, điểm cần lưu ý/đường dẫn/slide
+    và hướng tiếp theo, viết dễ hiểu với phụ huynh)."""
+    project_audit = (
+        audit_project_submission(
+            project_name=project_name,
+            project_description=project_description,
+            project_features=project_features,
+            project_repo_url=project_repo_url,
+            project_demo_url=project_demo_url,
+            project_extra_notes=project_extra_notes,
+            project_image_count=project_image_count,
+            session_number=session_number,
+        )
+        if is_project_period
+        else None
+    )
+
     if is_periodic_test:
         instruction = (
             "Buổi này có KIỂM TRA ĐỊNH KỲ. Hãy viết nhận xét thành HAI PHẦN "
@@ -455,6 +499,28 @@ def build_review_prompt(
             "đừng bịa thêm chi tiết cụ thể (điểm số, số câu đúng...).\n"
             "Mỗi gạch đầu dòng bắt đầu bằng ký tự '- '. Tiêu đề mỗi phần ('Quá trình học tập:', 'Kết quả kiểm tra định kỳ:') viết trên 1 dòng riêng, KHÔNG có '- ' ở đầu và không đánh số; hai phần cách nhau 1 dòng trống. Không tự thêm lời chào. "
             "QUY TẮC XƯNG HÔ: Chỉ gọi học viên là 'em'; khi xưng hô hoặc nhắc tới giáo viên, CHỈ dùng từ 'thầy' — TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'."
+        )
+    elif is_project_period:
+        has_named_project = bool(project_audit and project_audit.has_project)
+        title_line_rule = (
+            "- Dòng đầu tiên ghi đúng: `Sản phẩm: <Tên sản phẩm gọn gàng, viết đúng chính tả tiếng Việt, KHÔNG viết IN HOA toàn bộ>`, rồi xuống cách 1 dòng trống.\n"
+            if has_named_project
+            else "- Học viên CHƯA nhập tên sản phẩm trên hệ thống: nếu trong 'Ghi chú riêng của giáo viên' có nêu rõ tên đề tài thì ghi dòng đầu `Sản phẩm: <Tên đề tài>` rồi cách 1 dòng trống; nếu KHÔNG có tên đề tài cụ thể thì BỎ HẲN dòng `Sản phẩm:` (TUYỆT ĐỐI KHÔNG viết 'Sản phẩm: Chưa có' hay 'Chưa cập nhật'), bắt đầu thẳng từ mục `Những phần em đã thực hiện:`.\n"
+        )
+        instruction = (
+            "Buổi này là GIAI ĐOẠN LÀM SẢN PHẨM CUỐI KHÓA (SPCK). Hãy viết nhận xét theo "
+            "BỐ CỤC KHOA HỌC 3 PHẦN GẠCH ĐẦU DÒNG RÕ RÀNG, NGẮN GỌN, DỄ HIỂU VỚI PHỤ HUYNH "
+            "(tổng khoảng 5-7 gạch đầu dòng, mỗi ý 1-2 câu súc tích; TUYỆT ĐỐI KHÔNG viết dồn thành 1 đoạn văn dài và KHÔNG thêm lời chào):\n"
+            f"{title_line_rule}"
+            "CẤU TRÚC 3 PHẦN BẮT BUỘC (tiêu đề viết NGUYÊN VĂN trên 1 dòng riêng, KHÔNG có '- ' hay số thứ tự trước tiêu đề, KHÔNG dùng dấu `**`; giữa các phần cách nhau đúng 1 dòng trống; mỗi ý bên dưới bắt đầu bằng '- '):\n\n"
+            "Những phần em đã thực hiện:\n"
+            "- (2-4 gạch đầu dòng) Nêu CỤ THỂ những việc em đã làm được theo trình tự mạch lạc: kết hợp thái độ/cách làm việc (nếu có quan sát của thầy) và bóc tách từng hạng mục/tính năng thật của sản phẩm bằng ngôn ngữ đời thường theo SPCK_PLAIN_LANGUAGE_RULE (quy mô dữ liệu/ý tưởng, các bước xử lý hoặc tính năng đã dựng, biểu đồ/sản phẩm dùng thử trực tuyến, việc đã chuẩn bị slide thuyết trình đầy đủ trên Canva/Google Slides hoặc gắn đúng mã nguồn GitHub nếu có). Nếu em chưa nhập sản phẩm thì chỉ bám sát quan sát của thầy và tiến trình buổi học — TUYỆT ĐỐI KHÔNG bịa tên đề tài, bộ dữ liệu hay tính năng cụ thể.\n\n"
+            "Điểm cần lưu ý & cải thiện:\n"
+            "- (1-2 gạch đầu dòng — BẮT BUỘC có, không khen một chiều) Gắn trực tiếp vào sản phẩm và hồ sơ dự án thực tế của em: góp ý kỹ thuật/thói quen làm việc thiết thực (tự kiểm tra kết quả sau từng bước, giải thích ý nghĩa biểu đồ/chức năng, kiểm thử nhiều tình huống...) VÀ nhắc khéo đúng các thiếu sót/lỗi đường dẫn được chỉ ra trong KẾT QUẢ KIỂM TRA HỒ SƠ DỰ ÁN (như chưa nhập thông tin dự án, còn thiếu danh sách chức năng, thiếu slide thuyết trình, hoặc dán nhầm đường dẫn Google Drive/slide/localhost vào mục GitHub hay Demo — diễn đạt lịch sự, không dùng tên cột kỹ thuật). "
+            "QUY TẮC CHỐNG LẶP BTVN CŨ: CHỈ nhắc bài tập về nhà nếu quan sát/ghi chú của CHÍNH buổi này có nêu thiếu BTVN; TUYỆT ĐỐI KHÔNG tự lôi câu nhắc BTVN hay 'dành 30-45 phút làm bài tập trên hệ thống' từ nhận xét các buổi trước dán sang buổi làm đồ án.\n\n"
+            "Hướng thực hiện tiếp theo:\n"
+            "- (1 gạch đầu dòng) Chốt mục tiêu ngắn gọn, cụ thể cho buổi tiếp theo (hoặc hoàn thiện slide và luyện trình bày nếu là buổi 13 trước Demo Day).\n"
+            "QUY TẮC XƯNG HÔ & BỐI CẢNH: Chỉ gọi học viên là 'em' (không gọi tên riêng); khi nhắc tới giáo viên CHỈ dùng từ 'thầy' — TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'. Không nhắc số thứ tự buổi học hay tiêu đề buổi học; tránh lặp lại câu mở đầu khuôn sáo giữa các học viên."
         )
     else:
         instruction = (
@@ -534,38 +600,63 @@ def build_review_prompt(
             f"{', '.join(test_process_notes)} — dùng cho PHẦN 2 (kết quả kiểm "
             "tra định kỳ)."
         )
-    if is_project_period:
+    if is_project_period and project_audit is not None:
         spck_parts = []
-        if project_name:
-            spck_parts.append(f"- Tên sản phẩm cuối khóa (SPCK) của em: {project_name}")
-        if project_description:
-            spck_parts.append(f"- Ý tưởng / mô tả sản phẩm: {project_description}")
-        if project_features:
-            spck_parts.append(f"- Các tính năng chính em đăng ký làm: {', '.join(project_features)}")
+        if project_audit.has_project:
+            spck_parts.append(f"- Tên sản phẩm cuối khóa (SPCK) của em: {project_audit.clean_name}")
+            if project_audit.clean_description:
+                spck_parts.append(f"- Ý tưởng / mô tả sản phẩm: {project_audit.clean_description}")
+            if project_audit.clean_features:
+                spck_parts.append(
+                    f"- Các tính năng chính em đăng ký làm: {'; '.join(project_audit.clean_features)}"
+                )
+            else:
+                spck_parts.append("- Các tính năng chính: (Học viên CHƯA điền danh sách chức năng)")
+            if not project_audit.has_live_web_demo:
+                spck_parts.append(
+                    "- Lưu ý hình thức sản phẩm: Chưa thấy link web/app dùng thử trực tuyến — không tự suy diễn em đang làm giao diện web nhập liệu nếu mô tả không đề cập."
+                )
+        else:
+            spck_parts.append(
+                "- Trạng thái hồ sơ sản phẩm: Học viên CHƯA nhập tên, mô tả và chức năng sản phẩm cuối khóa trên hệ thống."
+            )
+
         if project_progress_notes:
-            spck_parts.append(f"- Quan sát của giáo viên trong buổi hôm nay: {', '.join(project_progress_notes)}")
+            spck_parts.append(
+                f"- Quan sát của giáo viên trong buổi hôm nay: {', '.join(project_progress_notes)}"
+            )
+
+        if project_audit.strength_signals:
+            spck_parts.append(
+                "- Hạng mục hồ sơ/tài liệu ĐÃ HOÀN THIỆN (nên ghi nhận cụ thể trong mục 'Những phần em đã thực hiện'):\n"
+                + "\n".join(f"  + {s}" for s in project_audit.strength_signals)
+            )
+        if project_audit.issue_signals:
+            spck_parts.append(
+                "- KẾT QUẢ KIỂM TRA HỒ SƠ DỰ ÁN — CÁC ĐIỂM THIẾU HOẶC DÁN NHẦM ĐƯỜNG DẪN (nhắc khéo, lịch sự trong mục 'Điểm cần lưu ý & cải thiện'):\n"
+                + "\n".join(f"  + {issue}" for issue in project_audit.issue_signals)
+            )
 
         if session_number == 13:
             session_13_guideline = (
                 "🔴 QUY TẮC ĐẶC BIỆT CHO BUỔI 13 (BUỔI HOÀN THÀNH SẢN PHẨM CUỐI KHÓA):\n"
                 "- Buổi 13 là buổi học sinh đã HOÀN THÀNH XONG SẢN PHẨM trước thềm buổi 14 thuyết trình/tổng kết.\n"
-                "- Hướng nhận xét: TÍCH CỰC, KHÍCH LỆ VÀ GHI NHẬN THÀNH QUẢ. Chúc mừng em đã kiên trì hiện thực hóa ý tưởng thành sản phẩm, khen ngợi tính năng nổi bật hoặc sự sáng tạo của dự án.\n"
-                "- Điểm cải thiện/lưu ý: Nhẹ nhàng, xây dựng, tập trung vào kỹ năng tự tin chia sẻ/thuyết trình trước lớp ở buổi 14 Demo Day sắp tới, hoặc trau chuốt thêm slide/âm thanh/hình ảnh cuối cùng."
+                "- Hướng nhận xét: TÍCH CỰC, KHÍCH LỆ VÀ GHI NHẬN THÀNH QUẢ. Chúc mừng em đã kiên trì hiện thực hóa ý tưởng thành sản phẩm, khen ngợi các phần việc nổi bật (kể cả slide thuyết trình / web demo / biểu đồ nếu có).\n"
+                "- Điểm cải thiện/lưu ý: Nhẹ nhàng, xây dựng — ưu tiên kiểm tra nốt các đường dẫn/slide còn thiếu hoặc nhầm (nếu có) và trau chuốt kỹ năng tự tin chia sẻ/thuyết trình trước lớp ở buổi 14 Demo Day sắp tới."
             )
         else:
             session_13_guideline = (
                 "🔴 QUY TẮC CHO BUỔI ĐANG THỰC HIỆN ĐỒ ÁN (IN-PROGRESS):\n"
-                "- Đây là buổi học sinh đang trong quá trình thực hiện dự án: Nhận xét bám sát vào tiến độ làm việc của buổi hôm nay (đang dựng giao diện, lập trình tính năng nào, xử lý lỗi gì), TUYỆT ĐỐI KHÔNG viết như thể em đã hoàn thành 100% dự án."
+                "- Đây là buổi học sinh đang trong quá trình thực hiện dự án: Nhận xét bám sát những phần em đã làm được tới hiện tại và điểm cần hoàn thiện tiếp, TUYỆT ĐỐI KHÔNG viết như thể em đã hoàn thành 100% dự án."
             )
 
-        if spck_parts or session_number == 13:
-            detail_text = "\n".join(spck_parts)
-            parts.append(
-                f"NGỮ CẢNH SẢN PHẨM CUỐI KHÓA (SPCK):\n"
-                f"{detail_text}\n"
-                f"{session_13_guideline}\n"
-                "- Hòa các thông tin sản phẩm và quan sát trên vào một đoạn nhận xét liền mạch tự nhiên gửi phụ huynh, KHÔNG tách thành mục riêng."
-            )
+        detail_text = "\n".join(spck_parts)
+        parts.append(
+            f"{SPCK_PLAIN_LANGUAGE_RULE}\n\n"
+            f"NGỮ CẢNH SẢN PHẨM CUỐI KHÓA (SPCK):\n"
+            f"{detail_text}\n"
+            f"{session_13_guideline}"
+        )
     if previous_comment:
         parts.append(
             f"Bản nháp bạn đã viết trước đó cho ĐÚNG buổi này (giáo viên bấm tạo "
@@ -1036,6 +1127,10 @@ def build_final_presentation_review_prompt(
     session_content: str | None = None,
     session_context: str | None = None,
     grading_summary: str | None = None,
+    project_repo_url: str | None = None,
+    project_demo_url: str | None = None,
+    project_extra_notes: str | None = None,
+    project_image_count: int = 0,
 ) -> str:
     """Xây dựng prompt tổng kết toàn khóa học (Buổi 14 / Demo Day hoặc Bài kiểm tra cuối khóa)
     hoặc đánh giá bài kiểm tra định kỳ (Buổi 5, 9...).
@@ -1090,12 +1185,35 @@ def build_final_presentation_review_prompt(
         )
 
     if not is_exam:
-        if project_name:
-            parts.append(f"Tên sản phẩm cuối khóa (SPCK): {project_name}")
-        if project_description:
-            parts.append(f"Mô tả sản phẩm: {project_description}")
-        if project_features:
-            parts.append(f"Các tính năng chính của sản phẩm: {', '.join(project_features)}")
+        final_audit = audit_project_submission(
+            project_name=project_name,
+            project_description=project_description,
+            project_features=project_features,
+            project_repo_url=project_repo_url,
+            project_demo_url=project_demo_url,
+            project_extra_notes=project_extra_notes,
+            project_image_count=project_image_count,
+            session_number=session_number or 14,
+        )
+        parts.append(SPCK_PLAIN_LANGUAGE_RULE)
+        if final_audit.has_project:
+            parts.append(f"Tên sản phẩm cuối khóa (SPCK): {final_audit.clean_name}")
+            if final_audit.clean_description:
+                parts.append(f"Mô tả sản phẩm: {final_audit.clean_description}")
+            if final_audit.clean_features:
+                parts.append(
+                    f"Các tính năng chính của sản phẩm: {'; '.join(final_audit.clean_features)}"
+                )
+            if final_audit.strength_signals:
+                parts.append(
+                    "Hạng mục hồ sơ/tài liệu sản phẩm ĐÃ HOÀN THIỆN:\n"
+                    + "\n".join(f"- {s}" for s in final_audit.strength_signals)
+                )
+            if final_audit.issue_signals:
+                parts.append(
+                    "Điểm hồ sơ/đường dẫn sản phẩm cần nhắc khéo (slide, GitHub, demo, danh sách chức năng):\n"
+                    + "\n".join(f"- {issue}" for issue in final_audit.issue_signals)
+                )
 
     if presentation_notes:
         if is_periodic_exam:

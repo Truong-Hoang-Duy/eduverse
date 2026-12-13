@@ -982,6 +982,10 @@
   (user yêu cầu 2026-12-06, migration `20261206000000_project_features_and_comment_delete.sql`):
   - Đổi `FeatureChips` (`<Input>` + nút Thêm + chip, giới hạn 80 ký tự/mục) sang 1 ô `<Textarea>` có giới hạn chiều cao (`min-h-28 max-h-48 overflow-y-auto resize-none`), nới giới hạn `projects.features` lên tối đa 30 dòng / mỗi mục ≤5.000 ký tự / tổng ≤5.000 ký tự (khớp 3 tầng: client, `saveProject`, CHECK constraint DB). Các khung hiển thị sản phẩm (`ProjectCard`, `ProjectFeaturesAndLinks`, `ProjectShowcase`, `ShowcaseView`) tự chuyển sang thẻ bo góc chữ nhật full-width (`whitespace-pre-wrap break-words`) khi mục chức năng dài (>60 ký tự).
   - Bình luận `project_comments`: khôi phục quyền xóa cho giáo viên dạy lớp đó (`author_id = auth.uid() or is_teacher_of_class(p.class_id)`), bật `replica identity full` cho Realtime DELETE, truyền `canModerateComments` ở `/teacher/gallery` (dùng `ConfirmDialog`), và `deleteComment` kiểm tra dòng đã xóa thực tế thay vì im lặng.
+- **Nhận xét AI giai đoạn làm sản phẩm cuối khóa (`is_project_period`) chuyển sang cấu trúc 3 phần gạch đầu dòng khoa học & tự kiểm tra link slide/GitHub/demo** (user chốt 2026-12-13 — đảo ngược luật cũ 2026-08-28 "hòa vào 1 đoạn văn, không tách mục"):
+  - Cấu trúc cố định: dòng đầu `Sản phẩm: <Tên gọn>` (BỎ HẲN nếu HV chưa nhập SPCK, cấm ghi `"Chưa có"`) → `Những phần em đã thực hiện:` (2–4 gạch đầu dòng cụ thể, chuyển hóa thuật ngữ kỹ thuật sang ngôn ngữ phụ huynh qua `SPCK_PLAIN_LANGUAGE_RULE`) → `Điểm cần lưu ý & cải thiện:` (1–2 gạch đầu dòng sát sản phẩm + nhắc khéo nếu chưa nhập hồ sơ/thiếu chức năng/thiếu slide từ buổi ≥11/dán nhầm link Google Drive, slide, localhost vào mục GitHub hoặc Demo; CHỈ nhắc BTVN nếu chính buổi đó có ghi nhận, cấm lôi từ `prior_comments`) → `Hướng thực hiện tiếp theo:` (1 gạch đầu dòng).
+  - Tự động gửi thêm `project_repo_url`, `project_demo_url`, `project_extra_notes`, `project_image_count` sang `/generate-review` và `/generate-final-presentation-review`, đồng thời hiển thị badge trạng thái hồ sơ SPCK ngay trên thẻ học viên trong `review-editor.tsx`.
+
 
 
 
