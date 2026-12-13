@@ -1,11 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import type { ReviewCombo } from "@/lib/actions/review-combos";
-import type { PriorReviewHistoryItem } from "@/lib/actions/reviews";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { academicLevelLabel } from "@/lib/academic-levels";
+import {
+  generateAiReview,
+  generateFinalPresentationReview,
+  type PriorReviewHistoryItem,
+  saveReview,
+} from "@/lib/actions/reviews";
+import {
+  buildReviewSaveFormData,
+  resolveBatchStudentInputs,
+  shouldStopBatchOnError,
+} from "@/lib/batch-review";
+import { collectSessionReviewDrafts } from "@/lib/review-drafts";
 import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
+import { withSubstituteTeachingContext } from "@/lib/substitute-classes";
 import type { ActionResult } from "@/lib/types";
 import {
   buildLmsStudentPayload,
@@ -59,7 +80,6 @@ export function ReviewList({
   priorSelectionsByStudentId,
   allPriorReviewsByStudentId,
   projectsByStudentId,
-  combos,
   saveAction,
   extraHiddenFields,
   onAcademicLevelChange,
@@ -83,16 +103,28 @@ export function ReviewList({
   priorSelectionsByStudentId: Map<string, PriorSelection[]>;
   allPriorReviewsByStudentId?: Map<string, PriorReviewHistoryItem[]>;
   projectsByStudentId?: Map<string, SpckProjectSnapshot>;
-  combos: ReviewCombo[];
   saveAction?: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   extraHiddenFields?: Record<string, string>;
   onAcademicLevelChange?: (studentId: string, level: string | null) => Promise<void>;
   isSubstituteTeaching?: boolean;
 }) {
+  const router = useRouter();
   const [status, setStatus] = useState<StatusFilter>("all");
   const [lmsSending, setLmsSending] = useState(false);
   const [lmsNotice, setLmsNotice] = useState("");
   const [lmsInstallOpen, setLmsInstallOpen] = useState(false);
+  const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    done: number;
+    total: number;
+    currentName: string;
+  } | null>(null);
+  const [batchNotice, setBatchNotice] = useState<{
+    tone: "ok" | "warn";
+    text: string;
+  } | null>(null);
+  const cancelBatchRef = useRef(false);
 
   const totalCount = students.length;
   const doneCount = students.filter((s) =>
@@ -100,6 +132,20 @@ export function ReviewList({
   ).length;
   const pendingCount = totalCount - doneCount;
   const percent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+
+  const presentStudents = students.filter(
+    (s) => !reviewByStudentId.get(s.id)?.is_absent
+  );
+  const absentCount = totalCount - presentStudents.length;
+  const pendingPresentStudents = presentStudents.filter(
+    (s) => !isHandled(reviewByStudentId.get(s.id) ?? null)
+  );
+  const hasFinalEvaluation =
+    Boolean(isFinalPresentation) || Boolean(isPeriodicTest);
+  const isExam = Boolean(isPeriodicTest && !isFinalPresentation);
+  const isPeriodicExam = Boolean(
+    isPeriodicTest && !isFinalSession && !isFinalPresentation
+  );
 
   // Map số thứ tự cố định theo danh sách lớp
   const studentIndexMap = new Map<string, number>();
@@ -232,6 +278,206 @@ export function ReviewList({
     setTimeout(() => setLmsNotice(""), 5000);
   }
 
+  async function runBatchRegenerate(targets: StudentForReview[]) {
+    setBatchConfirmOpen(false);
+    if (targets.length === 0 || batchRunning) return;
+
+    cancelBatchRef.current = false;
+    setBatchRunning(true);
+    setBatchNotice(null);
+
+    const draftsMap =
+      typeof window !== "undefined"
+        ? collectSessionReviewDrafts(sessionId, window.localStorage)
+        : {};
+    const effectiveSaveAction = saveAction ?? saveReview;
+    const effectiveContext = withSubstituteTeachingContext(
+      sessionContext,
+      isSubstituteTeaching
+    );
+
+    let succeeded = 0;
+    const failedNames: string[] = [];
+    let stopReason = "";
+
+    for (let i = 0; i < targets.length; i++) {
+      if (cancelBatchRef.current) {
+        stopReason = "Đã dừng theo yêu cầu của thầy.";
+        break;
+      }
+
+      const student = targets[i];
+      setBatchProgress({
+        done: i,
+        total: targets.length,
+        currentName: student.full_name,
+      });
+
+      const saved = reviewByStudentId.get(student.id) ?? null;
+      const draft = draftsMap[student.id];
+      const inputs = resolveBatchStudentInputs({
+        saved,
+        draft,
+        isProjectPeriod,
+        hasFinalEvaluation,
+      });
+      const proj = projectsByStudentId?.get(student.id) ?? null;
+      const level = academicLevelLabel(student.academic_level) ?? undefined;
+
+      try {
+        let generatedComment = "";
+        let aiErrorMsg: string | undefined;
+
+        if (hasFinalEvaluation) {
+          const gradingSummary = readCachedGradingSummaryFromStorage(
+            sessionId,
+            student.id
+          ).trim();
+          const res = await generateFinalPresentationReview({
+            studentName: student.full_name,
+            classCode: classCode ?? "",
+            courseName: courseName ?? "",
+            academicLevel: level,
+            projectName: isFinalPresentation ? proj?.name : undefined,
+            projectDescription: isFinalPresentation
+              ? (proj?.description ?? undefined)
+              : undefined,
+            projectFeatures: isFinalPresentation
+              ? (proj?.features ?? undefined)
+              : undefined,
+            projectRepoUrl: isFinalPresentation
+              ? (proj?.repo_url ?? undefined)
+              : undefined,
+            projectDemoUrl: isFinalPresentation
+              ? (proj?.demo_url ?? undefined)
+              : undefined,
+            projectExtraNotes: isFinalPresentation
+              ? (proj?.extra_notes ?? undefined)
+              : undefined,
+            projectImageCount: isFinalPresentation
+              ? (proj?.image_urls?.length ?? 0)
+              : undefined,
+            presentationNotes: inputs.presentationNotes || undefined,
+            gradingSummary: gradingSummary || undefined,
+            priorReviews: allPriorReviewsByStudentId?.get(student.id) ?? [],
+            currentStrengths: [],
+            currentImprovements: [],
+            isExam,
+            isPeriodicExam,
+            sessionNumber,
+            sessionTitle,
+            sessionContent,
+            sessionContext: effectiveContext,
+          });
+          aiErrorMsg = res.error;
+          if (res.evaluation?.comment) {
+            generatedComment = res.evaluation.comment;
+            if (typeof window !== "undefined") {
+              try {
+                window.localStorage.setItem(
+                  `eduverse_rubric_${sessionId}_${student.id}`,
+                  JSON.stringify(res.evaluation)
+                );
+              } catch {}
+            }
+          }
+        } else {
+          const res = await generateAiReview({
+            studentName: student.full_name,
+            sessionTitle,
+            sessionContent,
+            strengths: isProjectPeriod ? [] : inputs.saveStrengths,
+            improvements: isProjectPeriod ? [] : inputs.saveImprovements,
+            courseName: courseName || undefined,
+            sessionNumber,
+            projectName: proj?.name,
+            projectDescription: proj?.description ?? undefined,
+            projectFeatures: proj?.features ?? undefined,
+            projectRepoUrl: proj?.repo_url ?? undefined,
+            projectDemoUrl: proj?.demo_url ?? undefined,
+            projectExtraNotes: proj?.extra_notes ?? undefined,
+            projectImageCount: proj?.image_urls?.length ?? 0,
+            sessionContext: effectiveContext,
+            studentNote: inputs.studentNote || undefined,
+            isPeriodicTest,
+            isProjectPeriod,
+            projectProgressNotes: isProjectPeriod
+              ? inputs.projectProgressNotes
+              : undefined,
+            previousComment: undefined,
+            priorComments: priorCommentsByStudentId.get(student.id) ?? [],
+            academicLevel: level,
+          });
+          aiErrorMsg = res.error;
+          generatedComment = res.comment?.trim() ?? "";
+        }
+
+        if (aiErrorMsg || !generatedComment) {
+          const reason = aiErrorMsg || "AI không trả về nội dung nhận xét.";
+          failedNames.push(student.full_name);
+          if (shouldStopBatchOnError(reason)) {
+            stopReason = reason;
+            break;
+          }
+          continue;
+        }
+
+        const fd = buildReviewSaveFormData({
+          sessionId,
+          studentId: student.id,
+          strengths: inputs.saveStrengths,
+          improvements: inputs.saveImprovements,
+          studentNote: inputs.studentNote,
+          aiComment: generatedComment,
+          extraHiddenFields,
+        });
+        const saveRes = await effectiveSaveAction({}, fd);
+        if (saveRes?.error) {
+          failedNames.push(student.full_name);
+          if (shouldStopBatchOnError(saveRes.error)) {
+            stopReason = saveRes.error;
+            break;
+          }
+          continue;
+        }
+
+        succeeded += 1;
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error ? err.message : "Lỗi kết nối máy chủ AI.";
+        failedNames.push(student.full_name);
+        if (shouldStopBatchOnError(msg)) {
+          stopReason = msg;
+          break;
+        }
+      }
+    }
+
+    setBatchProgress(null);
+    setBatchRunning(false);
+    router.refresh();
+
+    if (succeeded === targets.length && failedNames.length === 0 && !stopReason) {
+      setBatchNotice({
+        tone: "ok",
+        text: `✓ Đã nhận xét lại và lưu thành công ${succeeded}/${targets.length} học viên!`,
+      });
+    } else {
+      const parts: string[] = [
+        `Đã nhận xét lại ${succeeded}/${targets.length} học viên`,
+      ];
+      if (stopReason) {
+        parts.push(stopReason);
+      } else if (failedNames.length > 0) {
+        parts.push(`Chưa tạo được cho: ${failedNames.join(", ")}`);
+      }
+      setBatchNotice({
+        tone: "warn",
+        text: `${parts.join(" — ")}.`,
+      });
+    }
+  }
+
   return (
     <div className="space-y-4">
       {/* Toolbar thông minh: Thống kê tiến độ + Tabs lọc 1 chạm + Thao tác Bung/Thu gọn */}
@@ -303,13 +549,26 @@ export function ReviewList({
             </button>
           </div>
 
-          {/* Thao tác Bung / Thu gọn tất cả & Gửi cả lớp sang MindX LMS */}
+          {/* Thao tác Nhận xét lại tất cả, Gửi LMS, Bung / Thu gọn */}
           <div className="flex flex-wrap items-center gap-1.5 border-l border-border/50 pl-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={lmsSending}
+              disabled={batchRunning || lmsSending || presentStudents.length === 0}
+              onClick={() => setBatchConfirmOpen(true)}
+              className="h-7 px-2.5 text-xs font-semibold border-violet-500/40 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 hover:text-violet-800 dark:text-violet-300 dark:hover:text-violet-200 cursor-pointer"
+              title="Dùng AI viết lại và tự động lưu nhận xét cho toàn bộ học viên có mặt trong buổi này"
+            >
+              {batchRunning && batchProgress
+                ? `⏳ Đang nhận xét ${batchProgress.done + 1}/${batchProgress.total}...`
+                : "✨ Nhận xét lại tất cả"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={lmsSending || batchRunning}
               onClick={handlePushClassToLms}
               className="h-7 px-2.5 text-xs font-semibold border-indigo-500/40 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/20 hover:text-indigo-800 dark:text-indigo-300 dark:hover:text-indigo-200 cursor-pointer"
               title="Đưa toàn bộ nhận xét đã tạo của lớp sang giao diện MindX LMS (bạn sẽ soát lại và tự bấm Save)"
@@ -340,6 +599,64 @@ export function ReviewList({
         </div>
       </div>
 
+      {batchRunning && batchProgress && (
+        <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-3.5 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-violet-800 dark:text-violet-200">
+              ✨ Đang tạo và lưu nhận xét ({batchProgress.done + 1}/{batchProgress.total}):{" "}
+              <span className="underline decoration-violet-400/60 underline-offset-2">
+                {batchProgress.currentName}
+              </span>
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                cancelBatchRef.current = true;
+              }}
+              className="h-6 px-2 text-[11px] border-violet-500/40 text-violet-800 dark:text-violet-200 hover:bg-violet-500/20 cursor-pointer"
+            >
+              ⏹ Dừng sau em này
+            </Button>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-violet-500/20 overflow-hidden">
+            <div
+              className="h-full bg-violet-600 dark:bg-violet-400 transition-all duration-300 rounded-full"
+              style={{
+                width: `${Math.max(
+                  6,
+                  Math.round(
+                    ((batchProgress.done + 0.5) / batchProgress.total) * 100
+                  )
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {batchNotice && !batchRunning && (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium",
+            batchNotice.tone === "ok"
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+          )}
+        >
+          <span>{batchNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setBatchNotice(null)}
+            className="text-current opacity-70 hover:opacity-100 cursor-pointer px-1"
+            aria-label="Đóng thông báo"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {lmsNotice && (
         <div
           className={cn(
@@ -352,6 +669,58 @@ export function ReviewList({
           {lmsNotice}
         </div>
       )}
+
+      <Dialog open={batchConfirmOpen} onOpenChange={setBatchConfirmOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>✨ Nhận xét lại tất cả học viên</DialogTitle>
+            <DialogDescription>
+              AI sẽ viết lại lần lượt từng học viên dựa trên tích chọn, ghi chú riêng
+              và thông tin sản phẩm mới nhất rồi tự động lưu vào hệ thống.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground space-y-1">
+            <p>
+              • Phạm vi:{" "}
+              <strong className="text-foreground">
+                {presentStudents.length} học viên có mặt
+              </strong>
+              {absentCount > 0 && ` (tự động bỏ qua ${absentCount} em vắng)`}.
+            </p>
+            <p>
+              • Nhận xét cũ của các em được chọn sẽ thay bằng bản mới; tự động dừng nếu gặp lỗi hết lượt AI để tránh lãng phí.
+            </p>
+          </div>
+          <DialogFooter className="flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBatchConfirmOpen(false)}
+              className="cursor-pointer"
+            >
+              Hủy
+            </Button>
+            {pendingPresentStudents.length > 0 &&
+              pendingPresentStudents.length < presentStudents.length && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => runBatchRegenerate(pendingPresentStudents)}
+                  className="cursor-pointer"
+                >
+                  Chỉ {pendingPresentStudents.length} em chưa xong
+                </Button>
+              )}
+            <Button
+              type="button"
+              onClick={() => runBatchRegenerate(presentStudents)}
+              className="cursor-pointer"
+            >
+              ✨ Nhận xét lại tất cả ({presentStudents.length} em)
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <LmsInstallDialog
         open={lmsInstallOpen}
@@ -399,7 +768,6 @@ export function ReviewList({
                 existing={reviewByStudentId.get(student.id) ?? null}
                 priorComments={priorCommentsByStudentId.get(student.id) ?? []}
                 copySources={copySourcesFor(student.id)}
-                combos={combos}
                 saveAction={saveAction}
                 extraHiddenFields={extraHiddenFields}
                 onAcademicLevelChange={onAcademicLevelChange}

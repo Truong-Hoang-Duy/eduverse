@@ -43,7 +43,6 @@ import {
   type PriorReviewHistoryItem,
   saveReview,
 } from "@/lib/actions/reviews";
-import type { ReviewCombo } from "@/lib/actions/review-combos";
 import {
   addReviewOption,
   deleteReviewOption,
@@ -89,7 +88,6 @@ import {
 import type { ActionResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-import { ComboBar } from "./combo-bar";
 import { LmsInstallDialog } from "./lms-install-dialog";
 import { PresentationEvaluationCard } from "./presentation-evaluation-card";
 import { type ExistingReview, isReviewed } from "./review-status";
@@ -169,7 +167,6 @@ export function ReviewEditor({
   existing,
   priorComments,
   copySources,
-  combos,
   saveAction,
   extraHiddenFields,
   onAcademicLevelChange,
@@ -208,8 +205,6 @@ export function ReviewEditor({
   priorComments?: string[];
   /** Nguồn copy nhanh: bạn cùng buổi + buổi trước của chính em. */
   copySources?: CopySource[];
-  /** Bộ combo lưu sẵn của GV — áp cả bộ điểm mạnh/cải thiện/SPCK 1 chạm. */
-  combos?: ReviewCombo[];
   /** Tùy chọn thay thế action lưu mặc định (dùng cho buổi lớp dạy thay). */
   saveAction?: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   /** Các hidden field bổ sung gửi cùng form lưu (VD: substitute_class_id). */
@@ -611,16 +606,6 @@ export function ReviewEditor({
     setImprovements((prev) => mergeUnique(prev, source.improvements));
   }
 
-  function applyCombo(
-    strengthsToAdd: string[],
-    improvementsToAdd: string[],
-    projectNotesToAdd: string[]
-  ) {
-    setStrengths((prev) => mergeUnique(prev, strengthsToAdd));
-    setImprovements((prev) => mergeUnique(prev, improvementsToAdd));
-    updateProjectProgressNotes((prev) => mergeUnique(prev, projectNotesToAdd));
-  }
-
   // Gom nguồn copy theo nhóm, GIỮ thứ tự xuất hiện (bạn cùng buổi trước, rồi
   // các buổi trước của em) để SelectGroup hiển thị đúng thứ tự.
   const copyGroups: { group: string; items: CopySource[] }[] = [];
@@ -647,10 +632,62 @@ export function ReviewEditor({
 
   const strengthOptions = options.filter((o) => o.category === "strength");
   const improvementOptions = options.filter((o) => o.category === "improvement");
-  const testProcessOptions = options.filter((o) => o.category === "test_process");
+  const testProcessOptions = useMemo(
+    () => options.filter((o) => o.category === "test_process"),
+    [options]
+  );
   const projectProgressOptions = options.filter(
     (o) => o.category === "project_progress"
   );
+
+  // Các mục quan sát kiểm tra cứng trong code — dùng để tách riêng các mục
+  // chọn từ danh mục DB `test_process` trong MultiSelect buổi kiểm tra.
+  const hardcodedExamItemSet = useMemo(
+    () => new Set(FINAL_EXAM_OBSERVATION_GROUPS.flatMap((g) => g.items)),
+    []
+  );
+  const testProcessLabelSet = useMemo(
+    () => new Set(testProcessOptions.map((o) => o.label)),
+    [testProcessOptions]
+  );
+  const selectedDbTestProcess = useMemo(
+    () =>
+      selectedObservations.filter(
+        (item) =>
+          testProcessLabelSet.has(item) || !hardcodedExamItemSet.has(item)
+      ),
+    [selectedObservations, testProcessLabelSet, hardcodedExamItemSet]
+  );
+
+  function handleDbTestProcessChange(nextSelectedDb: string[]) {
+    updateSelectedObservations((prev) => {
+      const keepFromHardcoded = prev.filter(
+        (item) =>
+          hardcodedExamItemSet.has(item) && !testProcessLabelSet.has(item)
+      );
+      return mergeUnique(keepFromHardcoded, nextSelectedDb);
+    });
+  }
+
+  function addDbTestProcessObservation(raw: string) {
+    const value = raw.trim();
+    if (!value) return;
+    updateSelectedObservations((prev) => mergeUnique(prev, [value]));
+    persistFreeOption("test_process", value);
+  }
+
+  function editDbTestProcessOption(
+    id: string,
+    newLabel: string,
+    oldLabel: string
+  ) {
+    editCustomOption(id, newLabel);
+    const trimmed = newLabel.trim();
+    if (!trimmed || trimmed === oldLabel) return;
+    updateSelectedObservations((prev) =>
+      prev.map((item) => (item === oldLabel ? trimmed : item))
+    );
+  }
 
   const [selectedSpckLevel, setSelectedSpckLevel] = useState<SpckLevel | "all">(
     () => resolveDefaultSpckLevel(academicLevel)
@@ -1223,7 +1260,7 @@ export function ReviewEditor({
             <input key={k} type="hidden" name={k} value={v} />
           ))}
 
-        {/* Đánh vắng + chọn nhanh xếp loại học lực (nếu là lớp dạy thay) */}
+        {/* Đánh vắng + Copy điểm mạnh/cải thiện (hoặc nhận xét buổi trước) + Học lực (lớp dạy thay) */}
         <div className="flex flex-wrap items-center gap-2.5">
           <label
             className={cn(
@@ -1249,6 +1286,63 @@ export function ReviewEditor({
               </span>
             )}
           </label>
+
+          {!isAbsent &&
+            !hasFinalEvaluation &&
+            !isProjectPeriod &&
+            (copySources?.length ?? 0) > 0 && (
+              <Select value="" onValueChange={copyFromSource}>
+                <SelectTrigger
+                  size="sm"
+                  className="h-10 min-w-[235px] sm:w-auto text-xs bg-background/80 hover:bg-background border-slate-300 dark:border-slate-700 shadow-2xs cursor-pointer"
+                  aria-label="Copy lựa chọn từ bạn khác hoặc buổi trước"
+                >
+                  <SelectValue placeholder="📋 Copy điểm mạnh/cải thiện..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {copyGroups.map(({ group, items }) => (
+                    <SelectGroup key={group}>
+                      <SelectLabel>{group}</SelectLabel>
+                      {items.map((s) => (
+                        <SelectItem key={s.key} value={s.key}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+          {!isAbsent &&
+            !hasFinalEvaluation &&
+            isProjectPeriod &&
+            priorCommentsList.length > 0 && (
+              <Select value="" onValueChange={applyPriorComment}>
+                <SelectTrigger
+                  size="sm"
+                  className="h-10 min-w-[220px] sm:w-auto text-xs bg-background/80 hover:bg-background border-slate-300 dark:border-slate-700 shadow-2xs cursor-pointer"
+                  aria-label="Xem và copy nhận xét buổi trước"
+                >
+                  <SelectValue placeholder="📋 Nhận xét buổi trước..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>📅 Nhận xét các buổi trước của em</SelectLabel>
+                    {priorCommentsList.map((item) => (
+                      <SelectItem key={item.key} value={item.key}>
+                        <span className="font-semibold text-foreground">
+                          {item.label}:
+                        </span>{" "}
+                        <span className="text-muted-foreground truncate max-w-[280px]">
+                          {item.preview}...
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            )}
 
           {onAcademicLevelChange && !isAbsent && (
             <div className="flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-background/80 px-2.5 py-1.5">
@@ -1958,6 +2052,32 @@ export function ReviewEditor({
                       );
                     })}
                   </div>
+
+                  {/* Danh mục "Quá trình làm bài kiểm tra" từ DB (Cài đặt) */}
+                  {!isFinalPresentation && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <span>🗂️</span>
+                          <span>Quá trình làm bài kiểm tra (Danh mục của thầy)</span>
+                        </Label>
+                        <span className="text-[11px] text-muted-foreground">
+                          {testProcessOptions.length} mục từ Cài đặt
+                        </span>
+                      </div>
+                      <MultiSelect
+                        options={testProcessOptions}
+                        selected={selectedDbTestProcess}
+                        onChange={handleDbTestProcessChange}
+                        onCreate={addDbTestProcessObservation}
+                        onEdit={editDbTestProcessOption}
+                        onDelete={deleteCustomOption}
+                        grouped={false}
+                        placeholder="Tìm, chọn hoặc gõ thêm quan sát quá trình làm bài kiểm tra..."
+                        emptyText="Chưa có lựa chọn — gõ trực tiếp vào ô tìm kiếm hoặc thêm ở trang Cài đặt."
+                      />
+                    </div>
+                  )}
                 </div>
 
                   {/* Mô tả bài làm / Kết quả từ mục Chấm bài AI */}
@@ -2023,67 +2143,9 @@ export function ReviewEditor({
                 </div>
               )}
 
-            {/* --- CÁC BUỔI THƯỜNG (BUỔI 1 - 13): COMBO, ĐIỂM MẠNH, CẦN CẢI THIỆN --- */}
-            {/* --- CÁC BUỔI THƯỜNG (BUỔI 1 - 13): COMBO, ĐIỂM MẠNH, CẦN CẢI THIỆN HOẶC SPCK --- */}
+            {/* --- CÁC BUỔI THƯỜNG (BUỔI 1 - 13): ĐIỂM MẠNH, CẦN CẢI THIỆN HOẶC SPCK --- */}
             {!hasFinalEvaluation && (
               <>
-                {/* Thanh công cụ: Nếu là buổi làm đồ án (SPCK), ẩn combo và đổi copy điểm mạnh thành copy nhận xét buổi trước */}
-                {isProjectPeriod ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {priorCommentsList.length > 0 && (
-                      <Select value="" onValueChange={applyPriorComment}>
-                        <SelectTrigger
-                          size="sm"
-                          className="h-7 w-[230px] text-xs"
-                          aria-label="Xem và copy nhận xét buổi trước"
-                        >
-                          <SelectValue placeholder="📋 Nhận xét buổi trước..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectLabel>📅 Nhận xét các buổi trước của em</SelectLabel>
-                            {priorCommentsList.map((item) => (
-                              <SelectItem key={item.key} value={item.key}>
-                                <span className="font-semibold text-foreground">{item.label}:</span>{" "}
-                                <span className="text-muted-foreground truncate max-w-[280px]">
-                                  {item.preview}...
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ComboBar combos={combos ?? []} onApply={applyCombo} />
-                    {(copySources?.length ?? 0) > 0 && (
-                      <Select value="" onValueChange={copyFromSource}>
-                        <SelectTrigger
-                          size="sm"
-                          className="h-7 w-[190px] text-xs"
-                          aria-label="Copy lựa chọn từ bạn khác hoặc buổi trước"
-                        >
-                          <SelectValue placeholder="📋 Copy điểm mạnh/cải thiện từ..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {copyGroups.map(({ group, items }) => (
-                            <SelectGroup key={group}>
-                              <SelectLabel>{group}</SelectLabel>
-                              {items.map((s) => (
-                                <SelectItem key={s.key} value={s.key}>
-                                  {s.label}
-                                </SelectItem>
-                              ))}
-                            </SelectGroup>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </div>
-                )}
-
                 {/* Khung quan sát: Buổi SPCK thì ẩn Điểm mạnh / Cần cải thiện, hiển thị Quan sát SPCK chia theo kỹ năng & cấp độ */}
                 {isProjectPeriod ? (
                   <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-card p-4 space-y-3.5 shadow-2xs">

@@ -195,7 +195,7 @@ export function ZaloPanel({
             onChange={(e) => handleNarrativeStyleChange(e.target.checked)}
             className="size-4 cursor-pointer rounded border-border accent-primary"
           />
-          Văn phong quan sát lớp học (mới)
+          Văn phong quan sát lớp học
         </label>
       </div>
 
