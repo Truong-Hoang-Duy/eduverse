@@ -683,9 +683,15 @@ export function createDefaultFinalEvaluation(
 
 /** Phân loại quan sát bài kiểm tra là điểm cần cải thiện/lưu ý hay ưu điểm/khen ngợi. */
 export function isImprovementObservation(text: string): boolean {
-  return /^(cần|nên|đôi lúc|còn|chưa|dễ|lưu ý|thường xuyên|phụ thuộc|hạn chế)/i.test(
-    text.trim()
-  );
+  const trimmed = text.trim();
+  if (
+    /^(cần|nên|đôi lúc|còn|chưa|dễ|lưu ý|thường xuyên|phụ thuộc|hạn chế|căng thẳng|trao đổi bài|xin làm bù|hay nhìn|hay gặp|đọc lướt|hiểu nhầm|quên lưu|nộp bài.*vội)/i.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+  return /(còn chậm|chưa đều|lộn xộn|nhưng cần|nhưng .*chưa)/i.test(trimmed);
 }
 
 /**
