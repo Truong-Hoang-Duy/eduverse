@@ -26,7 +26,11 @@ import {
 } from "./city-buildings";
 import {
   CITY_FOOD_STALLS,
+  CITY_STREET_SIGNPOSTS,
 } from "./city-street-food";
+import { JAM_STAGE_CENTER } from "./jam-flycam-director";
+import { HARBOR_TACKLE_SHOP_POS } from "./ocean-angler";
+import { VIETNAM_SEA_ARCHIPELAGOS } from "./ocean-diving";
 import { getDeskStationByIndex, type DeskStationId } from "./desk-stations";
 import type {
   AABB,
@@ -1112,10 +1116,10 @@ export function buildZoneLayout(
       seats.push({
         id: `seat-soccer-blue-${idx + 1}`,
         kind: "audience",
-        label: `Khu Kỹ Thuật Đội Xanh · Ghế ${idx + 1}`,
+        label: `Ghế Đội Xanh #${idx + 1}`,
         x: sx,
         y: 0,
-        z: 14.3,
+        z: 14.6,
         yaw: 0,
       });
     });
@@ -1123,10 +1127,10 @@ export function buildZoneLayout(
       seats.push({
         id: `seat-soccer-orange-${idx + 1}`,
         kind: "audience",
-        label: `Khu Kỹ Thuật Đội Cam · Ghế ${idx + 1}`,
+        label: `Ghế Đội Cam #${idx + 1}`,
         x: sx,
         y: 0,
-        z: 14.3,
+        z: 14.6,
         yaw: 0,
       });
     });
@@ -1223,13 +1227,36 @@ export function buildZoneLayout(
     });
 
     // 8) KHU VUI CHƠI CARNIVAL PHÍA BẮC (VÒNG QUAY NGỰA GỖ · XE ĐIỆN ĐỤNG · BẠT NHÚN)
-    colliders.push({
-      id: "city-carousel-core",
-      minX: -24.2,
-      maxX: -21.8,
-      minZ: -57.2,
-      maxZ: -54.8,
-    });
+    colliders.push(
+      {
+        id: "city-carousel-core",
+        minX: -27.4,
+        maxX: -18.6,
+        minZ: -60.4,
+        maxZ: -51.6,
+      },
+      {
+        id: "col-carnival-booth",
+        minX: CITY_LANDMARKS.carnivalHub.x - 1.3,
+        maxX: CITY_LANDMARKS.carnivalHub.x + 1.3,
+        minZ: CITY_LANDMARKS.carnivalHub.z - 0.6,
+        maxZ: CITY_LANDMARKS.carnivalHub.z + 0.6,
+      },
+      {
+        id: "col-bumper-car-1",
+        minX: -5.45,
+        maxX: -3.75,
+        minZ: -59.65,
+        maxZ: -57.95,
+      },
+      {
+        id: "col-bumper-car-2",
+        minX: 3.95,
+        maxX: 5.65,
+        minZ: -54.25,
+        maxZ: -52.55,
+      }
+    );
     [-13.5, 11.5].forEach((cx, idx) => {
       seats.push({
         id: `seat-carnival-${idx + 1}`,
@@ -1315,14 +1342,14 @@ export function buildZoneLayout(
 
     // Bàn ghế đẩu vỉa hè & bàn ăn ngoài trời dọc 4 Con Phố Mới (ngồi ăn cùng nhóm bạn!)
     [
-      { x: 30.5, z: 73.2, yaw: 0, label: "Bàn Vỉa Hè Phố Ẩm Thực #1" },
-      { x: 40.2, z: 73.2, yaw: 0, label: "Bàn Vỉa Hè Phố Ẩm Thực #2" },
-      { x: 50.0, z: 73.2, yaw: 0, label: "Bàn Vỉa Hè Phố Ẩm Thực #3" },
-      { x: -93.5, z: -17.0, yaw: -Math.PI / 2, label: "Ghế Đẩu Phố Hàng Rong #1" },
-      { x: -93.5, z: 23.5, yaw: -Math.PI / 2, label: "Ghế Đẩu Phố Hàng Rong #2" },
-      { x: 93.5, z: -17.0, yaw: Math.PI / 2, label: "Ghế Đá Hoa Đào Phố Đèn Lồng" },
-      { x: -38.0, z: -74.0, yaw: Math.PI, label: "Bàn Picnic Phố Xe Đồ Ăn Bắc #1" },
-      { x: 32.0, z: -74.0, yaw: Math.PI, label: "Bàn Picnic Phố Xe Đồ Ăn Bắc #2" },
+      { x: 30.5, z: 73.2, yaw: 0, label: "Bàn Phố Ẩm Thực #1" },
+      { x: 40.2, z: 73.2, yaw: 0, label: "Bàn Phố Ẩm Thực #2" },
+      { x: 50.0, z: 73.2, yaw: 0, label: "Bàn Phố Ẩm Thực #3" },
+      { x: -94.3, z: -17.0, yaw: -Math.PI / 2, label: "Ghế Phố Hàng Rong #1" },
+      { x: -94.3, z: 23.5, yaw: -Math.PI / 2, label: "Ghế Phố Hàng Rong #2" },
+      { x: 93.5, z: -17.0, yaw: Math.PI / 2, label: "Ghế Phố Đèn Lồng" },
+      { x: -38.0, z: -74.0, yaw: Math.PI, label: "Bàn Phố Xe Đồ Ăn #1" },
+      { x: 32.0, z: -74.0, yaw: Math.PI, label: "Bàn Phố Xe Đồ Ăn #2" },
     ].forEach((fs, idx) => {
       seats.push({
         id: `seat-food-${idx + 1}`,
@@ -1359,6 +1386,341 @@ export function buildZoneLayout(
           minZ: stall.z - (isEW ? halfD : halfW),
           maxZ: stall.z + (isEW ? halfD : halfW),
         };
+      }),
+      // 9) PHƯƠNG TIỆN ĐỖ TẠI GA / BÃI ĐÁP (Tàu Điện Ga Bắc, Trực Thăng Helipad, Đĩa Bay UFO)
+      {
+        id: "col-parked-metro-train",
+        minX: -16.05,
+        maxX: -12.15,
+        minZ: -46.08,
+        maxZ: -44.32,
+      },
+      {
+        id: "col-parked-mini-copter",
+        minX: -78.35,
+        maxX: -76.65,
+        minZ: 52.6,
+        maxZ: 55.4,
+      },
+      {
+        id: "col-parked-hover-ufo",
+        minX: -78.7,
+        maxX: -76.3,
+        minZ: 45.8,
+        maxZ: 48.2,
+      },
+      // 10) CHỢ CÁ & SHOP 20 CẦN CÂU BẾN CẢNG NAM + SÂN KHẤU NHẠC + CÁC TRẠM TƯƠNG TÁC THỂ THAO
+      {
+        id: "col-harbor-tackle-shop",
+        minX: HARBOR_TACKLE_SHOP_POS.x - 1.85,
+        maxX: HARBOR_TACKLE_SHOP_POS.x + 1.85,
+        minZ: HARBOR_TACKLE_SHOP_POS.z - 1.25,
+        maxZ: HARBOR_TACKLE_SHOP_POS.z + 1.25,
+      },
+      {
+        id: "col-jam-speaker-l",
+        minX: JAM_STAGE_CENTER.x - 5.2,
+        maxX: JAM_STAGE_CENTER.x - 4.2,
+        minZ: JAM_STAGE_CENTER.z - 2.15,
+        maxZ: JAM_STAGE_CENTER.z - 0.8,
+      },
+      {
+        id: "col-jam-speaker-r",
+        minX: JAM_STAGE_CENTER.x + 4.2,
+        maxX: JAM_STAGE_CENTER.x + 5.2,
+        minZ: JAM_STAGE_CENTER.z - 2.15,
+        maxZ: JAM_STAGE_CENTER.z - 0.8,
+      },
+      {
+        id: "col-bball-board",
+        minX: CITY_LANDMARKS.basketballBoard.x - 0.45,
+        maxX: CITY_LANDMARKS.basketballBoard.x + 0.45,
+        minZ: CITY_LANDMARKS.basketballBoard.z - 0.9,
+        maxZ: CITY_LANDMARKS.basketballBoard.z + 0.9,
+      },
+      {
+        id: "col-bball-bleachers",
+        minX: -83.85,
+        maxX: -82.68,
+        minZ: -27.0,
+        maxZ: -13.0,
+      },
+      {
+        id: "col-racquet-board",
+        minX: CITY_LANDMARKS.racquetBoard.x - 0.45,
+        maxX: CITY_LANDMARKS.racquetBoard.x + 0.45,
+        minZ: CITY_LANDMARKS.racquetBoard.z - 0.9,
+        maxZ: CITY_LANDMARKS.racquetBoard.z + 0.9,
+      },
+      {
+        id: "col-kart-board",
+        minX: CITY_LANDMARKS.kartHub.x - 0.55,
+        maxX: CITY_LANDMARKS.kartHub.x + 0.55,
+        minZ: CITY_LANDMARKS.kartHub.z - 1.0,
+        maxZ: CITY_LANDMARKS.kartHub.z + 1.0,
+      },
+      { id: "col-kart-gate-l", minX: 62.1, maxX: 62.5, minZ: -14.22, maxZ: -13.78 },
+      { id: "col-kart-gate-r", minX: 66.5, maxX: 66.9, minZ: -14.22, maxZ: -13.78 },
+      { id: "col-skate-ramp-w", minX: 62.3, maxX: 66.1, minZ: 8.8, maxZ: 19.2 },
+      { id: "col-skate-ramp-e", minX: 75.9, maxX: 79.7, minZ: 8.8, maxZ: 19.2 },
+      {
+        id: "col-volley-board",
+        minX: CITY_LANDMARKS.beachVolleyballBoard.x - 0.5,
+        maxX: CITY_LANDMARKS.beachVolleyballBoard.x + 0.5,
+        minZ: CITY_LANDMARKS.beachVolleyballBoard.z - 0.85,
+        maxZ: CITY_LANDMARKS.beachVolleyballBoard.z + 0.85,
+      },
+      {
+        id: "col-observatory-pedestal",
+        minX: CITY_LANDMARKS.observatoryDome.x - 0.65,
+        maxX: CITY_LANDMARKS.observatoryDome.x + 0.65,
+        minZ: CITY_LANDMARKS.observatoryDome.z - 0.65,
+        maxZ: CITY_LANDMARKS.observatoryDome.z + 0.65,
+      },
+      // Khung thành & Băng ghế kỹ thuật Sân Bóng Đá + Trụ Xích đu Công viên
+      { id: "col-soccer-goal-l", minX: -14.7, maxX: -13.3, minZ: 23.6, maxZ: 28.4 },
+      { id: "col-soccer-goal-r", minX: 13.3, maxX: 14.7, minZ: 23.6, maxZ: 28.4 },
+      { id: "col-soccer-dugout-l", minX: -11.1, maxX: -6.1, minZ: 13.7, maxZ: 14.08 },
+      { id: "col-soccer-dugout-r", minX: 4.8, maxX: 9.8, minZ: 13.7, maxZ: 14.08 },
+      { id: "col-swing-pole-n", minX: -46.45, maxX: -45.95, minZ: 26.65, maxZ: 27.05 },
+      { id: "col-swing-pole-s", minX: -46.45, maxX: -45.95, minZ: 29.35, maxZ: 29.75 },
+      // Nội thất chi tiết Tòa Học Viện (Tủ Locker, Cây nước, Thùng rác, Chậu cây cổng, Trụ cứu hỏa, Hộp thư)
+      { id: "col-acad-lockers", minX: -11.8, maxX: -11.1, minZ: -32.1, maxZ: -28.3 },
+      { id: "col-acad-water", minX: -11.85, maxX: -11.25, minZ: -11.5, maxZ: -10.9 },
+      { id: "col-acad-bins", minX: -13.42, maxX: -11.88, minZ: -9.68, maxZ: -9.22 },
+      { id: "col-acad-pot-l", minX: -26.68, maxX: -25.92, minZ: -8.48, maxZ: -7.72 },
+      { id: "col-acad-pot-r", minX: -22.08, maxX: -21.32, minZ: -8.48, maxZ: -7.72 },
+      { id: "col-acad-gate-pillar-l", minX: -28.65, maxX: -27.75, minZ: -7.35, maxZ: -6.45 },
+      { id: "col-acad-gate-pillar-r", minX: -20.25, maxX: -19.35, minZ: -7.35, maxZ: -6.45 },
+      ...[
+        [-10.2, -5.8],
+        [10.2, 5.8],
+        [43.2, -39.5],
+        [-55.2, -39.5],
+      ].map(([hx, hz], hi) => ({
+        id: `col-hydrant-${hi + 1}`,
+        minX: hx - 0.24,
+        maxX: hx + 0.24,
+        minZ: hz - 0.24,
+        maxZ: hz + 0.24,
+      })),
+      ...[
+        [-19.2, -6.1],
+        [59.5, -39.5],
+      ].map(([mx, mz], mi) => ({
+        id: `col-postbox-${mi + 1}`,
+        minX: mx - 0.28,
+        maxX: mx + 0.28,
+        minZ: mz - 0.28,
+        maxZ: mz + 0.28,
+      })),
+      // 3 Nhà chờ Xe Buýt Đô Thị (vách kính & ghế gỗ phía sau mái chờ)
+      ...CITY_BUS_STOPS.map((stop) => ({
+        id: `col-${stop.id}`,
+        minX: stop.x - 1.45,
+        maxX: stop.x + 1.45,
+        minZ: stop.z < 0 ? stop.z - 0.55 : stop.z + 0.08,
+        maxZ: stop.z < 0 ? stop.z - 0.08 : stop.z + 0.55,
+      })),
+      // 11) CÔNG TRÌNH BỜ BIỂN: Hải Đăng Mũi Đông-Bắc, 6 Cột Chòi Hoàng Hôn, Chòi Cứu Hộ, Lâu Đài Cát, Giá Ván Lướt, Dù Bãi Biển & Ghế Ven Biển
+      {
+        id: "col-coast-lighthouse",
+        minX: 106.4,
+        maxX: 112.6,
+        minZ: -87.6,
+        maxZ: -81.4,
+      },
+      ...Array.from({ length: 6 }, (_, ci) => {
+        const ang = (ci / 6) * Math.PI * 2;
+        const cx = 108.5 + Math.cos(ang) * 3.1;
+        const cz = 83.5 + Math.sin(ang) * 3.1;
+        return {
+          id: `col-gazebo-col-${ci + 1}`,
+          minX: cx - 0.24,
+          maxX: cx + 0.24,
+          minZ: cz - 0.24,
+          maxZ: cz + 0.24,
+        };
+      }),
+      { id: "col-beach-lifeguard", minX: 12.05, maxX: 14.35, minZ: 82.65, maxZ: 84.95 },
+      { id: "col-beach-sandcastle", minX: 6.15, maxX: 8.85, minZ: 85.85, maxZ: 88.55 },
+      { id: "col-beach-surfboards", minX: -14.5, maxX: -11.1, minZ: 85.8, maxZ: 86.6 },
+      ...[
+        [-9.5, 80.5],
+        [-2.0, 79.8],
+        [5.5, 80.5],
+      ].map(([ux, uz], ui) => ({
+        id: `col-beach-umbrella-${ui + 1}`,
+        minX: ux - 1.35,
+        maxX: ux + 1.35,
+        minZ: uz - 0.85,
+        maxZ: uz + 0.95,
+      })),
+      ...[
+        [-74, 90.2, true],
+        [-36, 90.2, true],
+        [34, 90.2, true],
+        [80, 90.2, true],
+        [-114.3, -38, false],
+        [-114.3, 42, false],
+        [114.4, -38, false],
+        [114.4, 62, false],
+      ].map(([bx, bz, isEW], bi) => ({
+        id: `col-coastal-bench-${bi + 1}`,
+        minX: (bx as number) - (isEW ? 1.05 : 0.32),
+        maxX: (bx as number) + (isEW ? 1.05 : 0.32),
+        minZ: (bz as number) - (isEW ? 0.32 : 1.05),
+        maxZ: (bz as number) + (isEW ? 0.32 : 1.05),
+      })),
+      // 12) CÂY XANH, RẶNG DỪA, CỘT BIỂN CHỈ ĐƯỜNG, TRỤ CỔNG CHÀO PHỐ & BÀN ĂN VỈA HÈ
+      ...[
+        [-44, -6.4],
+        [-13.5, -6.4],
+        [14.5, -6.4],
+        [-48, 8.8],
+        [-18, 8.8],
+        [-49, 38],
+        [-17, 38],
+        [54, 48.5],
+        [76, 48.5],
+        [21.2, 37.5],
+        [29.5, 38.2],
+        [48.2, 37.2],
+        [48.5, 12.0],
+        [-23.5, 87.5],
+        [19.5, 87.8],
+        [-56.0, 89.0],
+        [-88.0, 89.2],
+        [52.5, 89.0],
+        [94.5, 88.8],
+        [114.2, 62.0],
+        [114.2, -58.0],
+        [-114.2, 58.0],
+        [-114.2, -60.0],
+        [-76.0, -89.2],
+        [-38.0, -89.4],
+        [38.0, -89.4],
+        [78.0, -89.2],
+        [90.2, -46],
+        [100.2, -36],
+        [90.2, -16],
+        [100.2, 34],
+        [90.2, 48],
+      ].map(([tx, tz], ti) => ({
+        id: `col-tree-${ti + 1}`,
+        minX: tx - 0.28,
+        maxX: tx + 0.28,
+        minZ: tz - 0.28,
+        maxZ: tz + 0.28,
+      })),
+      ...CITY_STREET_SIGNPOSTS.map((sp) => ({
+        id: `col-${sp.id}`,
+        minX: sp.x - 0.24,
+        maxX: sp.x + 0.24,
+        minZ: sp.z - 0.24,
+        maxZ: sp.z + 0.24,
+      })),
+      ...[
+        [18.5, 68.3],
+        [18.5, 78.7],
+        [-100.2, 7.5],
+        [-89.8, 7.5],
+        [89.8, -7.5],
+        [100.2, -7.5],
+        [-12.0, -79.2],
+        [-12.0, -68.8],
+      ].map(([px, pz], pi) => ({
+        id: `col-arch-pillar-${pi + 1}`,
+        minX: px - 0.45,
+        maxX: px + 0.45,
+        minZ: pz - 0.45,
+        maxZ: pz + 0.45,
+      })),
+      ...[
+        [30.5, 72.0],
+        [40.2, 72.0],
+        [50.0, 72.0],
+        [69.5, 72.0],
+        [-93.2, -17.0],
+        [-93.2, 23.5],
+      ].map(([tx, tz], ti) => ({
+        id: `col-sidewalk-table-${ti + 1}`,
+        minX: tx - 0.54,
+        maxX: tx + 0.54,
+        minZ: tz - 0.54,
+        maxZ: tz + 0.54,
+      })),
+      ...[-38.0, -58.0, 32.0, 52.0].map((tx, ti) => ({
+        id: `col-north-picnic-${ti + 1}`,
+        minX: tx - 0.85,
+        maxX: tx + 0.85,
+        minZ: -73.3,
+        maxZ: -72.3,
+      })),
+      // 13) CỘT CỜ, CỘT MỐC, HẢI ĐĂNG, NHÀ GIÀN DK1 & CHÙA TRÊN 6 QUẦN ĐẢO VIỆT NAM
+      ...VIETNAM_SEA_ARCHIPELAGOS.flatMap((arch) => {
+        const items: AABB[] = [
+          {
+            id: `col-arch-flag-${arch.id}`,
+            minX: arch.x - 1.9 - 0.65,
+            maxX: arch.x - 1.9 + 0.65,
+            minZ: arch.z - 0.6 - 0.65,
+            maxZ: arch.z - 0.6 + 0.65,
+          },
+          {
+            id: `col-arch-monument-${arch.id}`,
+            minX: arch.x + 1.7 - 0.8,
+            maxX: arch.x + 1.7 + 0.8,
+            minZ: arch.z - 0.6 - 0.65,
+            maxZ: arch.z - 0.6 + 0.65,
+          },
+        ];
+        if (arch.id === "nha_gian_dk1") {
+          items.push({
+            id: "col-dk1-cabin",
+            minX: arch.x - 4.2,
+            maxX: arch.x + 4.2,
+            minZ: arch.z + 2.2 - 2.8,
+            maxZ: arch.z + 2.2 + 2.8,
+          });
+        }
+        if (arch.id === "hoang_sa") {
+          items.push(
+            {
+              id: "col-hs-lighthouse",
+              minX: arch.x + 5.8 - 1.35,
+              maxX: arch.x + 5.8 + 1.35,
+              minZ: arch.z - 4.6 - 1.35,
+              maxZ: arch.z - 4.6 + 1.35,
+            },
+            {
+              id: "col-hs-weather-station",
+              minX: arch.x + 4.5 - 1.8,
+              maxX: arch.x + 4.5 + 1.8,
+              minZ: arch.z + 5.2 - 1.6,
+              maxZ: arch.z + 5.2 + 1.6,
+            }
+          );
+        }
+        if (arch.id === "truong_sa") {
+          items.push(
+            {
+              id: "col-ts-lighthouse",
+              minX: arch.x + 6.4 - 1.35,
+              maxX: arch.x + 6.4 + 1.35,
+              minZ: arch.z - 5.0 - 1.35,
+              maxZ: arch.z - 5.0 + 1.35,
+            },
+            {
+              id: "col-ts-pagoda",
+              minX: arch.x + 4.2 - 2.0,
+              maxX: arch.x + 4.2 + 2.0,
+              minZ: arch.z + 5.4 - 1.8,
+              maxZ: arch.z + 5.4 + 1.8,
+            }
+          );
+        }
+        return items;
       })
     );
     seats.push(
@@ -2081,7 +2443,7 @@ export function circleIntersectsAABB(
   return dx * dx + dz * dz < radius * radius;
 }
 
-function sweptCircleIntersectsAABB(
+export function sweptCircleIntersectsAABB(
   ax: number,
   az: number,
   bx: number,
@@ -2091,8 +2453,8 @@ function sweptCircleIntersectsAABB(
 ): boolean {
   if (circleIntersectsAABB(bx, bz, radius, box)) return true;
   const dist = Math.hypot(bx - ax, bz - az);
-  if (dist <= 0.2) return false;
-  const samples = Math.min(48, Math.ceil(dist / 0.16));
+  if (dist <= 0.04) return false;
+  const samples = Math.min(512, Math.max(2, Math.ceil(dist / 0.1)));
   for (let i = 1; i < samples; i += 1) {
     const t = i / samples;
     if (
@@ -2109,7 +2471,51 @@ function sweptCircleIntersectsAABB(
   return false;
 }
 
-/** Giải va chạm AABB tách trục X/Z mượt mà + chống đi xuyên tường mỏng (Swept Circle) ở mọi tốc độ. */
+/**
+ * Tự động đẩy hình tròn bán kính `radius` ra ngoài mép hộp `box` gần nhất nếu vị trí xuất phát
+ * lỡ nằm chồng vào vật thể (khi vừa đứng dậy khỏi ghế, xuống xe, hoặc bị xe/NPC ép sát).
+ */
+export function depenetrateCircleFromColliders(
+  x: number,
+  z: number,
+  radius: number,
+  colliders: AABB[]
+): { x: number; z: number } {
+  let cx = x;
+  let cz = z;
+  for (let pass = 0; pass < 2; pass += 1) {
+    let anyHit = false;
+    for (const box of colliders) {
+      const closestX = Math.max(box.minX, Math.min(cx, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(cz, box.maxZ));
+      const dx = cx - closestX;
+      const dz = cz - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= radius * radius) continue;
+      anyHit = true;
+      if (distSq > 1e-8) {
+        const dist = Math.sqrt(distSq);
+        const push = radius - dist + 0.002;
+        cx += (dx / dist) * push;
+        cz += (dz / dist) * push;
+      } else {
+        const penLeft = cx - box.minX;
+        const penRight = box.maxX - cx;
+        const penTop = cz - box.minZ;
+        const penBottom = box.maxZ - cz;
+        const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+        if (minPen === penLeft) cx = box.minX - radius - 0.003;
+        else if (minPen === penRight) cx = box.maxX + radius + 0.003;
+        else if (minPen === penTop) cz = box.minZ - radius - 0.003;
+        else cz = box.maxZ + radius + 0.003;
+      }
+    }
+    if (!anyHit) break;
+  }
+  return { x: cx, z: cz };
+}
+
+/** Giải va chạm AABB tách trục X/Z mượt mà + tự đẩy khỏi vùng chồng lấn + chống xuyên tường mỏng (Swept <= 0.1m) ở mọi tốc độ. */
 export function resolveCollision(
   prevX: number,
   prevZ: number,
@@ -2119,6 +2525,20 @@ export function resolveCollision(
   radius: number = PLAYER_RADIUS,
   bounds: ZoneBounds = ROOM_BOUNDS
 ): { x: number; z: number } {
+  const safeStart = depenetrateCircleFromColliders(
+    prevX,
+    prevZ,
+    radius,
+    colliders
+  );
+  const startX = Math.max(
+    bounds.minX + radius,
+    Math.min(bounds.maxX - radius, safeStart.x)
+  );
+  const startZ = Math.max(
+    bounds.minZ + radius,
+    Math.min(bounds.maxZ - radius, safeStart.z)
+  );
   const clampedX = Math.max(
     bounds.minX + radius,
     Math.min(bounds.maxX - radius, nextX)
@@ -2129,33 +2549,17 @@ export function resolveCollision(
   );
 
   let finalX = clampedX;
-  if (!circleIntersectsAABB(prevX, prevZ, radius * 0.92, { id: "", minX: 1e9, maxX: 1e9, minZ: 1e9, maxZ: 1e9 })) {
-    for (const box of colliders) {
-      if (
-        !circleIntersectsAABB(prevX, prevZ, radius * 0.98, box) &&
-        sweptCircleIntersectsAABB(prevX, prevZ, finalX, prevZ, radius, box)
-      ) {
-        finalX = prevX;
-        break;
-      }
-      if (circleIntersectsAABB(finalX, prevZ, radius, box)) {
-        finalX = prevX;
-        break;
-      }
+  for (const box of colliders) {
+    if (sweptCircleIntersectsAABB(startX, startZ, finalX, startZ, radius, box)) {
+      finalX = startX;
+      break;
     }
   }
 
   let finalZ = clampedZ;
   for (const box of colliders) {
-    if (
-      !circleIntersectsAABB(finalX, prevZ, radius * 0.98, box) &&
-      sweptCircleIntersectsAABB(finalX, prevZ, finalX, finalZ, radius, box)
-    ) {
-      finalZ = prevZ;
-      break;
-    }
-    if (circleIntersectsAABB(finalX, finalZ, radius, box)) {
-      finalZ = prevZ;
+    if (sweptCircleIntersectsAABB(finalX, startZ, finalX, finalZ, radius, box)) {
+      finalZ = startZ;
       break;
     }
   }
@@ -2272,7 +2676,7 @@ export function findNearestInteractable(
       kind: "expo",
       id: booth.id,
       projectId: booth.projectId,
-      label: `Xem sản phẩm "${booth.projectName}"`,
+      label: `🚀 Xem "${booth.projectName}"`,
       distance: dist,
     });
   }
@@ -2283,7 +2687,12 @@ export function findNearestInteractable(
     consider({
       kind: "seat",
       id: seat.id,
-      label: `Ngồi vào ${seat.label}`,
+      label:
+        seat.kind === "desk"
+          ? `💻 ${seat.label.split(" · ")[0]}`
+          : seat.kind === "podium"
+            ? "🎤 Bục giảng"
+            : "🪑 Ngồi ghế",
       distance: dist,
     });
   }
@@ -2299,161 +2708,161 @@ export function findNearestInteractable(
       {
         kind: "park_fountain",
         id: "city-fountain",
-        label: "Tung đồng xu ước nguyện tại Đài Phun Nước Quảng Trường ⛲",
+        label: "⛲ Ước nguyện",
         x: CITY_LANDMARKS.fountain.x,
         z: CITY_LANDMARKS.fountain.z + 2.7,
       },
       {
         kind: "whiteboard",
         id: "city-whiteboard",
-        label: "Mở Bảng trắng 3D vẽ chung cả lớp ✏️",
+        label: "✏️ Bảng trắng",
         x: CITY_LANDMARKS.whiteboard.x,
         z: CITY_LANDMARKS.whiteboard.z + 1.5,
       },
       {
         kind: "jukebox",
         id: "city-jukebox",
-        label: "Bật / Tắt đĩa nhạc Lo-Fi Học viện 🎹",
+        label: "🎹 Nhạc Lo-Fi",
         x: CITY_LANDMARKS.jukebox.x + 1.1,
         z: CITY_LANDMARKS.jukebox.z,
       },
       {
         kind: "vending",
         id: "city-vending",
-        label: "Mua nước tăng lực Code tại Máy tự động 🧃",
+        label: "🧃 Mua nước",
         x: CITY_LANDMARKS.vending.x - 1.1,
         z: CITY_LANDMARKS.vending.z,
       },
       {
         kind: "bookshelf",
         id: "city-bookshelf",
-        label: "Rút Bí kíp Lập trình từ Kệ sách & Cúp vàng 🏆",
+        label: "🏆 Kệ sách",
         x: CITY_LANDMARKS.bookshelf.x - 1.1,
         z: CITY_LANDMARKS.bookshelf.z,
       },
       {
         kind: "library_kiosk",
         id: "city-library-kiosk",
-        label: "Mở Quả cầu Tri thức & Đố vui Code 📚",
+        label: "📚 Đố vui Code",
         x: CITY_LANDMARKS.libraryKiosk.x,
         z: CITY_LANDMARKS.libraryKiosk.z + 1.65,
       },
       {
         kind: "ai_core",
         id: "city-ai-core",
-        label: "Kích hoạt Lõi AI Hologram nhận ý tưởng 🤖",
+        label: "🤖 Ý tưởng AI",
         x: CITY_LANDMARKS.aiCore.x,
         z: CITY_LANDMARKS.aiCore.z + 1.75,
       },
       {
         kind: "arcade_hall",
         id: "city-arcade-hall",
-        label: "Mở Bảng Vàng Kỷ Lục & Kho 24 Game 🏆",
+        label: "🏆 Kho 24 Game",
         x: CITY_LANDMARKS.arcadeHall.x,
         z: CITY_LANDMARKS.arcadeHall.z + 1.85,
       },
       {
         kind: "coffee_bar",
         id: "city-cafe-bar",
-        label: "Gọi đồ uống tại Quầy Cafe Góc Phố ☕",
+        label: "☕ Quầy Cafe",
         x: CITY_LANDMARKS.cafeBar.x,
         z: CITY_LANDMARKS.cafeBar.z + 1.65,
       },
       {
         kind: "boba",
         id: "city-boba-bar",
-        label: "Lấy ly trà sữa giải lao tại Phố Cafe 🧋",
+        label: "🧋 Lấy Trà sữa",
         x: CITY_LANDMARKS.bobaBar.x,
         z: CITY_LANDMARKS.bobaBar.z + 1.65,
       },
       {
         kind: "popcorn_stand",
         id: "city-popcorn-stand",
-        label: "Lấy Bắp rang bơ xem Sân khấu Demo Day 🍿",
+        label: "🍿 Lấy Bắp rang",
         x: CITY_LANDMARKS.popcornStand.x + 1.4,
         z: CITY_LANDMARKS.popcornStand.z,
       },
       {
         kind: "park_icecream",
         id: "city-icecream",
-        label: "Lấy Kem Ốc Quế mát lạnh tại Xe Kem Công Viên 🍦",
+        label: "🍦 Lấy Kem",
         x: CITY_LANDMARKS.iceCream.x,
         z: CITY_LANDMARKS.iceCream.z + 1.6,
       },
       {
         kind: "koi_pond",
         id: "city-koi-pond",
-        label: "Cho đàn cá Koi ăn trên cầu gỗ Công viên 🐟",
+        label: "🐟 Cho cá ăn",
         x: CITY_LANDMARKS.koiPond.x,
         z: CITY_LANDMARKS.koiPond.z + 2.4,
       },
       {
         kind: "photo_booth",
         id: "city-photo-booth",
-        label: "Tạo dáng chụp ảnh kỷ niệm tại Công viên 📸",
+        label: "📸 Chụp ảnh",
         x: CITY_LANDMARKS.photoBooth.x,
         z: CITY_LANDMARKS.photoBooth.z,
       },
       {
         kind: "soccer_board",
         id: "city-soccer-board",
-        label: "Mở Bảng Sân Bóng Đá & Sút Luân Lưu 11m ⚽",
+        label: "⚽ Sân Bóng Đá",
         x: CITY_LANDMARKS.soccerBoard.x,
         z: CITY_LANDMARKS.soccerBoard.z - 1.65,
       },
       {
         kind: "pool_bar",
         id: "city-pool-bar",
-        label: "Lấy Dừa Tươi mát lạnh tại Quầy Hồ Bơi Bờ Biển 🥥",
+        label: "🥥 Lấy Dừa tươi",
         x: CITY_LANDMARKS.poolBar.x,
         z: CITY_LANDMARKS.poolBar.z - 1.75,
       },
       {
         kind: "city_venue",
         id: "basketball_court",
-        label: "Thi Ném Bóng Rổ 3x3 Đường Phố & Úp Rổ 🏀",
+        label: "🏀 Bóng rổ 3x3",
         x: CITY_LANDMARKS.basketballBoard.x + 1.4,
         z: CITY_LANDMARKS.basketballBoard.z,
       },
       {
         kind: "city_venue",
         id: "racquet_court",
-        label: "Thi Đấu Cầu Lông & Pickleball Phản Xạ 🏸",
+        label: "🏸 Cầu lông",
         x: CITY_LANDMARKS.racquetBoard.x + 1.4,
         z: CITY_LANDMARKS.racquetBoard.z,
       },
       {
         kind: "city_venue",
         id: "carnival_hub",
-        label: "Vào Khu Vui Chơi Carnival · Xe Điện Đụng & Vòng Quay 🎡",
+        label: "🎡 Khu Đu Quay",
         x: CITY_LANDMARKS.carnivalHub.x,
         z: CITY_LANDMARKS.carnivalHub.z + 1.6,
       },
       {
         kind: "city_venue",
         id: "kart_circuit",
-        label: "Đua Go-Kart Bấm Giờ Time-Trial & Sàn Trượt Skatepark 🏎️",
+        label: "🏎️ Đua Go-Kart",
         x: CITY_LANDMARKS.kartHub.x - 1.4,
         z: CITY_LANDMARKS.kartHub.z,
       },
       {
         kind: "city_venue",
         id: "beach_volleyball",
-        label: "Thi Đấu Bóng Chuyền Bãi Biển 2v2 🏐",
+        label: "🏐 Bóng chuyền",
         x: CITY_LANDMARKS.beachVolleyballBoard.x - 1.4,
         z: CITY_LANDMARKS.beachVolleyballBoard.z,
       },
       {
         kind: "city_venue",
         id: "night_market",
-        label: "Thưởng thức Ẩm Thực Phố Đêm Ven Biển 🍢",
+        label: "🍢 Phố đêm",
         x: CITY_LANDMARKS.nightMarketStall.x,
         z: CITY_LANDMARKS.nightMarketStall.z - 1.6,
       },
       {
         kind: "city_venue",
         id: "observatory_hub",
-        label: "Ngắm Kính Viễn Vọng Vũ Trụ tại Đài Thiên Văn 🔭",
+        label: "🔭 Kính thiên văn",
         x: CITY_LANDMARKS.observatoryDome.x + 1.6,
         z: CITY_LANDMARKS.observatoryDome.z - 1.2,
       },
@@ -2462,7 +2871,7 @@ export function findNearestInteractable(
         return {
           kind: "fleet_craft" as const,
           id: dock.featuredCraftId,
-          label: `Hạ thủy & Cầm lái ${craft.emoji} ${craft.name} ra Biển lớn!`,
+          label: `${craft.emoji} Lái ${craft.shortName}`,
           x: dock.landX,
           z: dock.landZ,
         };
@@ -2470,42 +2879,42 @@ export function findNearestInteractable(
       {
         kind: "fleet_craft",
         id: "sailboat" as CityFleetCraftId,
-        label: "Hạ thủy & Cầm lái ⛵ Thuyền Buồm Gió Biển Hải Âu ra khơi!",
+        label: "⛵ Lái Thuyền buồm",
         x: 59.5,
         z: 88.5,
       },
       {
         kind: "fleet_craft",
         id: "metro_train" as CityFleetCraftId,
-        label: "Lên buồng lái 🚆 Tàu Điện CodeLuma Express chạy xuyên thành phố!",
+        label: "🚆 Lái Tàu điện",
         x: -14.0,
         z: -45.2,
       },
       {
         kind: "fleet_craft",
         id: "mini_copter" as CityFleetCraftId,
-        label: "Cất cánh 🚁 Trực Thăng Mini SkyCopter bay ngắm toàn Đảo & Biển!",
+        label: "🚁 Lái Trực thăng",
         x: -77.5,
         z: 54.5,
       },
       {
         kind: "fleet_craft",
         id: "hover_ufo" as CityFleetCraftId,
-        label: "Lên lái 🛸 Đĩa Bay Đệm Từ Lưỡng Cư UFO (chạy cả Phố & Biển)!",
+        label: "🛸 Lái Đĩa bay UFO",
         x: -77.5,
         z: 47.0,
       },
       {
         kind: "fleet_craft",
         id: "f1_kart" as CityFleetCraftId,
-        label: "Nhảy lên 🏁 Xe Đua Công Thức Go-Kart F1!",
+        label: "🏁 Lái Xe đua F1",
         x: 64.5,
         z: -14.0,
       },
       ...CITY_FOOD_STALLS.map((stall) => ({
         kind: "street_food_stall" as const,
         id: stall.id,
-        label: `${stall.emoji} Mua đồ ăn tại ${stall.name}`,
+        label: `${stall.emoji} ${stall.name}`,
         x: stall.x + Math.sin(stall.yaw) * 1.4,
         z: stall.z + Math.cos(stall.yaw) * 1.4,
       })),
@@ -2529,7 +2938,7 @@ export function findNearestInteractable(
         {
           kind: "building_elevator",
           id: elev.id,
-          label: `🛗 Bấm Thang Máy Kính · ${elev.buildingName}`,
+          label: "🛗 Thang máy",
           distance: dist,
         },
         3.2
@@ -2543,7 +2952,7 @@ export function findNearestInteractable(
         {
           kind: "mall_store",
           id: store.id,
-          label: `${store.emoji} Ghé ${store.name}`,
+          label: `${store.emoji} ${store.name}`,
           distance: Math.hypot(pos.x - store.x, pos.z - store.z),
         },
         3.5
@@ -2557,7 +2966,7 @@ export function findNearestInteractable(
         {
           kind: "city_door",
           id: door.id,
-          label: isOpen ? `Đóng ${door.label} 🚪` : `Mở ${door.label} 🚪`,
+          label: isOpen ? "🚪 Đóng cửa" : "🚪 Mở cửa",
           distance: Math.hypot(pos.x - door.x, pos.z - door.z),
         },
         2.85
@@ -2576,8 +2985,8 @@ export function findNearestInteractable(
           kind: "city_npc",
           id: npc.id,
           label: npc.quizzes
-            ? `Hỏi đáp nhận Xu cùng ${npc.name} 💬`
-            : `Trò chuyện cùng ${npc.name} 👋`,
+            ? `💬 Đố vui ${npc.name}`
+            : `👋 Chào ${npc.name}`,
           distance: Math.hypot(pos.x - npcPos.x, pos.z - npcPos.z),
         },
         2.55
@@ -2594,7 +3003,7 @@ export function findNearestInteractable(
         {
           kind: "bus_stop",
           id: stop.id,
-          label: `Bắt Xe Buýt Nhanh tại ${stop.name} 🚏`,
+          label: "🚏 Đi xe buýt",
           distance: dist,
         },
         2.7
@@ -2612,7 +3021,7 @@ export function findNearestInteractable(
             {
               kind: "city_shuttle",
               id: s.id,
-              label: `Lên ${s.name} tới trạm kế tiếp 🚌`,
+              label: "🚌 Lên xe điện",
               distance: edgeDist,
             },
             2.3
@@ -2629,7 +3038,7 @@ export function findNearestInteractable(
           {
             kind: "grabbable_prop",
             id: prop.id,
-            label: `Cầm ${meta.emoji} ${meta.label} ✋`,
+            label: `✋ Cầm ${meta.label}`,
             distance: Math.hypot(pos.x - prop.x, pos.z - prop.z),
           },
           2.35
@@ -2643,7 +3052,7 @@ export function findNearestInteractable(
     consider({
       kind: "whiteboard",
       id: "shared-whiteboard",
-      label: "Mở Bảng trắng vẽ chung 3D",
+      label: "✏️ Bảng trắng",
       distance: wbDist,
     });
 
@@ -2654,7 +3063,7 @@ export function findNearestInteractable(
     consider({
       kind: "vending",
       id: "classroom-vending",
-      label: "Mua nước tại Máy bán hàng tự động 🧃",
+      label: "🧃 Mua nước",
       distance: vendingDist,
     });
 
@@ -2665,7 +3074,7 @@ export function findNearestInteractable(
     consider({
       kind: "bookshelf",
       id: "classroom-bookshelf",
-      label: "Rút 1 bí kíp lập trình từ Kệ sách 🏆",
+      label: "🏆 Kệ sách",
       distance: shelfDist,
     });
 
@@ -2676,7 +3085,7 @@ export function findNearestInteractable(
     consider({
       kind: "jukebox",
       id: "classroom-jukebox",
-      label: "Bật / Tắt đĩa nhạc Lo-Fi phòng học 🎹",
+      label: "🎹 Nhạc Lo-Fi",
       distance: jukeboxDist,
     });
   }
@@ -2689,7 +3098,7 @@ export function findNearestInteractable(
     consider({
       kind: "arcade_hall",
       id: "arcade-hall-of-fame",
-      label: "Mở Bảng Vàng Kỷ Lục & Kho 24 Game 🏆",
+      label: "🏆 Kho 24 Game",
       distance: hallDist,
     });
   }
@@ -2702,7 +3111,7 @@ export function findNearestInteractable(
     consider({
       kind: "park_fountain",
       id: "park-fountain",
-      label: "Tung đồng xu ước nguyện tại Đài Phun Nước ⛲",
+      label: "⛲ Ước nguyện",
       distance: fountainDist,
     });
 
@@ -2713,7 +3122,7 @@ export function findNearestInteractable(
     consider({
       kind: "park_icecream",
       id: "park-icecream",
-      label: "Lấy Kem Ốc Quế mát lạnh tại Xe Kem Công Viên 🍦",
+      label: "🍦 Lấy Kem",
       distance: iceDist,
     });
   }
@@ -2726,7 +3135,7 @@ export function findNearestInteractable(
     consider({
       kind: "pool_bar",
       id: "pool-tiki-bar",
-      label: "Lấy Dừa Tươi mát lạnh tại Quầy Hồ Bơi 🥥",
+      label: "🥥 Lấy Dừa tươi",
       distance: barDist,
     });
   }
@@ -2739,7 +3148,7 @@ export function findNearestInteractable(
     consider({
       kind: "soccer_board",
       id: "soccer-tactics-board",
-      label: "Mở Bảng Sân Bóng Đá & Sút Luân Lưu 11m ⚽",
+      label: "⚽ Sân Bóng Đá",
       distance: boardDist,
     });
   }
@@ -2752,7 +3161,7 @@ export function findNearestInteractable(
     consider({
       kind: "library_kiosk",
       id: "library-kiosk",
-      label: "Mở Quả cầu Tri thức & Đố vui Code 📚",
+      label: "📚 Đố vui Code",
       distance: kioskDist,
     });
   }
@@ -2765,7 +3174,7 @@ export function findNearestInteractable(
     consider({
       kind: "ai_core",
       id: "ai-lab-core",
-      label: "Kích hoạt Lõi AI Hologram nhận ý tưởng 🤖",
+      label: "🤖 Ý tưởng AI",
       distance: coreDist,
     });
   }
@@ -2778,7 +3187,7 @@ export function findNearestInteractable(
     consider({
       kind: "coffee_bar",
       id: "cafe-bar",
-      label: "Gọi đồ uống tại Quầy Cafe Code ☕",
+      label: "☕ Quầy Cafe",
       distance: barDist,
     });
   }
@@ -2791,7 +3200,7 @@ export function findNearestInteractable(
     consider({
       kind: "popcorn_stand",
       id: "theater-popcorn",
-      label: "Lấy Bắp rang bơ xem Demo Day 🍿",
+      label: "🍿 Lấy Bắp rang",
       distance: popDist,
     });
   }
@@ -2804,7 +3213,7 @@ export function findNearestInteractable(
     consider({
       kind: "koi_pond",
       id: "rooftop-koi",
-      label: "Cho đàn cá Koi ăn trên cầu gỗ 🐟",
+      label: "🐟 Cho cá ăn",
       distance: koiDist,
     });
   }
@@ -2814,7 +3223,7 @@ export function findNearestInteractable(
     consider({
       kind: "boba",
       id: "boba-counter",
-      label: "Lấy ly trà sữa giải lao 🧋",
+      label: "🧋 Lấy Trà sữa",
       distance: bobaDist,
     });
 
@@ -2822,7 +3231,7 @@ export function findNearestInteractable(
     consider({
       kind: "photo_booth",
       id: "photo-booth",
-      label: "Tạo dáng chụp ảnh kỷ niệm 📸",
+      label: "📸 Chụp ảnh",
       distance: photoDist,
     });
   }

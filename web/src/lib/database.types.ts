@@ -927,6 +927,66 @@ export type Database = {
           },
         ]
       }
+      room3d_feedbacks: {
+        Row: {
+          author_id: string
+          author_role: string
+          category: string
+          class_id: string
+          content: string
+          context_badge: string | null
+          created_at: string
+          id: string
+          rating: number
+          status: string
+          teacher_note: string | null
+          updated_at: string
+        }
+        Insert: {
+          author_id: string
+          author_role?: string
+          category?: string
+          class_id: string
+          content: string
+          context_badge?: string | null
+          created_at?: string
+          id?: string
+          rating?: number
+          status?: string
+          teacher_note?: string | null
+          updated_at?: string
+        }
+        Update: {
+          author_id?: string
+          author_role?: string
+          category?: string
+          class_id?: string
+          content?: string
+          context_badge?: string | null
+          created_at?: string
+          id?: string
+          rating?: number
+          status?: string
+          teacher_note?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room3d_feedbacks_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room3d_feedbacks_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "classes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_avatars: {
         Row: {
           config: Json

@@ -1053,7 +1053,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
             canopy={portal.id === "portal-mall-south"}
             bannerTitle={
               portal.id === "portal-mall-south"
-                ? "🏬 TRUNG TÂM THƯƠNG MẠI CODELUMA PLAZA"
+                ? "🏬 Trung Tâm TM"
                 : undefined
             }
             shadowsEnabled={shadowsEnabled}
@@ -1089,7 +1089,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           ))}
           <SpritePillLabel
             position={[0, 2.45, -1.2]}
-            text="💻 LumaStore · Laptop & Robot AI"
+            text="💻 LumaStore"
             subtext="[E / Click] Trải nghiệm miễn phí Laptop & Robot 3D"
             borderHex="#38BDF8"
             scaleX={3.3}
@@ -1120,7 +1120,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           </mesh>
           <SpritePillLabel
             position={[0, 2.5, 0]}
-            text="📚 Nhà Sách Tri Thức & Truyện Tranh"
+            text="📚 Nhà Sách"
             subtext="[E / Click] Đọc sách Thuật toán & nhận Vịt Vàng Debug"
             borderHex="#10B981"
             scaleX={3.3}
@@ -1158,7 +1158,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           ))}
           <SpritePillLabel
             position={[0, 2.5, 0]}
-            text="👗 CodeStyle Boutique · Thời Trang 3D"
+            text="👗 Shop Thời Trang"
             subtext="[E / Click] Mở Xưởng Thử Đồ & Đổi Trang Phục Avatar!"
             borderHex="#EC4899"
             scaleX={3.4}
@@ -1211,7 +1211,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           ))}
           <SpritePillLabel
             position={[0, 1.9, 0.4]}
-            text="🆙 Thang Cuốn Đôi Lên Tầng 2"
+            text="🆙 Thang Cuốn"
             subtext="Đi bộ thẳng lên Rạp Chiếu Phim & Sky Boba (+4.4m)!"
             borderHex="#38BDF8"
             scaleX={3.2}
@@ -1243,7 +1243,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           ))}
           <SpritePillLabel
             position={[0, 2.4, 1.5]}
-            text="🛗 Thang Máy Kính TTTM"
+            text="🛗 Thang Máy"
             subtext="[E / Click] Chọn Tầng 1 · Tầng 2 Rạp Phim"
             borderHex="#EC4899"
             scaleX={2.9}
@@ -1355,7 +1355,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
             </mesh>
             <SpritePillLabel
               position={[0, 3.7, 0.3]}
-              text="🍿 Rạp Chiếu Phim CGV CodeLuma (Tầng 2)"
+              text="🍿 Rạp Phim CGV"
               subtext="[E / Click] Nhận Trà Sữa & Ngồi ghế VIP xem phim!"
               borderHex="#F59E0B"
               scaleX={3.5}
@@ -1377,7 +1377,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           {/* Bảng gọi Thang máy trên Tầng 2 TTTM */}
           <SpritePillLabel
             position={[65.0, 2.2, -62.0]}
-            text="🛗 Thang Máy Tầng 2 (2F)"
+            text="🛗 Thang Máy 2F"
             subtext="[E / Click] Xuống Sảnh Mua Sắm Tầng 1"
             borderHex="#EC4899"
             scaleX={2.7}
@@ -1577,7 +1577,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
             canopy={portal.id === "portal-tower-south"}
             bannerTitle={
               portal.id === "portal-tower-south"
-                ? "🏙️ TÒA THÁP CAO TẦNG CODELUMA SKYTOWER"
+                ? "🏙️ Tháp SkyTower"
                 : undefined
             }
             shadowsEnabled={shadowsEnabled}
@@ -1596,7 +1596,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           </mesh>
           <SpritePillLabel
             position={[0, 2.25, 0]}
-            text="🛎️ Đại Sảnh Lễ Tân SkyTower (Tầng 1)"
+            text="🛎️ Lễ Tân SkyTower"
             subtext="Đi Cầu thang bên trái hoặc Thang máy kính phía sau để lên tầng!"
             borderHex="#38BDF8"
             scaleX={3.6}
@@ -1635,7 +1635,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           })}
           <SpritePillLabel
             position={[0, 1.8, 0.5]}
-            text="🪜 Cầu Thang Lên Tầng 2"
+            text="🪜 Lên Tầng 2"
             subtext="Đi bộ lên Văn Phòng Startup (+4.4m)"
             borderHex="#0EA5E9"
             scaleX={2.8}
@@ -1667,7 +1667,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           ))}
           <SpritePillLabel
             position={[0, 2.4, 1.5]}
-            text="🛗 Thang Máy Kính SkyTower"
+            text="🛗 Thang Máy"
             subtext="[E / Click] Chọn Tầng 1 · Tầng 2 · Sân Thượng 3F"
             borderHex="#0EA5E9"
             scaleX={3.1}
@@ -1760,7 +1760,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
             ))}
             <SpritePillLabel
               position={[0, 2.35, 0]}
-              text="💻 Văn Phòng Startup AI · Tầng 2 (+4.4m)"
+              text="💻 Phòng Code AI"
               subtext="[E / Click] Mở VS Code IDE lập trình từ trên cao ốc!"
               borderHex="#0EA5E9"
               scaleX={3.5}
@@ -1799,7 +1799,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
             })}
             <SpritePillLabel
               position={[0, 1.85, 0.5]}
-              text="🪜 Lên Sân Thượng Tầng 3"
+              text="🪜 Lên Tầng 3"
               subtext="Đi bộ lên Skydeck (+8.8m)"
               borderHex="#A855F7"
               scaleX={2.7}
@@ -1808,7 +1808,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
 
           <SpritePillLabel
             position={[-71.0, 2.2, -62.0]}
-            text="🛗 Thang Máy Tầng 2 (2F)"
+            text="🛗 Thang Máy 2F"
             subtext="[E / Click] Lên Sân Thượng 3F hoặc xuống 1F"
             borderHex="#0EA5E9"
             scaleX={2.8}
@@ -1898,7 +1898,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
             </mesh>
             <SpritePillLabel
               position={[0, 2.45, 0]}
-              text="🌇 Sân Thượng Skydeck · Tầng 3 (+8.8m)"
+              text="🌇 Sân Thượng 3F"
               subtext="[E / Click] Nhận Cacao/Mocktail ngắm toàn cảnh 18 Khu phố & Biển!"
               borderHex="#A855F7"
               scaleX={3.8}
@@ -1907,7 +1907,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
 
           <SpritePillLabel
             position={[-71.0, 2.2, -62.0]}
-            text="🛗 Thang Máy Sân Thượng (3F)"
+            text="🛗 Thang Máy 3F"
             subtext="[E / Click] Đi xuống Tầng 2 hoặc Sảnh Tầng 1"
             borderHex="#A855F7"
             scaleX={2.9}
@@ -2047,7 +2047,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           </mesh>
           <SpritePillLabel
             position={[0, 3.85, -5.2]}
-            text="🏪 Cửa Hàng Tiện Lợi 24/7 LumaMart"
+            text="🏪 LumaMart 24/7"
             subtext="Đi thẳng vào trong · [E / Click] Bánh mì nóng & Nước mát miễn phí!"
             borderHex="#10B981"
             scaleX={3.6}
@@ -2095,7 +2095,7 @@ export const CityBuildingsAndRealism3D = memo(function CityBuildingsAndRealism3D
           </mesh>
           <SpritePillLabel
             position={[0, 4.1, -2.5]}
-            text="🥐 Tiệm Bánh Pháp Maison Bakery"
+            text="🥐 Tiệm Bánh"
             subtext="[E / Click] Kem Gelato Pháp & Trà chiều bàn vỉa hè"
             borderHex="#FB7185"
             scaleX={3.3}

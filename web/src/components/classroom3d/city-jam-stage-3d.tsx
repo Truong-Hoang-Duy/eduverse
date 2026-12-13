@@ -85,7 +85,7 @@ export const CityJamStage3D = memo(function CityJamStage3D({
 
       <SpritePillLabel
         position={[0, 5.25, -1.9]}
-        text="🎵 SÂN KHẤU BAN NHẠC LỚP"
+        text="🎵 Sân Khấu Nhạc"
         subtext="4 bạn cùng hòa tấu phím A S D F G!"
         borderHex="#F59E0B"
         scaleX={3.4}

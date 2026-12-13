@@ -534,7 +534,7 @@ export const CityCoastline3D = memo(function CityCoastline3D({
           )}
           <SpritePillLabel
             position={[0, 2.15, 2.2]}
-            text="🌊 Bãi Biển Vịnh Ngọc & Đài Ngắm Sóng"
+            text="🏖️ Bãi Tắm"
             subtext="Dạo cát vàng · Ngắm sóng vỗ 360°"
             borderHex="#2DD4BF"
             scaleX={3.4}
@@ -753,7 +753,7 @@ export const CityCoastline3D = memo(function CityCoastline3D({
         </mesh>
         <SpritePillLabel
           position={[0, 12.6, 0]}
-          text="🗼 Hải Đăng Mũi Đông-Bắc"
+          text="🗼 Hải Đăng"
           subtext="Ngọn đèn dẫn lối đội tàu 360°"
           borderHex="#EF4444"
           scaleX={2.9}
@@ -804,7 +804,7 @@ export const CityCoastline3D = memo(function CityCoastline3D({
         </mesh>
         <SpritePillLabel
           position={[0, 5.55, 0]}
-          text="🌅 Chòi Vọng Cảnh Hoàng Hôn"
+          text="🌅 Chòi Hoàng Hôn"
           subtext="Ngắm Du Thuyền & Biển Chiều"
           borderHex="#F97316"
           scaleX={3.0}

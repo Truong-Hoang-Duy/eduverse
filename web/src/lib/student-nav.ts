@@ -76,6 +76,7 @@ export function buildStudentNavLinks(activeClassId: string | null): NavLink[] {
         matchPrefixes: [
           `/student/classes/${activeClassId}/projects`,
           `/student/classes/${activeClassId}/gallery`,
+          `/student/classes/${activeClassId}/room-3d`,
         ],
       }
     : {

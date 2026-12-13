@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { type MutableRefObject, useMemo, useRef } from "react";
+import { type MutableRefObject, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { EMOTE_BY_ID } from "@/lib/classroom3d/emotes";
@@ -19,6 +19,8 @@ import type {
 
 import { GrabbablePropMesh3D } from "./city-grabbables-3d";
 import { FleetCraftMesh3D } from "./fleet-craft-3d";
+import { enhanceStylizedCharacterMaterial } from "./glsl-shaders";
+import { FishingRodHandMesh3D } from "./ocean-fishing-cast-3d";
 import { AvatarOverheadSprite } from "./sprite-label-3d";
 
 export interface AvatarLiveMotionState {
@@ -41,6 +43,7 @@ interface CharacterMeshProps {
   isSwimming?: boolean;
   isDiving?: boolean;
   heldPropKind?: GrabbablePropKind | null;
+  fishingRodTier?: number | null;
   petEvolutionTier?: 1 | 2 | 3;
   petGreeting?: boolean;
   emote: EmoteId | null;
@@ -49,9 +52,19 @@ interface CharacterMeshProps {
   liveMotionRef?: MutableRefObject<AvatarLiveMotionState | null>;
 }
 
-/** Hình khối 3D mái tóc (10 phong cách Cozy Stylized Low-Poly). */
+/** Hình khối 3D mái tóc (10 phong cách Cozy Stylized Low-Poly + Rim-Light mượt). */
 function HairMesh({ style, color }: { style: AvatarConfig["hairStyle"]; color: string }) {
-  const mat = <meshStandardMaterial color={color} roughness={0.62} />;
+  const hairMat = useMemo(
+    () =>
+      enhanceStylizedCharacterMaterial(
+        new THREE.MeshStandardMaterial({ color, roughness: 0.54 }),
+        "#FFF7ED",
+        0.24
+      ),
+    [color]
+  );
+  useEffect(() => () => hairMat.dispose(), [hairMat]);
+  const mat = <primitive object={hairMat} attach="material" />;
 
   switch (style) {
     case "spiky":
@@ -748,6 +761,7 @@ export function AvatarCharacterMesh({
   isSwimming = false,
   isDiving = false,
   heldPropKind = null,
+  fishingRodTier = null,
   petEvolutionTier = 1,
   petGreeting = false,
   emote,
@@ -770,6 +784,39 @@ export function AvatarCharacterMesh({
     isSwimming || isDiving
       ? "summer_swim"
       : (avatar.outfitStyle ?? (isFemale ? "pleated_skirt" : "hoodie"));
+
+  // Vật liệu nhân vật tích hợp Stylized Fresnel Rim-Light giúp gương mặt & áo Hoodie nổi khối tròn mượt
+  const skinRimMat = useMemo(
+    () =>
+      enhanceStylizedCharacterMaterial(
+        new THREE.MeshStandardMaterial({
+          color: avatar.skinTone,
+          roughness: 0.42,
+        }),
+        "#FFF1E6",
+        0.22
+      ),
+    [avatar.skinTone]
+  );
+  const shirtRimMat = useMemo(
+    () =>
+      enhanceStylizedCharacterMaterial(
+        new THREE.MeshStandardMaterial({
+          color: avatar.shirtColor,
+          roughness: 0.42,
+        }),
+        "#E0F2FE",
+        0.28
+      ),
+    [avatar.shirtColor]
+  );
+  useEffect(
+    () => () => {
+      skinRimMat.dispose();
+      shirtRimMat.dispose();
+    },
+    [shirtRimMat, skinRimMat]
+  );
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
@@ -883,6 +930,11 @@ export function AvatarCharacterMesh({
         rightArmRef.current.rotation.x = -1.15 + Math.cos(t * typeSpeed) * 0.14;
         leftArmRef.current.rotation.z = -0.12;
         rightArmRef.current.rotation.z = 0.12;
+      } else if (fishingRodTier && !isDiving) {
+        leftArmRef.current.rotation.x = Math.sin(t * swingFreq) * swingAmp * 0.5;
+        leftArmRef.current.rotation.z = 0.14;
+        rightArmRef.current.rotation.x = -0.94 + Math.sin(t * 2.1) * 0.03;
+        rightArmRef.current.rotation.z = -0.08;
       } else if (heldPropKind && !activeSwimming) {
         const twoHanded = GRABBABLE_PROP_META[heldPropKind].twoHanded;
         if (twoHanded) {
@@ -964,9 +1016,8 @@ export function AvatarCharacterMesh({
 
       <group ref={bodyRef}>
         <group scale={isFemale ? [0.93, 1, 0.94] : [1, 1, 1]}>
-          <mesh position={[0, 0.85, 0]} castShadow>
+          <mesh position={[0, 0.85, 0]} castShadow material={shirtRimMat}>
             <capsuleGeometry args={[0.255, 0.34, 10, 18]} />
-            <meshStandardMaterial color={avatar.shirtColor} roughness={0.44} />
           </mesh>
 
           {outfit === "hoodie" && (
@@ -1098,9 +1149,8 @@ export function AvatarCharacterMesh({
 
         {/* Đầu Chibi tròn mịn + Tai + Đôi mắt long lanh biết nháy + Nụ cười */}
         <group ref={headRef} position={[0, 1.32, 0]}>
-          <mesh position={[0, 0.19, 0]} castShadow>
+          <mesh position={[0, 0.19, 0]} castShadow material={skinRimMat}>
             <sphereGeometry args={[0.315, 22, 18]} />
-            <meshStandardMaterial color={avatar.skinTone} roughness={0.42} />
           </mesh>
           {/* Hai tai nhỏ dễ thương */}
           <mesh position={[-0.3, 0.17, -0.01]}>
@@ -1255,17 +1305,22 @@ export function AvatarCharacterMesh({
               </mesh>
             </group>
           )}
-          {heldPropKind &&
+          {fishingRodTier && !isDiving ? (
+            <FishingRodHandMesh3D rodTier={fishingRodTier} />
+          ) : (
+            heldPropKind &&
             !isSwimming &&
             !GRABBABLE_PROP_META[heldPropKind].twoHanded && (
               <group position={[0, -0.38, 0.16]} rotation={[1.02, 0, 0]}>
                 <GrabbablePropMesh3D kind={heldPropKind} scale={0.78} />
               </group>
-            )}
+            )
+          )}
         </group>
 
         {/* Đồ vật lớn cầm bằng 2 tay ôm phía trước ngực */}
-        {heldPropKind &&
+        {!fishingRodTier &&
+          heldPropKind &&
           !isSwimming &&
           GRABBABLE_PROP_META[heldPropKind].twoHanded && (
             <group position={[0, 0.72, 0.44]}>
@@ -1383,6 +1438,7 @@ export interface ClassroomAvatarProps {
   isDriving?: boolean;
   vehicleId?: CityFleetCraftId;
   heldPropKind?: GrabbablePropKind | null;
+  fishingRodTier?: number | null;
   petEvolutionTier?: 1 | 2 | 3;
   petGreeting?: boolean;
   hasStarlightWish?: boolean;
@@ -1417,6 +1473,7 @@ export function ClassroomAvatar({
   isDriving = false,
   vehicleId = "convertible",
   heldPropKind = null,
+  fishingRodTier = null,
   petEvolutionTier = 1,
   petGreeting = false,
   hasStarlightWish = false,
@@ -1767,6 +1824,7 @@ export function ClassroomAvatar({
           isSwimming={isSwimming}
           isDiving={isDiving}
           heldPropKind={heldPropKind}
+          fishingRodTier={fishingRodTier}
           petEvolutionTier={petEvolutionTier}
           petGreeting={petGreeting}
           emote={emote}

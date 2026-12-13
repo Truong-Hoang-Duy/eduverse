@@ -10,6 +10,7 @@ import {
   Eye,
   Hand,
   HelpCircle,
+  Lightbulb,
   Lock,
   Maximize2,
   MessageCircle,
@@ -42,6 +43,7 @@ import {
   generateClassroomQuizAction,
   setClassRoom3DEnabledAction,
 } from "@/lib/actions/classroom3d";
+import { listRoom3DFeedbacksAction } from "@/lib/actions/room3d-feedback";
 import {
   ARCADE_MACHINE_BY_ID,
   getArcadeMachineBySeatId,
@@ -205,6 +207,27 @@ import {
   type VietnamArchipelagoId,
 } from "@/lib/classroom3d/ocean-diving";
 import {
+  type AnglerInventoryState,
+  FISHING_BAIT_BY_ID,
+  FISHING_BAITS,
+  FISHING_ROD_BY_ID,
+  FISHING_RODS_20,
+  type FishingBaitId,
+  FISH_MUTATION_BY_ID,
+  HARBOR_TACKLE_SHOP_POS,
+  REAL_FISH_BY_ID,
+  REAL_WORLD_FISH_SPECIES,
+  computeEffectiveRodStats,
+  computeFishSaleTotal,
+  computeRodRepairCost,
+  computeRodUpgradeCost,
+  createInitialAnglerInventory,
+  detectFishingWaterContext,
+  isNearHarborTackleShop,
+  rollRealFishCatch,
+  sanitizeAnglerInventory,
+} from "@/lib/classroom3d/ocean-angler";
+import {
   type FlagActionPacket,
   type MovePacket,
   type PresencePayload,
@@ -244,6 +267,13 @@ import { ArcadeMachineDialog } from "./hud/arcade-machine-dialog";
 import { AvatarStudioDialog } from "./hud/avatar-studio-dialog";
 import { CityExpandedMapDialog } from "./hud/city-expanded-map-dialog";
 import { CityFishingDialog } from "./hud/city-fishing-dialog";
+import {
+  AnglerBackpackAndShopDialog,
+  type AnglerDialogTab,
+  AnglerDockButtons,
+  LiveFishingHudOverlay,
+  type LiveFishingSessionState,
+} from "./hud/ocean-angler-hud";
 import { CityFleetDialog } from "./hud/city-fleet-dialog";
 import {
   CityNpcQuizDialog,
@@ -263,6 +293,7 @@ import {
 import { CityVenueHubDialog } from "./hud/city-venue-hub-dialog";
 import { DeskStationDialog } from "./hud/desk-station-dialog";
 import { ExpoProjectDialog } from "./hud/expo-project-dialog";
+import { GameFeedbackDialog } from "./hud/game-feedback-dialog";
 import { HelpGuideDialog } from "./hud/help-guide-dialog";
 import { MiniGameOverlay } from "./hud/minigame-overlay";
 import {
@@ -494,10 +525,34 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const [connectionStatus, setConnectionStatus] = useState<
     "connecting" | "connected" | "offline"
   >("connecting");
-  // Góc nhìn Isometric khóa chuẩn kiểu Play Together (4 góc 90° Bắc · Đông · Nam · Tây) + Đồ họa Cân bằng 60 FPS mặc định!
+  // Góc nhìn Isometric khóa chuẩn kiểu Play Together + Đồ họa Cao HD Cinema mặc định (có lưu tùy chọn máy)!
   const [cameraAngleIdx, setCameraAngleIdx] = useState(0);
-  const [graphicsQuality, setGraphicsQuality] =
-    useState<GraphicsQuality>("balanced");
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = window.localStorage.getItem("codeluma_gfx_quality_v2");
+        if (
+          saved === "low" ||
+          saved === "balanced" ||
+          saved === "high" ||
+          saved === "ultra"
+        ) {
+          return saved;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return "high";
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("codeluma_gfx_quality_v2", graphicsQuality);
+    } catch {
+      // ignore
+    }
+  }, [graphicsQuality]);
   const [tvMode, setTvMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [lofiOn, setLofiOn] = useState(false);
@@ -535,6 +590,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     useState<SessionLeaderboardMap>({});
   const sessionLeaderboardRef = useRef<SessionLeaderboardMap>({});
   const [helpOpen, setHelpOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [newFeedbackCount, setNewFeedbackCount] = useState(0);
   const [activeExpoProjectId, setActiveExpoProjectId] = useState<string | null>(
     null
   );
@@ -635,9 +692,45 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const [hasStarlightWish, setHasStarlightWish] = useState(false);
 
   const [fishingOpen, setFishingOpen] = useState(false);
-  const [fishingSpotLabel, setFishingSpotLabel] = useState(
-    "Bến Cảng Sunset Marina"
-  );
+  const [fishingSpotLabel] = useState("Bến Cảng Sunset Marina");
+  const [angler, setAngler] = useState<AnglerInventoryState>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(
+          `codeluma_angler_${roomData.currentUser.userId}_${roomData.classId}`
+        );
+        if (raw) return sanitizeAnglerInventory(JSON.parse(raw));
+      } catch {
+        // ignore
+      }
+    }
+    return createInitialAnglerInventory();
+  });
+  const [anglerBackpackOpen, setAnglerBackpackOpen] = useState(false);
+  const [anglerBackpackTab, setAnglerBackpackTab] =
+    useState<AnglerDialogTab>("my_rods");
+  const [liveFishingSession, setLiveFishingSession] =
+    useState<LiveFishingSessionState | null>(null);
+  const fishingBiteTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `codeluma_angler_${roomData.currentUser.userId}_${roomData.classId}`,
+        JSON.stringify(angler)
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [angler, roomData.classId, roomData.currentUser.userId]);
+
+  useEffect(() => {
+    return () => {
+      if (fishingBiteTimerRef.current !== null) {
+        window.clearTimeout(fishingBiteTimerRef.current);
+      }
+    };
+  }, []);
   const [caughtFishIds, setCaughtFishIds] = useState<string[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -935,6 +1028,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
               isDiving: Boolean(pkt.isDiving),
               vehicleId: pkt.vehicleId,
               heldPropKind: pkt.heldPropKind ?? null,
+              fishingRodTier: pkt.fishingRodTier ?? null,
               passengerOfUserId: pkt.passengerOfUserId ?? null,
               passengerSeatIndex: pkt.passengerSeatIndex,
               seatedAt: pkt.seatedAt,
@@ -1579,7 +1673,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           seat.id,
           targetAcademicZone
         );
-        showToast("💻 Thầy bật chế độ Tập trung code — cả lớp ngồi vào bàn Tòa Học viện nhé!");
+        showToast("💻 Chế độ Tập trung code!");
       }
     } else if (roomState.mode === "demo_day" && !isTeacher) {
       setIsDriving(false);
@@ -1595,7 +1689,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           null,
           targetAcademicZone
         );
-        showToast("🎤 Đến lượt em thuyết trình trên bục giảng Tòa Học viện rồi!");
+        showToast("🎤 Đến lượt em thuyết trình!");
       } else {
         const targetLayout = buildZoneLayout(
           targetAcademicZone,
@@ -1664,7 +1758,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         targetZone,
         0
       );
-      showToast("🏫 Thầy giáo triệu hồi cả lớp tập trung về Tòa Học viện!");
+      showToast("🏫 Thầy triệu hồi cả lớp về Học Viện!");
     }
   }, [
     roomData.currentUser.role,
@@ -2036,7 +2130,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     const pick = drinks[Math.floor(Math.random() * drinks.length)];
     classroomAudio.play("gem_pickup");
     equipFreshDrinkProp("boba_cup");
-    showToast(`🧃 Máy bán hàng vừa nhả ra 1 ly ${pick} trên tay bạn!`);
+    showToast(`🧃 Đã nhận ${pick}!`);
   }, [equipFreshDrinkProp, showToast]);
 
   const handleBookshelfTip = useCallback(() => {
@@ -2117,7 +2211,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const handleKoiPond = useCallback(() => {
     classroomAudio.play("quiz_tick");
     triggerEmote("heart");
-    showToast("🐟 Đàn cá Koi vui mừng bơi lại quanh cầu gỗ khi em rải thức ăn!", 3800);
+    showToast("🐟 Đã cho cá Koi ăn!", 2400);
   }, [showToast, triggerEmote]);
 
   const handleGrandPrixGateInteract = useCallback(
@@ -2242,10 +2336,542 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     );
   }, [hasStarlightWish, sendSpeech, showToast, triggerEmote]);
 
-  const handleOpenFishingDefault = useCallback(() => {
-    setFishingSpotLabel("Bến Cảng Đại Dương CodeLuma");
-    setFishingOpen(true);
+  const handleCancelFishingCast = useCallback(() => {
+    if (fishingBiteTimerRef.current !== null) {
+      window.clearTimeout(fishingBiteTimerRef.current);
+      fishingBiteTimerRef.current = null;
+    }
+    setLiveFishingSession(null);
   }, []);
+
+  const handleToggleFishingRodKey1 = useCallback(() => {
+    const rod = FISHING_ROD_BY_ID[angler.equippedRodId] ?? FISHING_RODS_20[0];
+    const nextInHand = !angler.rodEquippedInHand;
+    if (nextInHand && heldPropId) {
+      setHeldPropId(null);
+      setThrowAimMode(false);
+    }
+    if (!nextInHand) {
+      handleCancelFishingCast();
+    }
+    setAngler((prev) => ({
+      ...prev,
+      rodEquippedInHand: nextInHand,
+    }));
+    classroomAudio.play("gem_pickup");
+    showToast(
+      nextInHand
+        ? `🎣 Đã rút ${rod.emoji} ${rod.name} (Bậc ${rod.tier}) — Ra bờ biển hoặc lên tàu nhấn [E] để câu cá!`
+        : "🎒 Đã cất cần câu vào Túi đồ (nhấn phím [1] để mở lại).",
+      2800
+    );
+  }, [
+    angler.equippedRodId,
+    angler.rodEquippedInHand,
+    handleCancelFishingCast,
+    heldPropId,
+    showToast,
+  ]);
+
+  const handleStartFishingCast = useCallback(() => {
+    const self = selfPlayerRef.current;
+    const rod = FISHING_ROD_BY_ID[angler.equippedRodId] ?? FISHING_RODS_20[0];
+    const owned = angler.ownedRods[rod.id] ?? {
+      upgradeLevel: 0,
+      durability: rod.maxDurability,
+    };
+    if (owned.durability <= 0) {
+      if (rod.priceCoins === 0) {
+        setAngler((prev) => ({
+          ...prev,
+          rodEquippedInHand: true,
+          ownedRods: {
+            ...prev.ownedRods,
+            [rod.id]: {
+              ...owned,
+              durability: computeEffectiveRodStats(rod, owned.upgradeLevel)
+                .maxDurability,
+            },
+          },
+        }));
+      } else {
+        showToast(
+          `🔧 ${rod.name} đã hết độ bền — hãy bấm "Sửa cần" trên thanh cần câu hoặc trong Túi đồ nhé!`,
+          3400
+        );
+        return;
+      }
+    }
+
+    const onSeaCraft =
+      (isDriving &&
+        (CITY_FLEET_BY_ID[activeCraftId]?.domain === "sea" ||
+          isPositionAtSea(self.x, self.z, ZONE_BOUNDS.city))) ||
+      Boolean(passengerOfUserId && isPositionAtSea(self.x, self.z, ZONE_BOUNDS.city));
+
+    const waterCtx = detectFishingWaterContext({
+      x: self.x,
+      z: self.z,
+      yaw: self.yaw,
+      islandBounds: ZONE_BOUNDS.city,
+      isOnBoatOrSea: onSeaCraft,
+      isDiving,
+    });
+
+    if (!waterCtx.canCast) {
+      showToast(
+        "🌊 Hãy đứng gần Bãi biển, Cầu cảng hoặc lái Tàu/Du thuyền ra biển rồi nhấn [E] để quăng cần nhé!",
+        3200
+      );
+      return;
+    }
+
+    if (heldPropId) {
+      setHeldPropId(null);
+      setThrowAimMode(false);
+    }
+    if (!angler.rodEquippedInHand) {
+      setAngler((prev) => ({ ...prev, rodEquippedInHand: true }));
+    }
+
+    if (fishingBiteTimerRef.current !== null) {
+      window.clearTimeout(fishingBiteTimerRef.current);
+    }
+
+    const eff = computeEffectiveRodStats(rod, owned.upgradeLevel);
+    const bait = FISHING_BAIT_BY_ID[angler.selectedBaitId] ?? FISHING_BAITS[0];
+    const waitMs = Math.max(
+      950,
+      Math.round(2700 * (1 - Math.min(0.62, (eff.biteSpeedBonus + bait.biteSpeedBonus) * 0.55)))
+    );
+
+    setLiveFishingSession({
+      phase: "waiting",
+      spotLabel: waterCtx.spotLabel,
+      bobberX: waterCtx.bobberX,
+      bobberY: waterCtx.bobberY,
+      bobberZ: waterCtx.bobberZ,
+      caughtItems: [],
+      newRecordSpeciesIds: [],
+    });
+    classroomAudio.play("quiz_tick");
+
+    fishingBiteTimerRef.current = window.setTimeout(() => {
+      fishingBiteTimerRef.current = null;
+      classroomAudio.play("bell");
+      setLiveFishingSession((prev) =>
+        prev && prev.phase === "waiting" ? { ...prev, phase: "bite" } : prev
+      );
+    }, waitMs);
+  }, [
+    activeCraftId,
+    angler.equippedRodId,
+    angler.ownedRods,
+    angler.rodEquippedInHand,
+    angler.selectedBaitId,
+    heldPropId,
+    isDiving,
+    isDriving,
+    passengerOfUserId,
+    showToast,
+  ]);
+
+  const handleHookFishingBite = useCallback(() => {
+    classroomAudio.play("quiz_tick");
+    setLiveFishingSession((prev) =>
+      prev && prev.phase === "bite" ? { ...prev, phase: "reeling" } : prev
+    );
+  }, []);
+
+  const handleReelFishingPull = useCallback(
+    (accuracyScore: number) => {
+      const self = selfPlayerRef.current;
+      const rod = FISHING_ROD_BY_ID[angler.equippedRodId] ?? FISHING_RODS_20[0];
+      const owned = angler.ownedRods[rod.id] ?? {
+        upgradeLevel: 0,
+        durability: rod.maxDurability,
+      };
+      let activeBait =
+        FISHING_BAIT_BY_ID[angler.selectedBaitId] ?? FISHING_BAITS[0];
+      if (!activeBait.infiniteFree && (angler.baits[activeBait.id] ?? 0) <= 0) {
+        activeBait = FISHING_BAIT_BY_ID.crumb;
+      }
+
+      const onSeaCraft =
+        (isDriving &&
+          (CITY_FLEET_BY_ID[activeCraftId]?.domain === "sea" ||
+            isPositionAtSea(self.x, self.z, ZONE_BOUNDS.city))) ||
+        Boolean(
+          passengerOfUserId && isPositionAtSea(self.x, self.z, ZONE_BOUNDS.city)
+        );
+      const waterCtx = detectFishingWaterContext({
+        x: self.x,
+        z: self.z,
+        yaw: self.yaw,
+        islandBounds: ZONE_BOUNDS.city,
+        isOnBoatOrSea: onSeaCraft,
+        isDiving,
+      });
+
+      const rolled = rollRealFishCatch({
+        rod,
+        upgradeLevel: owned.upgradeLevel,
+        bait: activeBait,
+        habitat: waterCtx.habitat,
+        accuracyScore,
+        seed: Date.now() + Math.round(accuracyScore * 1000),
+      });
+
+      const newRecords: string[] = [];
+      for (const item of rolled.items) {
+        const prevBest = angler.bestWeightBySpecies[item.speciesId] ?? 0;
+        if (item.weightKg > prevBest) {
+          newRecords.push(item.speciesId);
+        }
+      }
+
+      setAngler((prev) => {
+        const curRodState = prev.ownedRods[rod.id] ?? {
+          upgradeLevel: 0,
+          durability: rod.maxDurability,
+        };
+        const nextDur = Math.max(0, curRodState.durability - rolled.durabilityCost);
+        const nextBaits = { ...prev.baits };
+        let nextSelectedBait = prev.selectedBaitId;
+        if (!activeBait.infiniteFree) {
+          nextBaits[activeBait.id] = Math.max(0, (nextBaits[activeBait.id] ?? 0) - 1);
+          if (nextBaits[activeBait.id] <= 0) {
+            nextSelectedBait = nextBaits.earthworm > 0 ? "earthworm" : "crumb";
+          }
+        }
+
+        const nextDiscoveredSpecies = Array.from(
+          new Set([
+            ...prev.discoveredSpeciesIds,
+            ...rolled.items.map((i) => i.speciesId),
+          ])
+        );
+        const nextDiscoveredMuts = Array.from(
+          new Set([
+            ...prev.discoveredMutations,
+            ...rolled.items.map((i) => i.mutationId),
+          ])
+        );
+        const nextBestWeights = { ...prev.bestWeightBySpecies };
+        for (const item of rolled.items) {
+          if (item.weightKg > (nextBestWeights[item.speciesId] ?? 0)) {
+            nextBestWeights[item.speciesId] = item.weightKg;
+          }
+        }
+
+        return {
+          ...prev,
+          selectedBaitId: nextSelectedBait,
+          ownedRods: {
+            ...prev.ownedRods,
+            [rod.id]: {
+              ...curRodState,
+              durability: nextDur,
+            },
+          },
+          baits: nextBaits,
+          fishBasket: [...rolled.items, ...prev.fishBasket].slice(0, 250),
+          discoveredSpeciesIds: nextDiscoveredSpecies,
+          discoveredMutations: nextDiscoveredMuts,
+          bestWeightBySpecies: nextBestWeights,
+          totalFishCaught: prev.totalFishCaught + rolled.items.length,
+        };
+      });
+
+      setLiveFishingSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              phase: "caught",
+              caughtItems: rolled.items,
+              newRecordSpeciesIds: newRecords,
+            }
+          : null
+      );
+
+      const topFish = rolled.items[0];
+      const sp = topFish ? REAL_FISH_BY_ID[topFish.speciesId] : null;
+      const mut = topFish ? FISH_MUTATION_BY_ID[topFish.mutationId] : null;
+      const isExciting =
+        Boolean(mut && mut.id !== "normal" && mut.priceMultiplier >= 2.4) ||
+        sp?.rarity === "epic" ||
+        sp?.rarity === "mythic";
+
+      classroomAudio.play(isExciting ? "fireworks" : "gem_pickup");
+      if (isExciting && topFish && sp) {
+        const mutTag =
+          mut && mut.id !== "normal" ? `${mut.shortBadge} ` : "";
+        sendSpeech(
+          `🎣 Vừa câu được ${mutTag}${sp.emoji} ${sp.name} nặng ${topFish.weightKg} kg (trị giá ${topFish.sellCoins} Xu)!`,
+          true
+        );
+        triggerEmote("fireworks");
+      }
+    },
+    [
+      activeCraftId,
+      angler.baits,
+      angler.bestWeightBySpecies,
+      angler.equippedRodId,
+      angler.ownedRods,
+      angler.selectedBaitId,
+      isDiving,
+      isDriving,
+      passengerOfUserId,
+      sendSpeech,
+      triggerEmote,
+    ]
+  );
+
+  const handleOpenAnglerBackpack = useCallback(
+    (tab: AnglerDialogTab = "my_rods") => {
+      setAnglerBackpackTab(tab);
+      setAnglerBackpackOpen(true);
+    },
+    []
+  );
+
+  const handleEquipOwnedRod = useCallback(
+    (rodId: string) => {
+      const rod = FISHING_ROD_BY_ID[rodId];
+      if (!rod || !angler.ownedRods[rodId]) return;
+      if (heldPropId) {
+        setHeldPropId(null);
+        setThrowAimMode(false);
+      }
+      setAngler((prev) => ({
+        ...prev,
+        equippedRodId: rodId,
+        rodEquippedInHand:
+          prev.equippedRodId === rodId ? !prev.rodEquippedInHand : true,
+      }));
+      classroomAudio.play("gem_pickup");
+    },
+    [angler.ownedRods, heldPropId]
+  );
+
+  const handleBuyFishingRod = useCallback(
+    (rodId: string) => {
+      const rod = FISHING_ROD_BY_ID[rodId];
+      if (!rod || angler.ownedRods[rodId]) return;
+      if (passport.coins < rod.priceCoins) {
+        showToast("💰 Chưa đủ Xu — hãy câu và bán thêm cá nhé!");
+        return;
+      }
+      if (heldPropId) {
+        setHeldPropId(null);
+        setThrowAimMode(false);
+      }
+      setPassport((prev) => ({
+        ...prev,
+        coins: Math.max(0, prev.coins - rod.priceCoins),
+      }));
+      setAngler((prev) => ({
+        ...prev,
+        equippedRodId: rod.id,
+        rodEquippedInHand: true,
+        ownedRods: {
+          ...prev.ownedRods,
+          [rod.id]: {
+            upgradeLevel: 0,
+            durability: rod.maxDurability,
+          },
+        },
+      }));
+      classroomAudio.play("fireworks");
+      showToast(
+        `🎉 Đã sở hữu & cầm lên tay ${rod.emoji} ${rod.name} (Bậc ${rod.tier}/20)!`,
+        3600
+      );
+      if (rod.tier >= 10) {
+        sendSpeech(
+          `🎣 Vừa tậu Cần Câu Bậc ${rod.tier}/20: ${rod.emoji} ${rod.name}!`,
+          true
+        );
+      }
+    },
+    [angler.ownedRods, heldPropId, passport.coins, sendSpeech, showToast]
+  );
+
+  const handleUpgradeFishingRod = useCallback(
+    (rodId: string) => {
+      const rod = FISHING_ROD_BY_ID[rodId];
+      const st = angler.ownedRods[rodId];
+      if (!rod || !st) return;
+      const cost = computeRodUpgradeCost(rod, st.upgradeLevel);
+      if (cost === null || passport.coins < cost) return;
+      const nextLv = st.upgradeLevel + 1;
+      const nextEff = computeEffectiveRodStats(rod, nextLv);
+      setPassport((prev) => ({
+        ...prev,
+        coins: Math.max(0, prev.coins - cost),
+      }));
+      setAngler((prev) => ({
+        ...prev,
+        ownedRods: {
+          ...prev.ownedRods,
+          [rodId]: {
+            upgradeLevel: nextLv,
+            durability: nextEff.maxDurability,
+          },
+        },
+      }));
+      classroomAudio.play("fireworks");
+      showToast(
+        `⬆️ Đã cường hóa ${rod.emoji} ${rod.name} lên +${nextLv} (Độ bền đầy ${nextEff.maxDurability})!`,
+        3200
+      );
+    },
+    [angler.ownedRods, passport.coins, showToast]
+  );
+
+  const handleRepairFishingRod = useCallback(
+    (rodId: string) => {
+      const rod = FISHING_ROD_BY_ID[rodId];
+      const st = angler.ownedRods[rodId];
+      if (!rod || !st) return;
+      const eff = computeEffectiveRodStats(rod, st.upgradeLevel);
+      const cost = computeRodRepairCost(rod, st.durability, eff.maxDurability);
+      if (passport.coins < cost) {
+        showToast("💰 Không đủ Xu sửa cần!");
+        return;
+      }
+      if (cost > 0) {
+        setPassport((prev) => ({
+          ...prev,
+          coins: Math.max(0, prev.coins - cost),
+        }));
+      }
+      setAngler((prev) => ({
+        ...prev,
+        ownedRods: {
+          ...prev.ownedRods,
+          [rodId]: {
+            ...st,
+            durability: eff.maxDurability,
+          },
+        },
+      }));
+      classroomAudio.play("gem_pickup");
+      showToast(`🔧 Đã sửa 100% ${rod.name}!`, 2200);
+    },
+    [angler.ownedRods, passport.coins, showToast]
+  );
+
+  const handleSelectFishingBait = useCallback((baitId: FishingBaitId) => {
+    setAngler((prev) => ({ ...prev, selectedBaitId: baitId }));
+    classroomAudio.play("quiz_tick");
+  }, []);
+
+  const handleCycleFishingBait = useCallback(() => {
+    const available = FISHING_BAITS.filter(
+      (b) => b.infiniteFree || (angler.baits[b.id] ?? 0) > 0
+    );
+    if (available.length <= 1) return;
+    const idx = available.findIndex((b) => b.id === angler.selectedBaitId);
+    const next = available[(idx + 1) % available.length] ?? available[0];
+    setAngler((prev) => ({ ...prev, selectedBaitId: next.id }));
+    classroomAudio.play("quiz_tick");
+  }, [angler.baits, angler.selectedBaitId]);
+
+  const handleBuyFishingBaitPack = useCallback(
+    (baitId: FishingBaitId, single = false) => {
+      const bait = FISHING_BAIT_BY_ID[baitId];
+      if (!bait || bait.infiniteFree) return;
+      const price = single ? bait.unitPriceCoins : bait.packPriceCoins;
+      const qty = single ? 1 : bait.packCount;
+      if (passport.coins < price) return;
+      setPassport((prev) => ({
+        ...prev,
+        coins: Math.max(0, prev.coins - price),
+      }));
+      setAngler((prev) => ({
+        ...prev,
+        selectedBaitId: baitId,
+        baits: {
+          ...prev.baits,
+          [baitId]: (prev.baits[baitId] ?? 0) + qty,
+        },
+      }));
+      classroomAudio.play("gem_pickup");
+      showToast(`🪱 Đã mua +${qty} ${bait.emoji} ${bait.name}!`, 2200);
+    },
+    [passport.coins, showToast]
+  );
+
+  const handleSellSingleFish = useCallback(
+    (uid: string) => {
+      const target = angler.fishBasket.find((f) => f.uid === uid && !f.locked);
+      if (!target) return;
+      const self = selfPlayerRef.current;
+      const nearHarbor = isNearHarborTackleShop(self.x, self.z);
+      const earned = nearHarbor
+        ? Math.round(target.sellCoins * 1.15)
+        : target.sellCoins;
+      setPassport((prev) => ({
+        ...prev,
+        coins: prev.coins + earned,
+        xp: prev.xp + Math.max(5, Math.round(earned * 0.25)),
+      }));
+      setAngler((prev) => ({
+        ...prev,
+        fishBasket: prev.fishBasket.filter((f) => f.uid !== uid),
+        totalCoinsEarnedFromFish: prev.totalCoinsEarnedFromFish + earned,
+      }));
+      classroomAudio.play("gem_pickup");
+    },
+    [angler.fishBasket]
+  );
+
+  const handleSellBatchFish = useCallback(
+    (onlyNormalAndCommon: boolean) => {
+      const self = selfPlayerRef.current;
+      const nearHarbor = isNearHarborTackleShop(self.x, self.z);
+      const sale = computeFishSaleTotal(angler.fishBasket, {
+        onlyNormalAndCommon,
+        nearHarborBonus: nearHarbor,
+      });
+      if (sale.soldUids.length === 0) return;
+      const soldSet = new Set(sale.soldUids);
+      setPassport((prev) => ({
+        ...prev,
+        coins: prev.coins + sale.totalCoins,
+        xp: prev.xp + Math.max(10, Math.round(sale.totalCoins * 0.2)),
+      }));
+      setAngler((prev) => ({
+        ...prev,
+        fishBasket: prev.fishBasket.filter((f) => !soldSet.has(f.uid)),
+        totalCoinsEarnedFromFish:
+          prev.totalCoinsEarnedFromFish + sale.totalCoins,
+      }));
+      classroomAudio.play("fireworks");
+      showToast(
+        `💰 Đã bán ${sale.soldUids.length} con cá nhận +${sale.totalCoins.toLocaleString(
+          "vi-VN"
+        )} Xu${sale.bonusCoins > 0 ? ` (gồm +${sale.bonusCoins} Xu thưởng Bến Cảng!)` : ""}!`,
+        3600
+      );
+    },
+    [angler.fishBasket, showToast]
+  );
+
+  const handleToggleLockFish = useCallback((uid: string) => {
+    setAngler((prev) => ({
+      ...prev,
+      fishBasket: prev.fishBasket.map((f) =>
+        f.uid === uid ? { ...f, locked: !f.locked } : f
+      ),
+    }));
+  }, []);
+
+  const handleOpenFishingDefault = useCallback(() => {
+    handleStartFishingCast();
+  }, [handleStartFishingCast]);
 
   const advanceCityQuest = useCallback(
     (questId: CityQuestId) => {
@@ -2348,7 +2974,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       setIsDriving(false);
       commandApiRef.current?.teleportSelf(dest.dropX, dest.dropZ, 0, null, "city");
       advanceCityQuest("city_transit");
-      showToast(`🚌 Tuyến Xe buýt nhanh vừa đưa bạn tới ${dest.name}!`, 2800);
+      showToast(`🚌 Đã tới ${dest.name}!`, 2200);
     },
     [advanceCityQuest, showToast]
   );
@@ -2415,7 +3041,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     const pick = flavors[Math.floor(Math.random() * flavors.length)];
     classroomAudio.play("gem_pickup");
     equipFreshDrinkProp("ice_cream");
-    showToast(`🍦 Xe Kem Công Viên tặng bạn 1 cây ${pick} cầm trên tay!`, 3600);
+    showToast(`🍦 Đã nhận ${pick}!`, 2400);
   }, [equipFreshDrinkProp, showToast]);
 
   const handlePoolBar = useCallback(() => {
@@ -2428,7 +3054,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     const pick = drinks[Math.floor(Math.random() * drinks.length)];
     classroomAudio.play("gem_pickup");
     equipFreshDrinkProp("coconut_drink");
-    showToast(`🏖️ Quầy Bar Hồ Bơi vừa pha 1 phần ${pick} cầm trên tay!`, 3600);
+    showToast(`🥥 Đã nhận ${pick}!`, 2400);
   }, [equipFreshDrinkProp, showToast]);
 
   const handleBoardCraft = useCallback(
@@ -2470,16 +3096,14 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           );
           showToast(
             craft.domain === "submersible"
-              ? `${craft.emoji} Đã hạ thủy ${craft.name} lặn xuống độ sâu -6.2m tại ${berth.name} — Khám phá Đáy Đại Dương & Hoàng Sa – Trường Sa!`
-              : `${craft.emoji} Đã hạ thủy ${craft.name} tại ${berth.name} — WASD hoặc Click trên Biển 360° để ra khơi!`,
-            3600
+              ? `${craft.emoji} Đang lái ${craft.shortName} (-6.2m)`
+              : `${craft.emoji} Đã hạ thủy ${craft.shortName}`,
+            2400
           );
         } else {
           showToast(
-            craft.domain === "submersible"
-              ? `${craft.emoji} Đã chuyển sang ${craft.name} lặn xuống Đáy Đại Dương (-6.2m)!`
-              : `${craft.emoji} Đã đổi sang ${craft.name} ngay trên biển lớn!`,
-            2600
+            `${craft.emoji} Đã chuyển sang ${craft.shortName}`,
+            2000
           );
         }
       } else if (craft.domain === "land" || craft.domain === "rail") {
@@ -2493,15 +3117,9 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
             "city"
           );
         }
-        showToast(
-          `${craft.emoji} Đang cầm lái ${craft.name} — WASD / Click để lướt!`,
-          2400
-        );
+        showToast(`${craft.emoji} Đang lái ${craft.shortName}`, 2000);
       } else {
-        showToast(
-          `${craft.emoji} Đã kích hoạt ${craft.name} — Bay / Lướt tự do qua cả Thành phố lẫn Đại dương 360°!`,
-          3000
-        );
+        showToast(`${craft.emoji} Đang lái ${craft.shortName}`, 2200);
       }
     },
     [advanceCityQuest, effectiveZone, showToast]
@@ -2525,12 +3143,12 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       classroomAudio.play("step");
       showToast(
         berth.isArchipelago
-          ? `🇻🇳 Đã cập Cầu cảng ${berth.name} lên đảo an toàn!`
-          : `⚓ Đã cập bến ${berth.name} lên bờ an toàn!`,
-        2600
+          ? `🇻🇳 Đã lên đảo ${berth.name}!`
+          : `⚓ Đã lên bờ ${berth.name}!`,
+        2200
       );
     } else {
-      showToast("🚶 Đã xuống phương tiện để đi bộ khám phá khu phố", 2000);
+      showToast("🚶 Đã xuống xe", 1600);
     }
   }, [showToast]);
 
@@ -2676,7 +3294,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       setIsDiving(false);
       setSeaScooterOn(false);
       classroomAudio.play("jump");
-      showToast("🌊 Đã nổi lên mặt biển — WASD để bơi sóng hoặc đi lên Bãi Cát Vàng!", 2600);
+      showToast("🌊 Đã nổi lên mặt biển!", 2000);
       return;
     }
 
@@ -2992,7 +3610,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
   const handleClaimMallOffer = useCallback(
     (store: CityIndoorStoreDef, offer: MallShopOfferItem) => {
       if (passport.coins < offer.priceCoins) {
-        showToast("🪙 Chưa đủ Xu — hãy chọn món Miễn phí 0 Xu hoặc giải đố NPC nhận thêm Xu nhé!");
+        showToast("🪙 Chưa đủ Xu!");
         return;
       }
       if (offer.priceCoins > 0) {
@@ -3061,7 +3679,31 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       }
       return;
     }
-    if (!nearestHint) return;
+    if (!nearestHint) {
+      if (
+        effectiveZone === "city" &&
+        Math.hypot(
+          self.x - HARBOR_TACKLE_SHOP_POS.x,
+          self.z - HARBOR_TACKLE_SHOP_POS.z
+        ) <= 4.5
+      ) {
+        handleOpenAnglerBackpack(
+          angler.fishBasket.length > 0 ? "basket" : "rod_shop"
+        );
+        return;
+      }
+      if (angler.rodEquippedInHand) {
+        handleStartFishingCast();
+      }
+      return;
+    }
+    if (
+      angler.rodEquippedInHand &&
+      nearestHint.kind === "fishing_spot"
+    ) {
+      handleStartFishingCast();
+      return;
+    }
     switch (nearestHint.kind) {
       case "seat": {
         setIsDriving(false);
@@ -3211,8 +3853,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         break;
       }
       case "fishing_spot":
-        setFishingSpotLabel(nearestHint.label);
-        setFishingOpen(true);
+        handleStartFishingCast();
         break;
       case "secret_island": {
         const foundIsl = SECRET_OFFSHORE_ISLANDS.find(
@@ -3276,7 +3917,12 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     }
   }, [
     equipFreshDrinkProp,
+    effectiveZone,
+    angler.fishBasket.length,
+    angler.rodEquippedInHand,
     handleAiCore,
+    handleOpenAnglerBackpack,
+    handleStartFishingCast,
     handleBoardCraft,
     handleBoardShuttle,
     handleBookshelfTip,
@@ -3383,6 +4029,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         setActiveJamInstrument(null);
         setOceanJournalOpen(false);
         setStreetFoodModal(null);
+        setFeedbackOpen(false);
         return;
       }
       if (
@@ -3401,6 +4048,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         Boolean(activeSeatActivityId) ||
         activeExpoProjectId ||
         fishingOpen ||
+        anglerBackpackOpen ||
+        feedbackOpen ||
         Boolean(activeCatchingBug) ||
         bugDexOpen ||
         oscarCeremonyOpen ||
@@ -3511,6 +4160,16 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         handleRotateCamera90(-1, true);
         return;
       }
+      if (e.code === "KeyI") {
+        e.preventDefault();
+        setAnglerBackpackOpen((v) => !v);
+        return;
+      }
+      if (e.code === "Digit1" && !e.altKey) {
+        e.preventDefault();
+        handleToggleFishingRodKey1();
+        return;
+      }
       const numMatch = /^Digit([1-9])$/.exec(e.code);
       if (numMatch) {
         const idx = Number(numMatch[1]) - 1;
@@ -3532,16 +4191,19 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     activeSeatActivityId,
     activeVenueHub,
     arcadeModal,
+    anglerBackpackOpen,
     avatarStudioOpen,
     bugDexOpen,
     effectiveZone,
     expandedMapOpen,
     fishingOpen,
+    feedbackOpen,
     fleetOpen,
     handleDropHeldProp,
     handleGrabProp,
     handleInteract,
     handleRotateCamera90,
+    handleToggleFishingRodKey1,
     handleThrowHeldPropToPoint,
     handleToggleOceanDive,
     handleToggleVehicleOrBoat,
@@ -4273,6 +4935,19 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     }
   }, [isTeacher, roomData.classId, roomEnabledForStudents, showToast]);
 
+  useEffect(() => {
+    if (!isTeacher) return;
+    let cancelled = false;
+    void listRoom3DFeedbacksAction(roomData.classId, false).then((res) => {
+      if (!cancelled && res.ok) {
+        setNewFeedbackCount(res.stats.newCount);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isTeacher, roomData.classId]);
+
   const isLockedForStudent =
     !isTeacher && (roomState.mode === "locked" || !roomEnabledForStudents);
   const inputBlocked =
@@ -4291,9 +4966,11 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
     Boolean(activeNpcId) ||
     Boolean(activeSeatActivityId) ||
     helpOpen ||
+    feedbackOpen ||
     Boolean(activeExpoProject) ||
     Boolean(capturedPhotoUrl) ||
     fishingOpen ||
+    anglerBackpackOpen ||
     Boolean(activeCatchingBug) ||
     bugDexOpen ||
     oscarCeremonyOpen ||
@@ -5029,6 +5706,29 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
           grabbablesRef={grabbablesRef}
           propThrowersRef={propThrowersRef}
           heldPropKind={heldPropKind}
+          fishingRodTier={
+            angler.rodEquippedInHand
+              ? (FISHING_ROD_BY_ID[angler.equippedRodId]?.tier ?? 1)
+              : null
+          }
+          activeFishingCast={
+            liveFishingSession && liveFishingSession.phase !== "caught"
+              ? {
+                  phase: liveFishingSession.phase,
+                  bobberX: liveFishingSession.bobberX,
+                  bobberY: liveFishingSession.bobberY,
+                  bobberZ: liveFishingSession.bobberZ,
+                  rodAccentHex:
+                    FISHING_ROD_BY_ID[angler.equippedRodId]?.accentHex ??
+                    "#38BDF8",
+                }
+              : null
+          }
+          onOpenHarborTackleShop={() =>
+            handleOpenAnglerBackpack(
+              angler.fishBasket.length > 0 ? "basket" : "rod_shop"
+            )
+          }
           passengerOfUserId={passengerOfUserId}
           passengerSeatIndex={passengerSeatIndex}
           petEvolutionTier={petEvolutionTier}
@@ -5419,12 +6119,55 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
             <Button
               size="xs"
               variant="ghost"
+              onClick={() => setFeedbackOpen(true)}
+              title={
+                isTeacher
+                  ? "Xem danh sách góp ý & tổng hợp cải tiến Trò chơi 3D"
+                  : "Gửi góp ý / ý tưởng mới / báo lỗi Trò chơi 3D cho Giáo viên"
+              }
+              className="gap-1.5 rounded-full border border-cyan-400/35 bg-slate-950/78 text-cyan-200 backdrop-blur-md hover:bg-slate-900 hover:text-white"
+            >
+              <Lightbulb className="size-3.5 text-amber-300" />
+              <span className="hidden sm:inline">Góp ý</span>
+              {isTeacher && newFeedbackCount > 0 && (
+                <span className="rounded-full bg-amber-400 px-1.5 py-0.2 text-[10px] font-black text-slate-950">
+                  {newFeedbackCount}
+                </span>
+              )}
+            </Button>
+
+            <Button
+              size="xs"
+              variant="ghost"
               onClick={() => setHelpOpen(true)}
               title="Bảng hướng dẫn phím & luật chơi (Phím H)"
               className="gap-1.5 rounded-full border border-white/15 bg-slate-950/75 text-teal-200 backdrop-blur-md hover:bg-slate-900 hover:text-white"
             >
               <HelpCircle className="size-3.5" />
               <span className="hidden sm:inline">Hướng dẫn</span>
+            </Button>
+
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setGraphicsQuality((prev) => {
+                  const next = nextGraphicsQuality(prev);
+                  const meta = getGraphicsPresetConfig(next);
+                  showToast(
+                    `${meta.badgeEmoji} Đã chuyển Đồ họa 3D sang chế độ: ${meta.label}`,
+                    2400
+                  );
+                  return next;
+                });
+              }}
+              title="Đổi nhanh chất lượng Đồ họa 3D (Tiết kiệm → Cân bằng → Cao HD Cinema → Ultra Cinema)"
+              className="gap-1 rounded-full border border-emerald-400/35 bg-slate-950/78 text-emerald-200 backdrop-blur-md hover:bg-slate-900 hover:text-white"
+            >
+              <span>{getGraphicsPresetConfig(graphicsQuality).badgeEmoji}</span>
+              <span className="hidden md:inline">
+                {getGraphicsPresetConfig(graphicsQuality).shortLabel}
+              </span>
             </Button>
 
             <Button
@@ -5597,18 +6340,17 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                   <button
                     type="button"
                     onClick={() => {
-                      setFishingSpotLabel("Sổ Thủy Cung & Câu Cá Biển");
-                      setFishingOpen(true);
+                      handleOpenAnglerBackpack("basket");
                       setShowSettingsMenu(false);
                     }}
                     className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 hover:bg-white/10"
                   >
                     <span className="flex items-center gap-2">
                       <Anchor className="size-3.5 text-cyan-300" />
-                      Câu cá & Thủy cung
+                      Túi cá & Shop 20 Cần câu
                     </span>
                     <span className="font-bold text-cyan-200">
-                      {caughtFishIds.length}/12
+                      {angler.discoveredSpeciesIds.length}/{REAL_WORLD_FISH_SPECIES.length}
                     </span>
                   </button>
 
@@ -6095,7 +6837,7 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
               </span>
               <span>
                 {selfSeatedAt && (!nearestHint || nearestHint.kind === "seat")
-                  ? "Đứng dậy khỏi chỗ ngồi"
+                  ? "Đứng dậy"
                   : nearestHint?.label}
               </span>
             </button>
@@ -6258,6 +7000,13 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                   <span className="hidden sm:inline">Xe & Tàu</span>
                   <span className="font-mono text-[10px]">B</span>
                 </button>
+
+                <div className="mx-0.5 h-4 w-px bg-white/15" />
+                <AnglerDockButtons
+                  angler={angler}
+                  onToggleRodInHand={handleToggleFishingRodKey1}
+                  onOpenBackpack={() => handleOpenAnglerBackpack("my_rods")}
+                />
               </>
             )}
 
@@ -6303,8 +7052,8 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
                       const next = !v;
                       if (next) {
                         showToast(
-                          "🎯 Click chuột trái vào bất kỳ điểm nào trên sân để ném đồ vật tới đó! (Hoặc nhấn phím R)",
-                          2600
+                          "🎯 Click chuột lên sân để ném (hoặc nhấn R)",
+                          2200
                         );
                       }
                       return next;
@@ -6592,6 +7341,94 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
         onCaughtCreature={handleCaughtSeaCreature}
       />
 
+      {!tvMode && !isLockedForStudent && effectiveZone === "city" && (
+        <LiveFishingHudOverlay
+          angler={angler}
+          coins={passport.coins}
+          canCastHere={
+            detectFishingWaterContext({
+              x: selfPlayerRef.current.x,
+              z: selfPlayerRef.current.z,
+              yaw: selfPlayerRef.current.yaw,
+              islandBounds: ZONE_BOUNDS.city,
+              isOnBoatOrSea:
+                (isDriving &&
+                  (CITY_FLEET_BY_ID[activeCraftId]?.domain === "sea" ||
+                    isPositionAtSea(
+                      selfPlayerRef.current.x,
+                      selfPlayerRef.current.z,
+                      ZONE_BOUNDS.city
+                    ))) ||
+                Boolean(
+                  passengerOfUserId &&
+                    isPositionAtSea(
+                      selfPlayerRef.current.x,
+                      selfPlayerRef.current.z,
+                      ZONE_BOUNDS.city
+                    )
+                ),
+              isDiving,
+            }).canCast
+          }
+          waterSpotLabel={
+            detectFishingWaterContext({
+              x: selfPlayerRef.current.x,
+              z: selfPlayerRef.current.z,
+              yaw: selfPlayerRef.current.yaw,
+              islandBounds: ZONE_BOUNDS.city,
+              isOnBoatOrSea:
+                (isDriving &&
+                  (CITY_FLEET_BY_ID[activeCraftId]?.domain === "sea" ||
+                    isPositionAtSea(
+                      selfPlayerRef.current.x,
+                      selfPlayerRef.current.z,
+                      ZONE_BOUNDS.city
+                    ))) ||
+                Boolean(
+                  passengerOfUserId &&
+                    isPositionAtSea(
+                      selfPlayerRef.current.x,
+                      selfPlayerRef.current.z,
+                      ZONE_BOUNDS.city
+                    )
+                ),
+              isDiving,
+            }).spotLabel
+          }
+          session={liveFishingSession}
+          onCastRod={handleStartFishingCast}
+          onHookBite={handleHookFishingBite}
+          onReelPull={handleReelFishingPull}
+          onCancelCast={handleCancelFishingCast}
+          onRepairEquippedRod={() =>
+            handleRepairFishingRod(angler.equippedRodId)
+          }
+          onCycleBait={handleCycleFishingBait}
+          onOpenBackpack={(tab) => handleOpenAnglerBackpack(tab ?? "my_rods")}
+        />
+      )}
+
+      <AnglerBackpackAndShopDialog
+        open={anglerBackpackOpen}
+        initialTab={anglerBackpackTab}
+        angler={angler}
+        coins={passport.coins}
+        nearHarborBonus={isNearHarborTackleShop(
+          selfPlayerRef.current.x,
+          selfPlayerRef.current.z
+        )}
+        onClose={() => setAnglerBackpackOpen(false)}
+        onEquipRod={handleEquipOwnedRod}
+        onBuyRod={handleBuyFishingRod}
+        onUpgradeRod={handleUpgradeFishingRod}
+        onRepairRod={handleRepairFishingRod}
+        onSelectBait={handleSelectFishingBait}
+        onBuyBaitPack={handleBuyFishingBaitPack}
+        onSellSingleFish={handleSellSingleFish}
+        onSellBatchFish={handleSellBatchFish}
+        onToggleLockFish={handleToggleLockFish}
+      />
+
       <BugCatchQuizDialog
         bug={activeCatchingBug}
         onClose={() => setActiveCatchingBug(null)}
@@ -6758,6 +7595,35 @@ export function ClassroomExperience({ roomData }: { roomData: ClassroomRoomData 
       )}
 
       <HelpGuideDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+
+      <GameFeedbackDialog
+        open={feedbackOpen}
+        classId={roomData.classId}
+        classCode={roomData.classCode}
+        isTeacher={isTeacher}
+        contextBadge={(() => {
+          const me =
+            onlinePlayers.find(
+              (p) => p.userId === roomData.currentUser.userId
+            ) ?? selfPlayerRef.current;
+          const locationText =
+            effectiveZone === "city"
+              ? (() => {
+                  const area = detectCurrentNamedStreetOrArea(
+                    me.x,
+                    me.z,
+                    ZONE_BOUNDS.city,
+                    me.y
+                  );
+                  return `${area.emoji} ${area.label}`;
+                })()
+              : ZONE_META[effectiveZone].short;
+          const gfxMeta = getGraphicsPresetConfig(graphicsQuality);
+          return `${locationText} • Đồ họa ${gfxMeta.shortLabel}`;
+        })()}
+        onClose={() => setFeedbackOpen(false)}
+        onNewCountChange={setNewFeedbackCount}
+      />
 
       <Soccer357Dialog
         open={soccer357Open}

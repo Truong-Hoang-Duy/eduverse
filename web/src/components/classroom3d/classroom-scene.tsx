@@ -92,6 +92,7 @@ import {
   CITY_POOL_WATER_BOUNDS,
   PHOTO_BOOTH_CENTER,
   type ClassroomLayout,
+  depenetrateCircleFromColliders,
   findActiveJumpPad,
   findNearestInteractable,
   getActiveSoccerBounds,
@@ -137,6 +138,7 @@ import type {
 } from "@/lib/classroom3d/types";
 
 import { ClassroomAvatar } from "./avatar-3d";
+import { CinematicPostFX3D } from "./cinematic-postfx-3d";
 import { CityBuildingsAndRealism3D } from "./city-buildings-3d";
 import { CityGrandPrix3D } from "./city-grand-prix-3d";
 import { CityJamStage3D } from "./city-jam-stage-3d";
@@ -145,6 +147,10 @@ import { CityStreetFood3D } from "./city-street-food-3d";
 import { CityWorldLife3D } from "./city-world-life-3d";
 import { ClassroomEnvironment } from "./classroom-environment";
 import { MiniGameObjects3D } from "./minigame-objects-3d";
+import {
+  type ActiveFishingCastVisual,
+  OceanFishingCast3D,
+} from "./ocean-fishing-cast-3d";
 import { OceanUnderwater3D } from "./ocean-underwater-3d";
 import { liveLabelFocusTarget } from "./sprite-label-3d";
 import { VietnamArchipelagos3D } from "./vietnam-archipelagos-3d";
@@ -198,6 +204,9 @@ interface ClassroomWorldInnerProps {
     >
   >;
   heldPropKind?: GrabbablePropKind | null;
+  fishingRodTier?: number | null;
+  activeFishingCast?: ActiveFishingCastVisual | null;
+  onOpenHarborTackleShop?: () => void;
   passengerOfUserId?: string | null;
   passengerSeatIndex?: number;
   petEvolutionTier?: 1 | 2 | 3;
@@ -331,6 +340,9 @@ function ClassroomWorldInner({
   grabbablesRef,
   propThrowersRef,
   heldPropKind = null,
+  fishingRodTier = null,
+  activeFishingCast = null,
+  onOpenHarborTackleShop,
   passengerOfUserId = null,
   passengerSeatIndex = 0,
   petEvolutionTier = 1,
@@ -1394,12 +1406,22 @@ function ClassroomWorldInner({
         }
       }
     } else {
+      if (!passengerOfUserId && !self.seatedAt && !lockedToDesk && activeCraftDomain !== "air") {
+        const depen = depenetrateCircleFromColliders(
+          self.x,
+          self.z,
+          0.44,
+          activeColliders
+        );
+        self.x = depen.x;
+        self.z = depen.z;
+      }
       self.vx = 0;
       self.vz = 0;
       self.isRunning = false;
     }
 
-    // Chống xuyên thấu 100% với thân Xe Điện & Người đi bộ NPC trên đường bộ (không đẩy xuyên tường!)
+    // Chống xuyên thấu 100% với thân Xe Điện, Xe Hàng Rong Di Động & Người đi bộ NPC trên đường bộ (không đẩy xuyên tường!)
     if (
       zone === "city" &&
       !self.seatedAt &&
@@ -1409,12 +1431,17 @@ function ClassroomWorldInner({
       activeCraftDomain !== "sea" &&
       activeCraftDomain !== "submersible"
     ) {
+      const liveRoamingVendors = ROAMING_STREET_VENDORS.map((v) =>
+        computeRoamingVendorTransformAtTime(v, clock.getElapsedTime())
+      );
       const bodyPush = resolveShuttleAndNpcBodyPush(
         self.x,
         self.z,
         self.y,
         shuttlesRef.current,
-        npcPositionsRef.current
+        npcPositionsRef.current,
+        0.44,
+        liveRoamingVendors
       );
       if (bodyPush.x !== self.x || bodyPush.z !== self.z) {
         const pushSafe = resolveMultiDomainMovement({
@@ -1669,6 +1696,7 @@ function ClassroomWorldInner({
       isDiving: activeScubaDiving,
       vehicleId: activeDriving ? vehicleId : null,
       heldPropKind,
+      fishingRodTier,
       passengerOfUserId,
       passengerSeatIndex,
       petEvolutionTier,
@@ -2193,7 +2221,7 @@ function ClassroomWorldInner({
                 !p.isDriving &&
                 !p.isDiving &&
                 isPlayerInOceanWater(p.x, p.z, layout.bounds)));
-          return `${p.userId}:${p.zone}:${p.seatedAt ?? ""}:${p.emote ?? ""}:${p.speechBubble ?? ""}:${swimming ? 1 : 0}:${p.isDiving ? 1 : 0}:${p.isDriving ? 1 : 0}:${p.vehicleId ?? ""}:${p.heldPropKind ?? ""}:${p.passengerOfUserId ?? ""}:${p.petEvolutionTier ?? 1}:${p.avatar.outfitStyle ?? ""}:${p.avatar.shirtColor}:${p.avatar.hairStyle}:${p.avatar.pet}`;
+          return `${p.userId}:${p.zone}:${p.seatedAt ?? ""}:${p.emote ?? ""}:${p.speechBubble ?? ""}:${swimming ? 1 : 0}:${p.isDiving ? 1 : 0}:${p.isDriving ? 1 : 0}:${p.vehicleId ?? ""}:${p.heldPropKind ?? ""}:${p.fishingRodTier ?? ""}:${p.passengerOfUserId ?? ""}:${p.petEvolutionTier ?? 1}:${p.avatar.outfitStyle ?? ""}:${p.avatar.shirtColor}:${p.avatar.hairStyle}:${p.avatar.pet}`;
         })
         .join("|");
       if (playersSig !== lastPlayersSigRef.current) {
@@ -2277,7 +2305,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "server_rack",
               id: rack.id,
-              label: `🛠️ Vá khẩn cấp ${rack.label}`,
+              label: `🛠️ Vá ${rack.label}`,
               distance: d,
             });
           }
@@ -2300,7 +2328,7 @@ function ClassroomWorldInner({
               considerHint({
                 kind: "co_ride_vehicle",
                 id: other.userId,
-                label: `${craftMeta?.emoji ?? "🚗"} Đi chung ${craftMeta?.shortName ?? "xe"} với ${other.fullName}`,
+                label: `${craftMeta?.emoji ?? "🚗"} Đi cùng ${other.fullName}`,
                 distance: d,
               });
             }
@@ -2316,7 +2344,7 @@ function ClassroomWorldInner({
               considerHint({
                 kind: "bug_monster",
                 id: bug.id,
-                label: `🐛 Bắt & Fix ${bug.name}`,
+                label: `🐛 Bắt ${bug.name}`,
                 distance: d,
               });
             }
@@ -2333,12 +2361,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "grand_prix_gate",
               id: track.id,
-              label:
-                grandPrixRace &&
-                grandPrixRace.trackId === track.id &&
-                grandPrixRace.status === "lobby"
-                  ? `${track.emoji} Tham gia ngay ${track.name}!`
-                  : `${track.emoji} Mở chặng ${track.name}`,
+              label: `${track.emoji} ${track.domain === "sea" ? "Đua Ca nô" : "Đua F1"}`,
               distance: d * 0.5,
             });
           }
@@ -2351,7 +2374,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "fishing_spot",
               id: pier.id,
-              label: `🎣 ${pier.label}`,
+              label: "🎣 Câu cá",
               distance: d,
             });
           }
@@ -2364,7 +2387,7 @@ function ClassroomWorldInner({
           considerHint({
             kind: "fishing_spot",
             id: "boat-sea-fishing",
-            label: "🎣 Thả cần câu cá Đại dương từ trên Tàu",
+            label: "🎣 Câu cá",
             distance: 2.1,
           });
         }
@@ -2376,7 +2399,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "secret_island",
               id: isl.id,
-              label: `${isl.emoji} Mở Kho Báu ${isl.name}`,
+              label: `${isl.emoji} Mở kho báu`,
               distance: Math.max(0.8, d - isl.radius + 1.5),
             });
           }
@@ -2389,7 +2412,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "vietnam_archipelago",
               id: arch.id,
-              label: `${arch.emoji} Chào Cờ & Ghi Dấu ${arch.shortName}`,
+              label: `${arch.emoji} Chào cờ ${arch.shortName}`,
               distance: Math.max(0.6, (d - 2.0) * 0.45),
             });
           }
@@ -2404,7 +2427,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "roaming_vendor",
               id: vendor.id,
-              label: `${vendor.emoji} Mua quà vặt từ ${vendor.name}`,
+              label: `${vendor.emoji} ${vendor.name}`,
               distance: d * 0.55,
             });
           }
@@ -2419,7 +2442,7 @@ function ClassroomWorldInner({
             considerHint({
               kind: "jam_stage_pad",
               id: inst.id,
-              label: `${inst.emoji} Biểu diễn ${inst.name}`,
+              label: `${inst.emoji} Chơi ${inst.name}`,
               distance: d,
             });
           }
@@ -2430,7 +2453,7 @@ function ClassroomWorldInner({
           considerHint({
             kind: "meteor_wish",
             id: "meteor-wish",
-            label: "🌠 Ước nguyện Sao Băng (+30 Xu & Hào Quang Sao)",
+            label: "🌠 Ước nguyện (+30 Xu)",
             distance: 2.5,
           });
         }
@@ -2443,7 +2466,7 @@ function ClassroomWorldInner({
               considerHint({
                 kind: "underwater_relic",
                 id: relic.id,
-                label: `${relic.emoji} Thu thập ${relic.name}`,
+                label: `${relic.emoji} Nhặt ${relic.name}`,
                 distance: d * 0.45,
               });
             }
@@ -2459,7 +2482,7 @@ function ClassroomWorldInner({
               considerHint({
                 kind: "underwater_megafauna",
                 id: mega.id,
-                label: `📸 Chụp ảnh ${mega.emoji} ${mega.name}`,
+                label: `📸 Chụp ${mega.name}`,
                 distance: d * 0.4,
               });
             }
@@ -2597,6 +2620,11 @@ function ClassroomWorldInner({
             onOpenFishing={onOpenFishing}
             onClaimIsland={onClaimSecretIsland}
           />
+          <OceanFishingCast3D
+            selfPosRef={selfPlayerRef}
+            activeCast={activeFishingCast}
+            onOpenShopAtHarbor={onOpenHarborTackleShop}
+          />
           <CityJamStage3D
             lastPulseByInstrument={jamPulses}
             onSelectInstrument={onSelectJamInstrument}
@@ -2704,6 +2732,9 @@ function ClassroomWorldInner({
         const playerHeldProp: GrabbablePropKind | null = isSelf
           ? heldPropKind
           : ((player.heldPropKind as GrabbablePropKind | null) ?? null);
+        const playerFishingRodTier: number | null = isSelf
+          ? fishingRodTier
+          : (player.fishingRodTier ?? null);
         const playerPetTier: 1 | 2 | 3 = isSelf
           ? petEvolutionTier
           : (player.petEvolutionTier ?? 1);
@@ -2736,6 +2767,7 @@ function ClassroomWorldInner({
             isDriving={playerDriving}
             vehicleId={playerVehicleId}
             heldPropKind={playerHeldProp}
+            fishingRodTier={playerFishingRodTier}
             petEvolutionTier={playerPetTier}
             petGreeting={playerPetGreeting}
             hasStarlightWish={isSelf && hasStarlightWish}
@@ -2781,6 +2813,10 @@ export function ClassroomCanvas(props: ClassroomWorldInnerProps) {
       className="h-full w-full"
     >
       <ClassroomWorldInner {...props} />
+      <CinematicPostFX3D
+        graphicsQuality={props.graphicsQuality}
+        timeOfDay={props.roomState.timeOfDay}
+      />
     </Canvas>
   );
 }
