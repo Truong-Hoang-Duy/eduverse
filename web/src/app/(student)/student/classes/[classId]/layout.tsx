@@ -131,6 +131,8 @@ export default async function StudentClassLayout({
 
             <StudentSectionTabs
               classId={classId}
+              classCode={cls.class_code}
+              teacherId={cls.teacher_id}
               room3DEnabled={room3DEnabled}
             />
           </div>

@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -49,6 +50,8 @@ export async function login(
   if (error) {
     return { error: "Mật khẩu không đúng." };
   }
+  // Xóa sạch Client Router Cache (`staleTimes`) của phiên trước khi vào tài khoản mới.
+  revalidatePath("/", "layout");
   redirect("/");
 }
 
@@ -155,11 +158,14 @@ export async function signupTeacher(
   if (failed) {
     return failed;
   }
+  // Xóa sạch Client Router Cache (`staleTimes`) của phiên trước khi vào tài khoản mới.
+  revalidatePath("/", "layout");
   redirect("/");
 }
 
 export async function logout(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  revalidatePath("/", "layout");
   redirect("/login");
 }

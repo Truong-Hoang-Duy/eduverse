@@ -1150,7 +1150,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
         ))}
         <SpritePillLabel
           position={[0, 2.65, 0]}
-          text="⛲ Quảng Trường Trung Tâm"
+          text="⛲ Quảng Trường"
           subtext="[E] Tung xu · [V] Lái xe · [Q] Nhiệm vụ"
           borderHex="#38BDF8"
           scaleX={3.25}
@@ -1229,7 +1229,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
 
         <SpritePillLabel
           position={[-24.0, 5.1, -9.2]}
-          text="🏫 TÒA HỌC VIỆN CODELUMA"
+          text="🏫 Học Viện"
           subtext="Mở cửa kính [E] · 16 Máy tính VS Code · Thư viện · Lab AI"
           borderHex="#2B8A9C"
           scaleX={3.75}
@@ -1526,7 +1526,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.15, 0]}
-            text="☕ Cafe Góc Phố"
+            text="☕ Quán Cafe"
             subtext="[E] Espresso & Matcha"
             borderHex="#F59E0B"
           />
@@ -1546,7 +1546,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.15, 0]}
-            text="🧋 Trà Sữa CodeLuma"
+            text="🧋 Trà Sữa"
             subtext="[E] Lấy trà sữa mát"
             borderHex="#FB923C"
           />
@@ -1637,7 +1637,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
         </mesh>
         <SpritePillLabel
           position={[43.5, 3.1, -35.2]}
-          text="🎬 Sân Khấu Demo Day & Triển Lãm"
+          text="🎬 Sân Khấu Demo"
           subtext="Mở cổng kính [E] xem sản phẩm cuối khóa 3D"
           borderHex="#F59E0B"
           scaleX={3.45}
@@ -1695,7 +1695,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.75, 0]}
-            text="🍦 Xe Kem Công Viên"
+            text="🍦 Xe Kem"
             subtext="[E] Lấy kem mát lạnh"
             borderHex="#FB7185"
           />
@@ -1714,7 +1714,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
         </mesh>
         <SpritePillLabel
           position={[-41.4, 1.55, 15.5]}
-          text="🎸 Thảm Picnic Guitar"
+          text="🎸 Đàn Guitar"
           subtext="Ngồi ghế bấm [E] gảy đàn"
           borderHex="#34D399"
         />
@@ -1755,7 +1755,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.0, 0]}
-            text="🐟 Hồ Cá Koi & Cầu Gỗ"
+            text="🐟 Hồ Cá Koi"
             subtext="[E] Cho đàn cá Koi ăn"
             borderHex="#38BDF8"
           />
@@ -2117,7 +2117,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
           </mesh>
           <SpritePillLabel
             position={[0.2, 1.65, 0]}
-            text="🏊 Cầu Nhảy Lò Xo"
+            text="🏊 Cầu Nhảy"
             subtext="Chạy lên bật nhảy xuống hồ!"
             borderHex="#38BDF8"
           />
@@ -2207,7 +2207,7 @@ export const CodeLumaCity3D = memo(function CodeLumaCity3D({
           </mesh>
           <SpritePillLabel
             position={[0, 3.15, 0]}
-            text="🥥 Quầy Dừa Tươi Bờ Biển"
+            text="🥥 Quầy Dừa"
             subtext="[E] Giải khát hồ bơi"
             borderHex="#22D3EE"
           />

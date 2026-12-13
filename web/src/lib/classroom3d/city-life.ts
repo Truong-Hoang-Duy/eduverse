@@ -328,7 +328,8 @@ export function resolveShuttleAndNpcBodyPush(
   py: number,
   shuttles: CityShuttleState[],
   npcs: { x: number; z: number }[],
-  playerRadius: number = 0.44
+  playerRadius: number = 0.44,
+  roamingVendors: { x: number; z: number }[] = []
 ): { x: number; z: number; pushedByShuttle: boolean } {
   let x = px;
   let z = pz;
@@ -354,6 +355,24 @@ export function resolveShuttleAndNpcBodyPush(
           z = penTop < penBottom ? minZ - 0.02 : maxZ + 0.02;
         } else {
           x = penLeft < penRight ? minX - 0.02 : maxX + 0.02;
+        }
+      }
+    }
+  }
+
+  if (py < 1.3) {
+    const vendorMinDist = playerRadius + 0.76;
+    for (const v of roamingVendors) {
+      const dx = x - v.x;
+      const dz = z - v.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < vendorMinDist) {
+        if (dist < 0.001) {
+          z += vendorMinDist;
+        } else {
+          const push = vendorMinDist - dist;
+          x += (dx / dist) * push;
+          z += (dz / dist) * push;
         }
       }
     }

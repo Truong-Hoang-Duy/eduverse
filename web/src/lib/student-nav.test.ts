@@ -77,11 +77,14 @@ describe("buildStudentNavLinks & resolveActiveNavHref", () => {
     expect(links[1].href).toBe("/student/guide");
     expect(links[2].href).toBe("/student/snippets");
 
-    // Cả projects và gallery đều làm sáng tab Sản phẩm
+    // Cả projects, gallery và room-3d đều làm sáng tab Sản phẩm của lớp đang học
     expect(
       resolveActiveNavHref(links, "/student/classes/cls-1/projects")
     ).toBe("/student/classes/cls-1/projects");
     expect(resolveActiveNavHref(links, "/student/classes/cls-1/gallery")).toBe(
+      "/student/classes/cls-1/projects"
+    );
+    expect(resolveActiveNavHref(links, "/student/classes/cls-1/room-3d")).toBe(
       "/student/classes/cls-1/projects"
     );
 

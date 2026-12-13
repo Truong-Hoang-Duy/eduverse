@@ -14,9 +14,11 @@ import {
   buildZoneLayout,
   circleIntersectsAABB,
   computeGatherPositionForUser,
+  depenetrateCircleFromColliders,
   findNearestInteractable,
   resolveCollision,
 } from "./layout";
+import { resolveShuttleAndNpcBodyPush } from "./city-life";
 import {
   BUILDING_ENTRANCE_PORTALS,
   BUILDING_FLOOR_HEIGHT_M,
@@ -1099,5 +1101,119 @@ describe("12 Creative 3D World & Pedagogy Upgrades", () => {
     });
     expect(wpsOpenAcad[wpsOpenAcad.length - 1]).toEqual({ x: -24.0, z: -22.0 });
     expect(wpsOpenAcad.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("blocks walking/dashing through parked vehicles, shops, landmarks, and roaming vendors + auto-depenetrates", () => {
+    const city = buildZoneLayout("city", 0, []);
+    const trainBox = city.colliders.find((c) => c.id === "col-parked-metro-train");
+    const shopBox = city.colliders.find((c) => c.id === "col-harbor-tackle-shop");
+    const lighthouseBox = city.colliders.find((c) => c.id === "col-coast-lighthouse");
+    const carouselBox = city.colliders.find((c) => c.id === "city-carousel-core");
+
+    expect(trainBox).toBeDefined();
+    expect(shopBox).toBeDefined();
+    expect(lighthouseBox).toBeDefined();
+    expect(carouselBox).toBeDefined();
+
+    // 1. Dashing straight into the parked Metro Train from south (-14.0, -43.0 -> -14.0, -46.5) cannot clip inside!
+    const blockedTrain = resolveCollision(
+      -14.0,
+      -43.0,
+      -14.0,
+      -46.5,
+      city.colliders,
+      0.44,
+      city.bounds
+    );
+    expect(circleIntersectsAABB(blockedTrain.x, blockedTrain.z, 0.43, trainBox!)).toBe(false);
+    expect(blockedTrain.z).toBeGreaterThanOrEqual(trainBox!.maxZ + 0.43);
+
+    // Even when already pressed right against the train edge, a second dash frame still cannot tunnel across!
+    const secondDash = resolveCollision(
+      blockedTrain.x,
+      blockedTrain.z,
+      blockedTrain.x,
+      blockedTrain.z - 2.2,
+      city.colliders,
+      0.44,
+      city.bounds
+    );
+    expect(circleIntersectsAABB(secondDash.x, secondDash.z, 0.43, trainBox!)).toBe(false);
+
+    // 2. Harbor Tackle Shop, NE Lighthouse, and full Carousel platform block walking through
+    const blockedShop = resolveCollision(
+      -5.5,
+      85.5,
+      -5.5,
+      88.5,
+      city.colliders,
+      0.44,
+      city.bounds
+    );
+    expect(circleIntersectsAABB(blockedShop.x, blockedShop.z, 0.43, shopBox!)).toBe(false);
+
+    const blockedLighthouse = resolveCollision(
+      105.5,
+      -84.5,
+      109.5,
+      -84.5,
+      city.colliders,
+      0.44,
+      city.bounds
+    );
+    expect(
+      circleIntersectsAABB(blockedLighthouse.x, blockedLighthouse.z, 0.43, lighthouseBox!)
+    ).toBe(false);
+
+    // 3. Auto-depenetration: if a player ever starts inside the parked Metro Train, they are pushed cleanly outside
+    const pushedOut = depenetrateCircleFromColliders(-14.0, -45.2, 0.44, city.colliders);
+    expect(circleIntersectsAABB(pushedOut.x, pushedOut.z, 0.43, trainBox!)).toBe(false);
+
+    const pushedLandCraft = resolveMultiDomainMovement({
+      craftId: "hoverboard",
+      isDriving: true,
+      prevX: -14.0,
+      prevZ: -45.2,
+      nextX: -14.0,
+      nextZ: -45.2,
+      landColliders: city.colliders,
+      islandBounds: city.bounds,
+    });
+    expect(
+      circleIntersectsAABB(pushedLandCraft.x, pushedLandCraft.z, 0.44, trainBox!)
+    ).toBe(false);
+
+    // 4. Dynamic Roaming Street Vendor cart pushes player out smoothly so players cannot stand inside the cart
+    const vPose = computeRoamingVendorTransformAtTime(ROAMING_STREET_VENDORS[0], 10);
+    const vendorPushed = resolveShuttleAndNpcBodyPush(
+      vPose.x + 0.1,
+      vPose.z + 0.05,
+      0,
+      [],
+      [],
+      0.44,
+      [vPose]
+    );
+    expect(Math.hypot(vendorPushed.x - vPose.x, vendorPushed.z - vPose.z)).toBeGreaterThanOrEqual(
+      0.44 + 0.75
+    );
+  });
+
+  it("keeps all [E] interaction hints short and concise (<= 26 chars)", () => {
+    const city = buildZoneLayout("city", 0, []);
+    // Standing right beside the parked Metro Train (outside collider, within 2.6m of (-14.0, -45.2))
+    const trainHint = findNearestInteractable({ x: -14.0, z: -43.8 }, city, 2.6);
+    expect(trainHint?.kind).toBe("fleet_craft");
+    expect(trainHint?.id).toBe("metro_train");
+    expect(trainHint?.label).toBe("🚆 Lái Tàu điện");
+    expect(trainHint!.label.length).toBeLessThanOrEqual(24);
+
+    const fountainHint = findNearestInteractable({ x: 0, z: 2.7 }, city, 2.6);
+    expect(fountainHint?.kind).toBe("park_fountain");
+    expect(fountainHint!.label.length).toBeLessThanOrEqual(24);
+
+    const elevHint = findNearestInteractable({ x: 65.0, z: -62.2 }, city, 2.6);
+    expect(elevHint?.kind).toBe("building_elevator");
+    expect(elevHint!.label.length).toBeLessThanOrEqual(24);
   });
 });

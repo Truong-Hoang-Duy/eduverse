@@ -48,7 +48,9 @@ import {
   nextGraphicsQuality,
 } from "./graphics-preset";
 import {
+  buildRoom3DLobbyAccessTopic,
   computeNextClassRoom3DAccess,
+  extractRoom3DAccessPayload,
   isRoom3DEnabledForClass,
   mergeAvatarAndRoom3DAccess,
   parseTeacherRoom3DAccess,
@@ -701,6 +703,11 @@ describe("classroom3d gender presets & open-air outdoor spaces", () => {
     expect(ultra.enablePbrMaterials).toBe(true);
     expect(ultra.enableVolumetricSunShafts).toBe(false);
     expect(ultra.enableViceCoastline).toBe(true);
+    expect(ultra.enablePostProcessing).toBe(true);
+    expect(ultra.enableBloom).toBe(true);
+    expect(ultra.enableSoftShadows).toBe(true);
+    expect(ultra.oceanSubdivisions).toBeGreaterThanOrEqual(120);
+    expect(low.enablePostProcessing).toBe(false);
   });
 
   it("unifies Academy, Arcade, Cafe, Expo, Park, 3-5-7 Stadium, and Beach Pool into ONE seamless 3D City", () => {
@@ -1023,6 +1030,19 @@ describe("classroom3d gender presets & open-air outdoor spaces", () => {
     expect(isRoom3DEnabledForClass(mergedCls2, "cls-2")).toBe(true);
     expect(isRoom3DEnabledForClass(mergedCls2, "cls-1")).toBe(false);
     expect(isRoom3DEnabledForClass(mergedCls2, "cls-3")).toBe(false);
+
+    // Separate lobby topic avoids singleton RealtimeChannel collision with classroom3d:${classId}
+    expect(buildRoom3DLobbyAccessTopic("cls-2")).toBe(
+      "classroom3d_access:cls-2"
+    );
+    expect(buildRoom3DLobbyAccessTopic("cls-2")).not.toBe("classroom3d:cls-2");
+
+    // Payload parser validates broadcast payloads safely
+    expect(extractRoom3DAccessPayload({ enabled: true })).toBe(true);
+    expect(extractRoom3DAccessPayload({ enabled: false })).toBe(false);
+    expect(extractRoom3DAccessPayload({ enabled: "true" })).toBeNull();
+    expect(extractRoom3DAccessPayload(null)).toBeNull();
+    expect(extractRoom3DAccessPayload([])).toBeNull();
   });
 
   it("expands CodeLuma City to 18 destinations (232m x 184m) with 2-floor Shopping Mall, 3-floor SkyTower, 4 outer food/hawker streets, and multi-sport courts", () => {

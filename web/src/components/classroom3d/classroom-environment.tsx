@@ -1,6 +1,7 @@
 "use client";
 
-import { Stars } from "@react-three/drei";
+import { SoftShadows, Sparkles, Stars } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 import {
   memo,
   type MutableRefObject,
@@ -53,6 +54,117 @@ import { FloatingClouds3D } from "./classroom-props";
 import { CodeLumaCity3D } from "./codeluma-city-3d";
 import { getPolishedTerrazzoPBR } from "./pbr-textures";
 import { WorldPanorama3D } from "./world-panorama-3d";
+
+/**
+ * Đèn Mặt Trời Đổ Bóng Sắc Nét Gấp 9 Lần Bám Theo Nhân Vật (Texel-Snapped Player-Following Sun Light):
+ * Thay vì trải bản đồ bóng 2048px ra toàn đảo 232m (khiến bóng bị răng cưa mờ), khung bóng ±38m
+ * tự trượt mượt theo vị trí nhân vật kèm khóa lưới điểm ảnh (Texel Snapping -> 0 rung bóng khi đi bộ!).
+ */
+function FollowSunShadowLight3D({
+  sunPosition,
+  sunColor,
+  sunIntensity,
+  shadowsEnabled,
+  shadowMapSize,
+  followRadius,
+  zone,
+  selfPosRef,
+}: {
+  sunPosition: [number, number, number];
+  sunColor: string;
+  sunIntensity: number;
+  shadowsEnabled: boolean;
+  shadowMapSize: number;
+  followRadius: number;
+  zone: RoomZone;
+  selfPosRef: MutableRefObject<{ x: number; y?: number; z: number }>;
+}) {
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const targetObj = useMemo(() => new THREE.Object3D(), []);
+  const radius = zone === "city" ? followRadius : 22;
+
+  useFrame(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    if (zone !== "city") {
+      light.position.set(sunPosition[0], sunPosition[1], sunPosition[2]);
+      targetObj.position.set(0, 0, 0);
+      targetObj.updateMatrixWorld();
+      return;
+    }
+
+    // Khóa tọa độ tâm bóng theo bội số kích thước Texel để bóng cây/tường đứng yên tuyệt đối khi di chuyển
+    const texelStep = Math.max(0.25, (radius * 2) / Math.max(512, shadowMapSize));
+    const snapX = Math.round(selfPosRef.current.x / texelStep) * texelStep;
+    const snapZ = Math.round(selfPosRef.current.z / texelStep) * texelStep;
+
+    targetObj.position.set(snapX, 0, snapZ);
+    targetObj.updateMatrixWorld();
+    light.position.set(
+      snapX + sunPosition[0],
+      sunPosition[1],
+      snapZ + sunPosition[2]
+    );
+  });
+
+  return (
+    <>
+      <primitive object={targetObj} />
+      <directionalLight
+        ref={lightRef}
+        target={targetObj}
+        position={sunPosition}
+        color={sunColor}
+        intensity={sunIntensity * 1.12}
+        castShadow={shadowsEnabled}
+        shadow-mapSize-width={shadowMapSize}
+        shadow-mapSize-height={shadowMapSize}
+        shadow-bias={-0.00032}
+        shadow-normalBias={0.026}
+        shadow-camera-near={1}
+        shadow-camera-far={180}
+        shadow-camera-left={-radius}
+        shadow-camera-right={radius}
+        shadow-camera-top={radius}
+        shadow-camera-bottom={-radius}
+      />
+    </>
+  );
+}
+
+/** Hạt bụi nắng / đom đóm khí quyển lơ lửng quanh khu vực người chơi (1 GPU Draw Call, 0 CPU). */
+function AtmosphericLightMotes3D({
+  timeOfDay,
+  selfPosRef,
+}: {
+  timeOfDay: TimeOfDay;
+  selfPosRef: MutableRefObject<{ x: number; y?: number; z: number }>;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (!groupRef.current) return;
+    // Cập nhật theo ô 12m để các hạt bay tự nhiên không bị trượt theo bước chân
+    const gx = Math.round(selfPosRef.current.x / 12) * 12;
+    const gz = Math.round(selfPosRef.current.z / 12) * 12;
+    groupRef.current.position.set(gx, 2.2, gz);
+  });
+
+  const isNight = timeOfDay === "studio_night";
+  const isSunset = timeOfDay === "sunset";
+
+  return (
+    <group ref={groupRef}>
+      <Sparkles
+        count={isNight ? 56 : 38}
+        scale={[36, 8, 36]}
+        size={isNight ? 2.8 : 2.1}
+        speed={0.28}
+        opacity={isNight ? 0.72 : 0.42}
+        color={isNight ? "#67E8F9" : isSunset ? "#FDE68A" : "#FEF9C3"}
+      />
+    </group>
+  );
+}
 
 /** Gộp bàn gỗ sồi + màn hình riêng từng trạm game/ứng dụng + bàn phím + ghế xanh xô thơm (Sage). */
 function InstancedDesks({
@@ -798,31 +910,41 @@ export const ClassroomEnvironment = memo(function ClassroomEnvironment({
         onOceanClick={zone === "city" ? onFloorClick : undefined}
       />
 
-      {/* Hệ thống đèn PBR 3 điểm + Rim Golden Bounce chuẩn điện ảnh */}
-      <hemisphereLight args={[palette.skyTopHex, palette.floorHex, 0.82]} />
+      {/* Bóng nắng tán xạ mềm PCSS (Percentage-Closer Soft Shadows) khi bật đồ họa Cao HD / Ultra */}
+      {shadowsEnabled && gfxPreset.enableSoftShadows && (
+        <SoftShadows size={16} samples={10} focus={0.38} />
+      )}
+
+      {/* Hệ thống đèn PBR 3 điểm + Bóng đổ bám nhân vật nét gấp 9 lần + Rim Golden Bounce chuẩn điện ảnh */}
+      <hemisphereLight args={[palette.skyTopHex, palette.floorHex, 0.86]} />
       <ambientLight
         color={palette.ambientColor}
-        intensity={palette.ambientIntensity * 0.48}
+        intensity={palette.ambientIntensity * 0.45}
+      />
+      <FollowSunShadowLight3D
+        sunPosition={palette.sunPosition}
+        sunColor={palette.sunColor}
+        sunIntensity={palette.sunIntensity}
+        shadowsEnabled={shadowsEnabled}
+        shadowMapSize={gfxPreset.shadowMapSize}
+        followRadius={gfxPreset.shadowFollowRadius}
+        zone={zone}
+        selfPosRef={selfPosRef ?? fallbackSelfPosRef}
       />
       <directionalLight
-        position={palette.sunPosition}
-        color={palette.sunColor}
-        intensity={palette.sunIntensity * 1.06}
-        castShadow={shadowsEnabled}
-        shadow-mapSize-width={gfxPreset.shadowMapSize}
-        shadow-mapSize-height={gfxPreset.shadowMapSize}
-        shadow-bias={-0.0014}
-        shadow-normalBias={0.05}
-        shadow-camera-left={zone === "city" ? -116 : -22}
-        shadow-camera-right={zone === "city" ? 116 : 22}
-        shadow-camera-top={zone === "city" ? 94 : 22}
-        shadow-camera-bottom={zone === "city" ? -94 : -22}
+        position={[-16, 12, -14]}
+        color={timeOfDay === "sunset" ? "#FFA87D" : "#BAE6FD"}
+        intensity={0.58}
       />
-      <directionalLight
-        position={[-14, 10, -12]}
-        color={timeOfDay === "sunset" ? "#FFA87D" : "#BFE6F7"}
-        intensity={0.52}
-      />
+
+      {zone === "city" &&
+        !isUnderwaterView &&
+        gfxPreset.enableAtmosphericSparkles && (
+          <AtmosphericLightMotes3D
+            timeOfDay={timeOfDay}
+            selfPosRef={selfPosRef ?? fallbackSelfPosRef}
+          />
+        )}
 
       {effectiveMapTheme === "space_station" ||
       effectiveMapTheme === "cyber_ocean" ||

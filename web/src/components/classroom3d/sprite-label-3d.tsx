@@ -49,6 +49,7 @@ export function SpritePillLabel({
   position,
   text,
   subtext,
+  showSubtext = false,
   bgHex = "#0F172A",
   borderHex = "#6366F1",
   textHex = "#FFFFFF",
@@ -59,6 +60,7 @@ export function SpritePillLabel({
   position: [number, number, number];
   text: string;
   subtext?: string;
+  showSubtext?: boolean;
   bgHex?: string;
   borderHex?: string;
   textHex?: string;
@@ -70,11 +72,16 @@ export function SpritePillLabel({
   const matRef = useRef<THREE.SpriteMaterial>(null);
   const worldPos = useMemo(() => new THREE.Vector3(), []);
 
-  const cleanSubtext = isNoisyInstructionSubtext(subtext) ? undefined : subtext;
-  const compactScaleX = cleanSubtext ? scaleX * 0.82 : Math.min(scaleX * 0.78, 2.85);
-  const compactScaleY = cleanSubtext ? scaleY * 0.8 : Math.min(scaleY * 0.74, 0.5);
+  const cleanSubtext =
+    showSubtext && !isNoisyInstructionSubtext(subtext) ? subtext : undefined;
+  const compactScaleX = cleanSubtext
+    ? scaleX * 0.78
+    : Math.min(scaleX * 0.68, 2.35);
+  const compactScaleY = cleanSubtext
+    ? scaleY * 0.76
+    : Math.min(scaleY * 0.66, 0.42);
   const maxDist =
-    revealDistance ?? (scaleX >= 3.7 ? 18.5 : scaleX >= 3.2 ? 12.0 : 9.2);
+    revealDistance ?? (scaleX >= 3.7 ? 15.0 : scaleX >= 3.2 ? 10.2 : 8.0);
 
   const texture = useMemo(() => {
     const canvas = document.createElement("canvas");
@@ -85,7 +92,7 @@ export function SpritePillLabel({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const fontStack = '"Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
       const safeText =
-        text.length > 36 ? `${text.slice(0, 35).trimEnd()}…` : text;
+        text.length > 30 ? `${text.slice(0, 29).trimEnd()}…` : text;
 
       let titleFontPx = cleanSubtext ? 34 : 38;
       ctx.font = `700 ${titleFontPx}px ${fontStack}`;

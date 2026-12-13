@@ -15,6 +15,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { TeacherRoom3DFeedbackButton } from "@/components/classroom3d/hud/game-feedback-dialog";
 import { TeacherRoom3DButton } from "@/components/classroom3d/room-3d-loading-screen";
 import { StudioFadeIn, TrackIcon } from "@/components/motion/studio-motion";
 import { ProductTutorialTv } from "@/components/product-tutorial-tv";
@@ -22,6 +23,7 @@ import type { ProjectView } from "@/components/project-card";
 import { StatCard } from "@/components/stat-card";
 import { Button } from "@/components/ui/button";
 import { driveLinksOfStudents } from "@/lib/actions/drive-link";
+import { listRoom3DFeedbacksAction } from "@/lib/actions/room3d-feedback";
 import { isRoom3DEnabledForClass } from "@/lib/classroom3d/room-access";
 import { getCourseTrackTheme } from "@/lib/course-theme";
 import {
@@ -157,29 +159,31 @@ export default async function ClassDetailPage({
 
   // Gom việc đọc link Drive của học viên và nhận xét phụ huynh (showcase_ratings)
   // vào cùng 1 lượt chạy song song thay vì xếp hàng chờ nhau.
-  const [driveLinks, ratingResult, teacherAvatarRes] = await Promise.all([
-    driveLinksOfStudents(enrolledStudentIds),
-    showcase
-      ? isShowcaseExpiredNow
-        ? supabase
-            .from("showcase_ratings")
-            .delete()
-            .eq("showcase_id", showcase.id)
-            .then(() => ({ data: null }))
-        : supabase
-            .from("showcase_ratings")
-            .select(
-              "id, project_id, score_product, score_presentation, score_creativity, comment, created_at"
-            )
-            .eq("showcase_id", showcase.id)
-            .order("created_at", { ascending: false })
-      : Promise.resolve({ data: null }),
-    supabase
-      .from("user_avatars")
-      .select("config")
-      .eq("user_id", cls.teacher_id)
-      .maybeSingle(),
-  ]);
+  const [driveLinks, ratingResult, teacherAvatarRes, room3dFeedbackRes] =
+    await Promise.all([
+      driveLinksOfStudents(enrolledStudentIds),
+      showcase
+        ? isShowcaseExpiredNow
+          ? supabase
+              .from("showcase_ratings")
+              .delete()
+              .eq("showcase_id", showcase.id)
+              .then(() => ({ data: null }))
+          : supabase
+              .from("showcase_ratings")
+              .select(
+                "id, project_id, score_product, score_presentation, score_creativity, comment, created_at"
+              )
+              .eq("showcase_id", showcase.id)
+              .order("created_at", { ascending: false })
+        : Promise.resolve({ data: null }),
+      supabase
+        .from("user_avatars")
+        .select("config")
+        .eq("user_id", cls.teacher_id)
+        .maybeSingle(),
+      listRoom3DFeedbacksAction(cls.id, false),
+    ]);
   const room3DEnabledForStudents = isRoom3DEnabledForClass(
     teacherAvatarRes.data?.config,
     cls.id
@@ -364,6 +368,11 @@ export default async function ClassDetailPage({
                 classCode={cls.class_code}
                 classId={cls.id}
                 initialEnabledForStudents={room3DEnabledForStudents}
+              />
+              <TeacherRoom3DFeedbackButton
+                classId={cls.id}
+                classCode={cls.class_code}
+                initialNewCount={room3dFeedbackRes.stats.newCount}
               />
               <ProductTutorialTv classCode={cls.class_code} />
               <BreakScreen classCode={cls.class_code} />
