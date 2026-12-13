@@ -2418,8 +2418,8 @@ export function ReviewEditor({
             )}
 
             {/* Ghi chú riêng cho từng em khi ô tích chưa có */}
-            <div className="space-y-1.5 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20 p-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="space-y-1.5 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label
                   htmlFor={`student-note-${studentId}`}
                   className="text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
@@ -2427,13 +2427,30 @@ export function ReviewEditor({
                   <span>📝</span>
                   <span>Ghi chú riêng về em (khi ô tích chưa có)</span>
                 </Label>
-                <span className="text-[11px] text-muted-foreground italic">
-                  Lưu kèm buổi học &amp; chỉ gửi cho AI hiểu bối cảnh khi tạo nhận xét
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[11px] text-muted-foreground italic">
+                    Lưu kèm buổi học &amp; chỉ gửi cho AI hiểu bối cảnh khi tạo nhận xét
+                  </span>
+                  {studentNote.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudentNote("");
+                        try {
+                          localStorage.removeItem(studentNoteStorageKey);
+                        } catch {}
+                      }}
+                      className="text-[11px] text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
+                    >
+                      ✕ Xóa
+                    </button>
+                  )}
+                </div>
               </div>
-              <Input
+              <Textarea
                 id={`student-note-${studentId}`}
                 name="student_note"
+                rows={3}
                 value={studentNote}
                 onChange={(e) => {
                   const next = e.target.value;
@@ -2447,7 +2464,7 @@ export function ReviewEditor({
                   } catch {}
                 }}
                 placeholder="VD: Em tự làm thêm giao diện đẹp, hôm nay hơi mệt nhưng vẫn cố gắng nghe giảng, em quên chuột nên thao tác chậm..."
-                className="h-8 text-xs bg-background"
+                className="min-h-[76px] max-h-[220px] resize-y overflow-y-auto text-xs leading-relaxed bg-background"
               />
             </div>
 
