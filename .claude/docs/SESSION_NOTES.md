@@ -3,6 +3,12 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Đổi Ô "Ghi Chú Riêng Về Em" Sang Textarea Nhiều Dòng (2026-12-13, bởi: Gemini — nhánh `fix/student-note-textarea`, đã merge `develop` → `main` deploy production, 0 migration DB)
+- **Đã sửa (`web/src/app/(teacher)/teacher/sessions/[id]/review-editor.tsx`):** đổi ô `student_note` từ `<Input>` 1 dòng sang `<Textarea rows={3}>` (`min-h-[76px] max-h-[220px] resize-y overflow-y-auto leading-relaxed`) kèm nút `✕ Xóa` nhanh khi có nội dung, giúp GV gõ và đọc lại các ghi chú nhiều câu thoải mái không bị cuộn ngang.
+
+Cập nhật bởi: Gemini
+
+---
 ## ✨ Nút "Nhận Xét Lại Tất Cả" + Tinh Gọn Giao Diện Nhận Xét (Bỏ Bộ Combo, Đưa Copy Lên Hàng Vắng Mặt, Gọn Khối Kế Thừa Buổi Trước) (2026-12-13, bởi: Gemini — nhánh `feature/batch-regenerate-reviews`, đã merge `develop` → `main` deploy production, 0 migration DB, 0 dep mới)
 - **Đã triển khai (`web/src/lib/batch-review.ts`, `batch-review.test.ts`, `review-list.tsx`, `review-editor.tsx`, `session-form.tsx`, `sessions/[id]/page.tsx`, `substitute/[id]/page.tsx`, `substitute-detail-client.tsx`, xóa `combo-bar.tsx`):**
   1. **Nút `✨ Nhận xét lại tất cả` trên thanh công cụ danh sách học viên** (cạnh `🚀 Gửi cả lớp sang LMS`), hoạt động đồng bộ cho cả **4 hình thức buổi học** (Tiêu chuẩn, SPCK, Kiểm tra định kỳ, Thuyết trình Buổi 14) và cả **Lớp cố định lẫn Lớp dạy thay**.
