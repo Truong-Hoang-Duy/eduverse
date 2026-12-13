@@ -82,6 +82,10 @@ import {
   type SpckLevel,
   type SpckObservationItem,
 } from "@/lib/spck-evaluation";
+import {
+  auditSpckProject,
+  type SpckProjectSnapshot,
+} from "@/lib/spck-project-audit";
 import type { ActionResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -191,12 +195,7 @@ export function ReviewEditor({
   isFinalSession?: boolean;
   classCode?: string;
   courseName?: string;
-  project?: {
-    id: string;
-    name: string;
-    description: string | null;
-    features: string[] | null;
-  } | null;
+  project?: SpckProjectSnapshot | null;
   allPriorReviews?: PriorReviewHistoryItem[];
   studentId: string;
   studentName: string;
@@ -305,6 +304,14 @@ export function ReviewEditor({
   } = useMemo(
     () => splitSpckNotesByPolarity(projectProgressNotes),
     [projectProgressNotes]
+  );
+
+  const projectAudit = useMemo(
+    () =>
+      isProjectPeriod || isFinalPresentation
+        ? auditSpckProject(project, sessionNumber)
+        : null,
+    [isProjectPeriod, isFinalPresentation, project, sessionNumber]
   );
 
   const defaultExamLevel: ObservationLevel | "all" =
@@ -820,6 +827,18 @@ export function ReviewEditor({
             projectFeatures: isFinalPresentation
               ? (project?.features ?? undefined)
               : undefined,
+            projectRepoUrl: isFinalPresentation
+              ? (project?.repo_url ?? undefined)
+              : undefined,
+            projectDemoUrl: isFinalPresentation
+              ? (project?.demo_url ?? undefined)
+              : undefined,
+            projectExtraNotes: isFinalPresentation
+              ? (project?.extra_notes ?? undefined)
+              : undefined,
+            projectImageCount: isFinalPresentation
+              ? (project?.image_urls?.length ?? 0)
+              : undefined,
             presentationNotes: combinedNotes || undefined,
             gradingSummary: gradingSummary.trim() || undefined,
             priorReviews: allPriorReviews ?? [],
@@ -862,6 +881,10 @@ export function ReviewEditor({
           projectName: project?.name,
           projectDescription: project?.description ?? undefined,
           projectFeatures: project?.features ?? undefined,
+          projectRepoUrl: project?.repo_url ?? undefined,
+          projectDemoUrl: project?.demo_url ?? undefined,
+          projectExtraNotes: project?.extra_notes ?? undefined,
+          projectImageCount: project?.image_urls?.length ?? 0,
           sessionContext: withSubstituteTeachingContext(
             sessionContext,
             isSubstituteTeaching
@@ -920,6 +943,18 @@ export function ReviewEditor({
             : undefined,
           projectFeatures: isFinalPresentation
             ? (project?.features ?? undefined)
+            : undefined,
+          projectRepoUrl: isFinalPresentation
+            ? (project?.repo_url ?? undefined)
+            : undefined,
+          projectDemoUrl: isFinalPresentation
+            ? (project?.demo_url ?? undefined)
+            : undefined,
+          projectExtraNotes: isFinalPresentation
+            ? (project?.extra_notes ?? undefined)
+            : undefined,
+          projectImageCount: isFinalPresentation
+            ? (project?.image_urls?.length ?? 0)
             : undefined,
           presentationNotes: combinedNotes || undefined,
           gradingSummary: gradingSummary.trim() || undefined,
@@ -1111,6 +1146,22 @@ export function ReviewEditor({
                 ⏳ Chưa xong
               </Badge>
             )}
+
+            {!isAbsent &&
+              projectAudit &&
+              projectAudit.badges
+                .filter((b) => b.tone === "warn")
+                .slice(0, 2)
+                .map((b) => (
+                  <Badge
+                    key={b.label}
+                    variant="outline"
+                    title={b.title}
+                    className="text-[10px] font-medium border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300 px-1.5 py-0.5"
+                  >
+                    {b.label}
+                  </Badge>
+                ))}
           </div>
         </div>
 
@@ -1352,6 +1403,28 @@ export function ReviewEditor({
                     )}
                   </div>
                 </div>
+
+                {isFinalPresentation && projectAudit && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {projectAudit.badges.map((b) => (
+                      <Badge
+                        key={b.label}
+                        variant="outline"
+                        title={b.title}
+                        className={cn(
+                          "text-[11px] font-medium px-2 py-0.5",
+                          b.tone === "ok"
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : b.tone === "warn"
+                              ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                              : "border-border/70 bg-background text-muted-foreground"
+                        )}
+                      >
+                        {b.label}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
 
                 {isFinalPresentation && project && (
                   <div className="text-xs text-muted-foreground space-y-1 bg-background/80 rounded-lg p-2.5 border border-border/50">
@@ -2014,6 +2087,40 @@ export function ReviewEditor({
                 {/* Khung quan sát: Buổi SPCK thì ẩn Điểm mạnh / Cần cải thiện, hiển thị Quan sát SPCK chia theo kỹ năng & cấp độ */}
                 {isProjectPeriod ? (
                   <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-card p-4 space-y-3.5 shadow-2xs">
+                    {projectAudit && (
+                      <div className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-foreground">
+                            {projectAudit.hasProject
+                              ? `💻 Đề tài: ${projectAudit.cleanName}`
+                              : "📋 Hồ sơ sản phẩm cuối khóa:"}
+                          </span>
+                          {projectAudit.badges.map((b) => (
+                            <Badge
+                              key={b.label}
+                              variant="outline"
+                              title={b.title}
+                              className={cn(
+                                "text-[11px] font-medium px-2 py-0.5",
+                                b.tone === "ok"
+                                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                  : b.tone === "warn"
+                                    ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                                    : "border-border/70 bg-background text-muted-foreground"
+                              )}
+                            >
+                              {b.label}
+                            </Badge>
+                          ))}
+                        </div>
+                        {!projectAudit.hasProject && (
+                          <p className="text-[11px] text-muted-foreground">
+                            Học viên chưa khai báo sản phẩm trên hệ thống — AI sẽ tự động ẩn dòng đề tài và nhắc khéo cập nhật hồ sơ dự án (thầy có thể gõ nhanh tên đề tài vào ô Ghi chú riêng nếu cần).
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {/* Header & Bộ lọc cấp độ học lực */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/50 pb-3">
                       <div className="flex items-center gap-2 flex-wrap">

@@ -23,7 +23,7 @@
 ## Endpoints
 
 ### POST /generate-review — nhận xét học viên theo buổi
-Input: `{student_name, session_title, session_content, strengths[], improvements[], session_context?, is_periodic_test?, test_process_notes[], is_project_period?, project_progress_notes[], previous_comment?, prior_comments[], academic_level?}`
+Input: `{student_name, session_title, session_content, strengths[], improvements[], session_context?, is_periodic_test?, test_process_notes[], is_project_period?, project_progress_notes[], project_name?, project_description?, project_features[], project_repo_url?, project_demo_url?, project_extra_notes?, project_image_count?, student_note?, previous_comment?, prior_comments[], academic_level?}`
 `session_context` = bối cảnh buổi học GV gõ 1 lần cho cả buổi (VD: hôm nay
 kiểm tra) — thay cho `advice_hint` per-student cũ (gỡ 2026-08-05).
 `is_periodic_test` = buổi có kiểm tra định kỳ (GV tự đánh dấu ở `SessionForm`,
@@ -33,16 +33,10 @@ kiểm tra) thay vì đoạn văn 3-5 câu. `test_process_notes[]` = quan sát c
 quá trình làm bài (chọn từ danh mục `review_options` category `test_process`)
 — CHỈ dùng cho phần 2, KHÔNG lưu DB (chọn lại mỗi lần tạo nhận xét). Thêm
 2026-08-05.
-`is_project_period` = buổi có làm sản phẩm cuối khóa/SPCK, thường buổi 9-13
-(GV tự đánh dấu, cùng cơ chế `is_periodic_test`; thêm 2026-08-28).
-`project_progress_notes[]` = quan sát của GV về quá trình làm SPCK (category
-`project_progress`) — CHỈ dùng khi `is_project_period`, KHÔNG lưu DB (giống
-`test_process_notes`). **KHÁC `is_periodic_test`**: SPCK KHÔNG tách thành phần
-riêng — quan sát chỉ hòa vào đoạn nhận xét chung, vì đây là quan sát tiến độ
-chứ không phải kết quả một bài kiểm tra.
-Output: `{comment: string}` — đoạn nhận xét tiếng Việt 3–5 câu, giọng khích lệ,
-nêu điểm mạnh trước, điểm cần cải thiện sau, chốt bằng lời khuyên cụ thể (buổi
-thường); tách 2 phần gạch đầu dòng khi `is_periodic_test`.
+`is_project_period` = buổi có làm sản phẩm cuối khóa/SPCK, thường buổi 10-13
+(GV tự đánh dấu, cùng cơ chế `is_periodic_test`; nâng cấp 2026-12-13). `project_progress_notes[]` = quan sát của GV về quá trình làm SPCK (category `project_progress`). Bật `is_project_period` → `comment` trình bày theo **bố cục khoa học 3 phần gạch đầu dòng** (`Sản phẩm: <tên>` ẩn khi HV chưa nhập → `Những phần em đã thực hiện:` → `Điểm cần lưu ý & cải thiện:` → `Hướng thực hiện tiếp theo:`), áp dụng `SPCK_PLAIN_LANGUAGE_RULE` chuyển hóa thuật ngữ kỹ thuật sang ngôn ngữ phụ huynh và `audit_project_submission()` (`app/project_audit.py`) tự kiểm tra slide thuyết trình (Canva/Google Slides), link GitHub, link demo, số ảnh và nhắc khéo các thiếu sót/đường dẫn dán nhầm.
+Output: `{comment: string}` — đoạn nhận xét tiếng Việt 3–5 câu (buổi thường);
+2 phần gạch đầu dòng khi `is_periodic_test`; 3 phần gạch đầu dòng khoa học khi `is_project_period`.
 `academic_level` là NHÃN tiếng Việt (Giỏi/Khá/Trung bình/Cần cố gắng) — CHỈ để
 AI chỉnh độ sâu/giọng cho vừa trình độ, prompt cấm nêu thẳng xếp loại cho phụ
 huynh (user chốt 2026-07-27). Web gửi nhãn qua `academicLevelLabel()`, không gửi

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ReviewCombo } from "@/lib/actions/review-combos";
 import type { PriorReviewHistoryItem } from "@/lib/actions/reviews";
+import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
 import type { ActionResult } from "@/lib/types";
 import {
   buildLmsStudentPayload,
@@ -81,10 +82,7 @@ export function ReviewList({
   priorCommentsByStudentId: Map<string, string[]>;
   priorSelectionsByStudentId: Map<string, PriorSelection[]>;
   allPriorReviewsByStudentId?: Map<string, PriorReviewHistoryItem[]>;
-  projectsByStudentId?: Map<
-    string,
-    { id: string; name: string; description: string | null; features: string[] | null }
-  >;
+  projectsByStudentId?: Map<string, SpckProjectSnapshot>;
   combos: ReviewCombo[];
   saveAction?: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   extraHiddenFields?: Record<string, string>;
