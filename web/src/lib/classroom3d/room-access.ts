@@ -6,6 +6,30 @@ export interface TeacherRoom3DAccessConfig {
 const KEY_DISABLED_CLASS_IDS = "disabledRoom3DClassIds";
 const KEY_DISABLED_ALL = "disabledAllRoom3D";
 
+export const ROOM3D_LOBBY_ACCESS_CHANNEL_PREFIX = "classroom3d_access";
+
+/**
+ * Kênh Realtime tách riêng cho học viên đang đứng ngoài trang lớp (`/projects`, `/gallery`,
+ * màn hình chờ `/room-3d`) để nhận tín hiệu mở/tắt Phòng 3D tức thì mà không đụng kênh
+ * multiplayer `classroom3d:${classId}` trên singleton browser Supabase client.
+ */
+export function buildRoom3DLobbyAccessTopic(classId: string): string {
+  return `${ROOM3D_LOBBY_ACCESS_CHANNEL_PREFIX}:${classId}`;
+}
+
+/** Giải mã an toàn gói Broadcast `room_access` (`{ enabled: boolean }`). */
+export function extractRoom3DAccessPayload(payload: unknown): boolean | null {
+  if (
+    payload &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    typeof (payload as { enabled?: unknown }).enabled === "boolean"
+  ) {
+    return (payload as { enabled: boolean }).enabled;
+  }
+  return null;
+}
+
 /** Đọc cấu hình bật/tắt Phòng 3D từ `user_avatars.config` (JSONB) của giáo viên phụ trách lớp. */
 export function parseTeacherRoom3DAccess(
   rawConfig: unknown

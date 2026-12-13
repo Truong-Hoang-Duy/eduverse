@@ -434,7 +434,7 @@ export const CityStreetFood3D = memo(function CityStreetFood3D({
         <ThemedStreetArchway3D
           position={[18.5, 0, 73.5]}
           rotationY={Math.PI / 2}
-          title="🍜 PHỐ ẨM THỰC VIỆT NAM"
+          title="🍜 Phố Ẩm Thực"
           subtitle="Phở Hà Nội · Bánh Mì Sài Gòn · Bún Chả · Nước Mía · Chè Huế"
           primaryHex="#DC2626"
           roofHex="#B45309"
@@ -512,7 +512,7 @@ export const CityStreetFood3D = memo(function CityStreetFood3D({
         <ThemedStreetArchway3D
           position={[-95.0, 0, 7.5]}
           rotationY={0}
-          title="🚲 PHỐ HÀNG RONG & QUÀ VẶT"
+          title="🚲 Phố Hàng Rong"
           subtitle="Bắp Nướng Mỡ Hành · Bánh Tráng Trộn · Cá Viên Chiên · Kem Dừa"
           primaryHex="#D97706"
           roofHex="#15803D"
@@ -546,7 +546,7 @@ export const CityStreetFood3D = memo(function CityStreetFood3D({
         <ThemedStreetArchway3D
           position={[95.0, 0, -7.5]}
           rotationY={0}
-          title="🏮 PHỐ ĐÈN LỒNG & HOA ANH ĐÀO"
+          title="🏮 Phố Đèn Lồng"
           subtitle="Tiệm Bánh Bao Nóng · Takoyaki · Matcha & Vườn Đọc Sách"
           primaryHex="#E11D48"
           roofHex="#1E293B"
@@ -584,7 +584,7 @@ export const CityStreetFood3D = memo(function CityStreetFood3D({
         <ThemedStreetArchway3D
           position={[-12.0, 0, -74.0]}
           rotationY={Math.PI / 2}
-          title="🥐 PHỐ XE ĐỒ ĂN BỜ BẮC"
+          title="🥐 Phố Xe Đồ Ăn"
           subtitle="Food-Truck Burger · Bánh Crepe Dâu · Trà Đào Ngắm Biển"
           primaryHex="#0284C7"
           roofHex="#F472B6"

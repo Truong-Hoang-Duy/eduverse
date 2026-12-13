@@ -12,6 +12,10 @@ import type {
   ArcadeScoreSyncPacket,
   PvpPacket,
 } from "./live-arcade-pvp";
+import {
+  buildRoom3DLobbyAccessTopic,
+  extractRoom3DAccessPayload,
+} from "./room-access";
 import type {
   AvatarConfig,
   EmoteId,
@@ -43,6 +47,7 @@ export interface MovePacket {
   isDiving?: boolean;
   vehicleId?: string | null;
   heldPropKind?: string | null;
+  fishingRodTier?: number | null;
   passengerOfUserId?: string | null;
   passengerSeatIndex?: number;
   petEvolutionTier?: 1 | 2 | 3;
@@ -283,6 +288,7 @@ export class WaypointSyncController {
       Boolean(prev.isDiving) !== Boolean(next.isDiving) ||
       (prev.vehicleId ?? null) !== (next.vehicleId ?? null) ||
       (prev.heldPropKind ?? null) !== (next.heldPropKind ?? null) ||
+      (prev.fishingRodTier ?? null) !== (next.fishingRodTier ?? null) ||
       (prev.passengerOfUserId ?? null) !== (next.passengerOfUserId ?? null) ||
       prev.targetX !== next.targetX ||
       prev.targetZ !== next.targetZ;
@@ -403,6 +409,7 @@ export function interpolateRemotePlayer(
     isDiving: Boolean(target.isDiving),
     vehicleId: target.vehicleId ?? null,
     heldPropKind: target.heldPropKind ?? null,
+    fishingRodTier: target.fishingRodTier ?? null,
     passengerOfUserId: target.passengerOfUserId ?? null,
     passengerSeatIndex: target.passengerSeatIndex ?? 0,
     petEvolutionTier: target.petEvolutionTier ?? current.petEvolutionTier,
@@ -473,14 +480,9 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
         }
       })
       .on("broadcast", { event: "room_access" }, ({ payload }) => {
-        if (
-          payload &&
-          typeof payload === "object" &&
-          typeof (payload as { enabled?: unknown }).enabled === "boolean"
-        ) {
-          this.handlers.onRoomAccess?.(
-            (payload as { enabled: boolean }).enabled
-          );
+        const enabled = extractRoom3DAccessPayload(payload);
+        if (enabled !== null) {
+          this.handlers.onRoomAccess?.(enabled);
         }
       })
       .on("broadcast", { event: "ball" }, ({ payload }) => {
@@ -629,6 +631,7 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
 
   sendRoomAccess(enabled: boolean): void {
     this.emit("room_access", { enabled });
+    broadcastStudentLobbyRoom3DAccess(this.classId, enabled);
   }
 
   private emit(event: string, payload: unknown): void {
@@ -645,20 +648,21 @@ export class SupabaseClassroomTransport implements ClassroomTransport {
  * Phát tín hiệu Bật/Tắt Phòng 3D tức thì từ ngoài trang quản lý lớp (`/teacher/classes/[id]`)
  * để học sinh đang ở sẵn trong Phòng 3D bị khóa ngay lập tức mà không cần chờ tải lại trang.
  */
-export function broadcastRoom3DAccessSignal(
-  classId: string,
-  enabled: boolean
+function sendFireAndForgetBroadcast(
+  topic: string,
+  event: string,
+  payload: Record<string, unknown>
 ): void {
   try {
     const supabase = createClient();
-    const channel = supabase.channel(`classroom3d:${classId}`);
+    const channel = supabase.channel(topic);
     channel.subscribe((status) => {
       if (status === "SUBSCRIBED") {
         void channel
           .send({
             type: "broadcast",
-            event: "room_access",
-            payload: { enabled },
+            event,
+            payload,
           })
           .finally(() => {
             window.setTimeout(() => {
@@ -670,4 +674,30 @@ export function broadcastRoom3DAccessSignal(
   } catch {
     // ignore realtime fire-and-forget errors
   }
+}
+
+/**
+ * Phát tín hiệu Bật/Tắt Phòng 3D sang kênh sảnh lớp học (`classroom3d_access:${classId}`)
+ * để học viên đang đứng ở `Sản phẩm của tôi` / `Sản phẩm của lớp` / màn hình tạm tắt
+ * thấy ngay nút "Phòng 3D" hiện ra (hoặc ẩn đi) tức thì mà không cần F5.
+ */
+export function broadcastStudentLobbyRoom3DAccess(
+  classId: string,
+  enabled: boolean
+): void {
+  sendFireAndForgetBroadcast(
+    buildRoom3DLobbyAccessTopic(classId),
+    "room_access",
+    { enabled }
+  );
+}
+
+export function broadcastRoom3DAccessSignal(
+  classId: string,
+  enabled: boolean
+): void {
+  sendFireAndForgetBroadcast(`classroom3d:${classId}`, "room_access", {
+    enabled,
+  });
+  broadcastStudentLobbyRoom3DAccess(classId, enabled);
 }

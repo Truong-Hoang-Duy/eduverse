@@ -487,8 +487,8 @@ function sweptPointHitsBox(
 ): boolean {
   if (pointHitsBox(bx, bz, r, box)) return true;
   const dist = Math.hypot(bx - ax, bz - az);
-  if (dist <= 0.2) return false;
-  const samples = Math.min(48, Math.ceil(dist / 0.16));
+  if (dist <= 0.04) return false;
+  const samples = Math.min(512, Math.max(2, Math.ceil(dist / 0.1)));
   for (let i = 1; i < samples; i += 1) {
     const t = i / samples;
     if (pointHitsBox(ax + (bx - ax) * t, az + (bz - az) * t, r, box)) {
@@ -498,12 +498,52 @@ function sweptPointHitsBox(
   return false;
 }
 
+function depenetratePointFromBoxes(
+  x: number,
+  z: number,
+  r: number,
+  boxes: AABB[]
+): { x: number; z: number } {
+  let cx = x;
+  let cz = z;
+  for (let pass = 0; pass < 2; pass += 1) {
+    let anyHit = false;
+    for (const box of boxes) {
+      const closestX = Math.max(box.minX, Math.min(cx, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(cz, box.maxZ));
+      const dx = cx - closestX;
+      const dz = cz - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= r * r) continue;
+      anyHit = true;
+      if (distSq > 1e-8) {
+        const dist = Math.sqrt(distSq);
+        const push = r - dist + 0.002;
+        cx += (dx / dist) * push;
+        cz += (dz / dist) * push;
+      } else {
+        const penLeft = cx - box.minX;
+        const penRight = box.maxX - cx;
+        const penTop = cz - box.minZ;
+        const penBottom = box.maxZ - cz;
+        const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+        if (minPen === penLeft) cx = box.minX - r - 0.003;
+        else if (minPen === penRight) cx = box.maxX + r + 0.003;
+        else if (minPen === penTop) cz = box.minZ - r - 0.003;
+        else cz = box.maxZ + r + 0.003;
+      }
+    }
+    if (!anyHit) break;
+  }
+  return { x: cx, z: cz };
+}
+
 /**
  * Giải va chạm thông minh theo từng miền phương tiện:
  * - `sea` (Tàu thủy/Du thuyền): chạy tự do trên đại dương 360° `SEA_NAVIGATION_BOUNDS`, không lao lên mặt đất liền đảo chính.
  * - `air` (Trực thăng SkyCopter): bay tự do qua cả Đảo lẫn Đại dương 360° (vượt trên nóc tòa nhà).
  * - `amphibious` (Đĩa bay UFO): đi trên đường phố (có tránh tường tòa nhà) VÀ lao thẳng ra mặt biển 360° không bị chặn ở bờ!
- * - `land` / `rail` / đi bộ: giữ an toàn trong biên đảo đất liền `islandBounds`.
+ * - `land` / `rail` / đi bộ: giữ an toàn trong biên đảo & chống đi xuyên mọi vật thể 3D 100%.
  */
 export function resolveMultiDomainMovement(params: {
   prevX: number;
@@ -561,32 +601,28 @@ export function resolveMultiDomainMovement(params: {
         ? [...landColliders, ...buildCoastalBalustradeColliders(islandBounds)]
         : landColliders;
 
+  const safeStart = depenetratePointFromBoxes(prevX, prevZ, radius, colliders);
+  const startX = Math.max(
+    activeBounds.minX + radius,
+    Math.min(activeBounds.maxX - radius, safeStart.x)
+  );
+  const startZ = Math.max(
+    activeBounds.minZ + radius,
+    Math.min(activeBounds.maxZ - radius, safeStart.z)
+  );
+
   let finalX = clampedX;
   for (const box of colliders) {
-    if (
-      !pointHitsBox(prevX, prevZ, radius * 0.98, box) &&
-      sweptPointHitsBox(prevX, prevZ, finalX, prevZ, radius, box)
-    ) {
-      finalX = prevX;
-      break;
-    }
-    if (pointHitsBox(finalX, prevZ, radius, box)) {
-      finalX = prevX;
+    if (sweptPointHitsBox(startX, startZ, finalX, startZ, radius, box)) {
+      finalX = startX;
       break;
     }
   }
 
   let finalZ = clampedZ;
   for (const box of colliders) {
-    if (
-      !pointHitsBox(finalX, prevZ, radius * 0.98, box) &&
-      sweptPointHitsBox(finalX, prevZ, finalX, finalZ, radius, box)
-    ) {
-      finalZ = prevZ;
-      break;
-    }
-    if (pointHitsBox(finalX, finalZ, radius, box)) {
-      finalZ = prevZ;
+    if (sweptPointHitsBox(finalX, startZ, finalX, finalZ, radius, box)) {
+      finalZ = startZ;
       break;
     }
   }

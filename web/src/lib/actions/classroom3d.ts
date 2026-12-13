@@ -215,6 +215,8 @@ export async function setClassRoom3DEnabledAction(
 
   revalidatePath("/teacher");
   revalidatePath(`/teacher/classes/${classId}`);
+  revalidatePath("/student/classes/[classId]", "layout");
+  revalidatePath("/student/classes/[classId]/room-3d", "page");
   revalidatePath(`/student/classes/${classId}`, "layout");
   revalidatePath(`/student/classes/${classId}/room-3d`);
 
@@ -279,9 +281,12 @@ export async function setAllClassesRoom3DEnabledAction(
 
   revalidatePath("/teacher");
   revalidatePath("/student", "layout");
+  revalidatePath("/student/classes/[classId]", "layout");
+  revalidatePath("/student/classes/[classId]/room-3d", "page");
   for (const cid of allIds) {
     revalidatePath(`/teacher/classes/${cid}`);
     revalidatePath(`/student/classes/${cid}`, "layout");
+    revalidatePath(`/student/classes/${cid}/room-3d`);
   }
 
   return { ok: true, enabled };

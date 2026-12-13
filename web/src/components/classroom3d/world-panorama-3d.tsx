@@ -415,6 +415,7 @@ function OceanSurface3D({
   shoreHalfW,
   shoreHalfD,
   enableGlsl,
+  subdivisions = 112,
   isUnderwaterView = false,
   onOceanClick,
 }: {
@@ -422,6 +423,7 @@ function OceanSurface3D({
   shoreHalfW: number;
   shoreHalfD: number;
   enableGlsl: boolean;
+  subdivisions?: number;
   isUnderwaterView?: boolean;
   onOceanClick?: (point: THREE.Vector3) => void;
 }) {
@@ -470,7 +472,9 @@ function OceanSurface3D({
             : undefined
         }
       >
-        <circleGeometry args={[outerRadius, 64]} />
+        <planeGeometry
+          args={[outerRadius * 2, outerRadius * 2, subdivisions, subdivisions]}
+        />
       </mesh>
     );
   }
@@ -680,6 +684,7 @@ export function WorldPanorama3D({
         shoreHalfW={shoreHalfW}
         shoreHalfD={shoreHalfD}
         enableGlsl={preset.enableGlslSkyAndOcean}
+        subdivisions={preset.oceanSubdivisions}
         isUnderwaterView={isUnderwaterView}
         onOceanClick={onOceanClick}
       />

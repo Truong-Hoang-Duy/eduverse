@@ -218,7 +218,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.25, 0]}
-            text="🏀 Sân Bóng Rổ Đường Phố 3x3"
+            text="🏀 Sân Bóng Rổ"
             subtext="[E / Click] Thi Ném Rổ 3 Điểm & Swish!"
             borderHex="#F97316"
             scaleX={3.3}
@@ -325,7 +325,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.25, 0]}
-            text="🏸 Sân Cầu Lông & Pickleball"
+            text="🏸 Sân Cầu Lông"
             subtext="[E / Click] Đấu Phản Xạ Cầu Lông / Pickleball!"
             borderHex="#14B8A6"
             scaleX={3.4}
@@ -477,7 +477,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
             {idx === 1 && (
               <SpritePillLabel
                 position={[0, 2.2, 0]}
-                text="🤸 3 Bạt Nhún Siêu Bật Cao"
+                text="🤸 Bạt Nhún"
                 subtext="Chạy vào giữa bạt để bật tung lên trời!"
                 borderHex="#F43F5E"
                 scaleX={3.1}
@@ -504,7 +504,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.4, 0]}
-            text="🎡 Công Viên Vui Chơi Carnival"
+            text="🎡 Khu Đu Quay"
             subtext="[E / Click] Đấu Xe Điện Đụng & Quầy Kẹo Bông!"
             borderHex="#FB7185"
             scaleX={3.4}
@@ -564,7 +564,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.35, 0]}
-            text="🏎️ Đường Đua Go-Kart & Skatepark"
+            text="🏎️ Trường Đua F1"
             subtext="[E / Click] Đua Bấm Giờ F1 · Gọi xe [V] cán dải Turbo!"
             borderHex="#FACC15"
             scaleX={3.6}
@@ -595,7 +595,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.1, -4.8]}
-            text="🛹 Lòng Chảo Trượt Ván Skatepark"
+            text="🛹 Sân Trượt Ván"
             subtext="Lướt Hoverboard [V] vào bệ phóng giữa sân!"
             borderHex="#38BDF8"
             scaleX={3.2}
@@ -646,7 +646,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.25, 0]}
-            text="🏐 Sân Bóng Chuyền Bãi Biển"
+            text="🏐 Bóng Chuyền"
             subtext="[E / Click] Đập Bóng Chuyền Bãi Biển 2v2!"
             borderHex="#FB923C"
             scaleX={3.3}
@@ -703,7 +703,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
             {idx === 1 && (
               <SpritePillLabel
                 position={[2.5, 3.1, 0]}
-                text="🍢 Phố Đêm Ẩm Thực Ven Biển"
+                text="🍢 Phố Đêm"
                 subtext={`[E / Click] Gọi món ngon (${slabel as string}, BBQ...)`}
                 borderHex="#F59E0B"
                 scaleX={3.4}
@@ -751,7 +751,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           )}
           <SpritePillLabel
             position={[0, 2.55, -2.5]}
-            text="⚓ Bến Du Thuyền Bờ Nam"
+            text="⚓ Bến Du Thuyền"
             subtext="[E / Click Tàu] Lái Du Thuyền & Tàu Ngầm ra Hoàng Sa – Trường Sa!"
             borderHex="#38BDF8"
             scaleX={3.8}
@@ -772,7 +772,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           <FleetCraftMesh3D craftId="luxury_yacht" showWake={false} />
           <SpritePillLabel
             position={[0, 2.35, 0]}
-            text="🛳️ Du Thuyền Hoàng Gia"
+            text="🛳️ Du Thuyền"
             subtext="[Click / E] Nhảy lên lái ra biển!"
             borderHex="#38BDF8"
             scaleX={2.7}
@@ -792,7 +792,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           <FleetCraftMesh3D craftId="sailboat" showWake={false} />
           <SpritePillLabel
             position={[0, 3.3, 0]}
-            text="⛵ Thuyền Buồm Hải Âu"
+            text="⛵ Thuyền Buồm"
             subtext="[Click / E] Giương buồm ra khơi!"
             borderHex="#FACC15"
             scaleX={2.6}
@@ -873,7 +873,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           </mesh>
           <SpritePillLabel
             position={[0, 2.35, 0]}
-            text="🔭 Đài Thiên Văn Vũ Trụ CodeLuma"
+            text="🔭 Đài Thiên Văn"
             subtext="[E / Click] Ngắm 6 Hành Tinh & Đố Vui Thiên Văn!"
             borderHex="#818CF8"
             scaleX={3.5}
@@ -924,7 +924,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           ))}
           <SpritePillLabel
             position={[0, 2.35, 0]}
-            text="🔥 Lửa Trại Glamping & Nhạc Acoustic"
+            text="🔥 Lửa Trại"
             subtext="Ngồi ghế khúc gỗ [E] quây quần cùng bạn bè!"
             borderHex="#FB923C"
             scaleX={3.2}
@@ -980,7 +980,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           <FleetCraftMesh3D craftId="mini_copter" shirtColor="#F43F5E" />
           <SpritePillLabel
             position={[0, 2.45, 0]}
-            text="🚁 Sân Đỗ Trực Thăng SkyCopter"
+            text="🚁 Sân Trực Thăng"
             subtext="[Click / E] Cất cánh bay khắp Đảo & Biển 360°!"
             borderHex="#F43F5E"
             scaleX={3.4}
@@ -997,7 +997,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
           <FleetCraftMesh3D craftId="hover_ufo" />
           <SpritePillLabel
             position={[0, 1.85, 0]}
-            text="🛸 Đĩa Bay Lưỡng Cư UFO"
+            text="🛸 Đĩa Bay UFO"
             subtext="[Click / E] Lướt từ Phố thẳng ra Biển!"
             borderHex="#A855F7"
             scaleX={2.9}
@@ -1058,7 +1058,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
         <FleetCraftMesh3D craftId="speedboat" showWake={false} />
         <SpritePillLabel
           position={[0, 1.9, 0]}
-          text="🛥️ Bến Cảng Tây · Ca Nô Cao Tốc"
+          text="🛥️ Bến Ca Nô"
           subtext="[Click / E] Lái Ca Nô tuần duyên ra khơi!"
           borderHex="#38BDF8"
           scaleX={3.1}
@@ -1116,7 +1116,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
         <FleetCraftMesh3D craftId="jet_ski" showWake={false} />
         <SpritePillLabel
           position={[0, 1.8, 0]}
-          text="🚤 Bến Đông · Mô Tô Nước Jet-Ski"
+          text="🚤 Bến Mô Tô Nước"
           subtext="[Click / E] Cưỡi sóng ra Ngọn Hải Đăng!"
           borderHex="#06B6D4"
           scaleX={3.1}
@@ -1148,7 +1148,7 @@ export const CityOuterDistricts3D = memo(function CityOuterDistricts3D({
         <FleetCraftMesh3D craftId="metro_train" />
         <SpritePillLabel
           position={[0, 2.3, 0]}
-          text="🚆 Ga Tàu Điện CodeLuma Express"
+          text="🚆 Ga Tàu Điện"
           subtext="[Click / E] Lên buồng lái Tàu Điện chạy quanh phố!"
           borderHex="#10B981"
           scaleX={3.4}

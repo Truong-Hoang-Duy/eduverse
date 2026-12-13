@@ -262,6 +262,7 @@ export interface PlayerState {
   isDiving?: boolean;
   vehicleId?: string | null;
   heldPropKind?: string | null;
+  fishingRodTier?: number | null;
   passengerOfUserId?: string | null;
   passengerSeatIndex?: number;
   petEvolutionTier?: 1 | 2 | 3;

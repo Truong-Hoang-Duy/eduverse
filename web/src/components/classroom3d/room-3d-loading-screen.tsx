@@ -306,15 +306,18 @@ export function TeacherGlobalRoom3DToggle({
   );
 }
 
-/** Lớp phủ kích hoạt ngay lập tức khi Học viên bấm tab "Phòng 3D". */
+/** Lớp phủ kích hoạt ngay lập tức khi Học viên bấm nút "Phòng 3D". */
 export function StudentRoom3DPendingOverlay({
   clicked,
+  classCode,
 }: {
   clicked: boolean;
+  classCode?: string;
 }) {
   return (
     <Room3DLinkInner
       clicked={clicked}
+      classCode={classCode}
       variant="student-overlay-only"
     />
   );

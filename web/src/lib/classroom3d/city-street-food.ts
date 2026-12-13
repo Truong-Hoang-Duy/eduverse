@@ -166,7 +166,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-central-nw",
     x: -7.8,
     z: -7.6,
-    mainTitle: "🪧 Ngã Tư Quảng Trường",
+    mainTitle: "🪧 Quảng Trường",
     directionsText: "⬅ Phố Hàng Rong · ⬆ Trường Học · ➡ Khu Trò Chơi",
     accentHex: "#0EA5E9",
   },
@@ -174,7 +174,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-central-se",
     x: 8.2,
     z: 7.6,
-    mainTitle: "🪧 Hướng Đi Biển & Ẩm Thực",
+    mainTitle: "🪧 Hướng Ra Biển",
     directionsText: "⬇ Sân Bóng · ↘ Phố Ẩm Thực · 🏖️ Bãi Tắm",
     accentHex: "#F59E0B",
   },
@@ -182,7 +182,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-food-street-west",
     x: 19.5,
     z: 68.5,
-    mainTitle: "🍜 Cổng Phố Ẩm Thực Việt Nam",
+    mainTitle: "🍜 Phố Ẩm Thực",
     directionsText: "Phở Bò · Bánh Mì · Bún Chả · Nước Mía · Chè Huế",
     accentHex: "#EF4444",
   },
@@ -190,7 +190,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-vendor-lane-center",
     x: -87.5,
     z: 6.8,
-    mainTitle: "🚲 Đầu Phố Hàng Rong",
+    mainTitle: "🚲 Phố Hàng Rong",
     directionsText: "⬆ Bắp Nướng & Bánh Tráng · ⬅ Bến Cảng Tây",
     accentHex: "#F59E0B",
   },
@@ -198,7 +198,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-sakura-alley-center",
     x: 87.5,
     z: -6.8,
-    mainTitle: "🏮 Đầu Phố Đèn Lồng & Hoa Đào",
+    mainTitle: "🏮 Phố Đèn Lồng",
     directionsText: "⬆ Bánh Bao & Sách · ⬇ Bến Tàu Đông",
     accentHex: "#EC4899",
   },
@@ -206,7 +206,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-north-foodtruck",
     x: -10.5,
     z: -68.5,
-    mainTitle: "🥐 Phố Xe Đồ Ăn Bờ Bắc",
+    mainTitle: "🥐 Phố Xe Đồ Ăn",
     directionsText: "⬅ Xe Burger & Trà Đào · ⬆ Đài Ngắm Biển Bắc",
     accentHex: "#38BDF8",
   },
@@ -214,7 +214,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-beach-entrance",
     x: -2.0,
     z: 52.5,
-    mainTitle: "🏖️ Lối Xuống Bãi Tắm & Lặn Biển",
+    mainTitle: "🏖️ Bãi Tắm",
     directionsText: "⬇ Bơi Biển & Lặn Đáy Đại Dương [X]",
     accentHex: "#14B8A6",
   },
@@ -222,7 +222,7 @@ export const CITY_STREET_SIGNPOSTS: {
     id: "sign-marina-pier",
     x: 60.0,
     z: 83.5,
-    mainTitle: "⚓ Bến Du Thuyền & Tàu Ngầm",
+    mainTitle: "⚓ Bến Du Thuyền",
     directionsText: "⬇ Ra Quần Đảo Hoàng Sa – Trường Sa",
     accentHex: "#06B6D4",
   },
@@ -250,7 +250,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 0,
     propKind: "banh_mi",
     desc: "Ổ bánh mì đặc ruột nướng giòn rụm, nhân thịt nướng, đồ chua & ngò thơm!",
-    tasteToast: "🥖 Đã nhận 1 Ổ Bánh Mì Sài Gòn giòn nóng cầm trên tay!",
+    tasteToast: "🥖 Đã nhận Bánh Mì Sài Gòn!",
   },
   {
     id: "bap_nuong_mo_hanh",
@@ -259,7 +259,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 0,
     propKind: "grilled_corn",
     desc: "Bắp nếp nướng than hồng phết mỡ hành xanh mướt thơm nức cả góc phố!",
-    tasteToast: "🌽 Cô hàng rong vừa quạt tặng bạn 1 trái Bắp Nướng Mỡ Hành thơm phức!",
+    tasteToast: "🌽 Đã nhận Bắp Nướng Mỡ Hành!",
   },
   {
     id: "kem_dua_chuong",
@@ -268,7 +268,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 0,
     propKind: "ice_cream",
     desc: "Kem dừa mát lạnh rắc đậu phộng rang giòn từ xe kem dạo tuổi thơ!",
-    tasteToast: "🔔 Leng keng! Bạn vừa nhận 1 cây Kem Ốc Quế mát lạnh cầm tay!",
+    tasteToast: "🍦 Đã nhận Kem Ốc Quế!",
   },
   {
     id: "nuoc_mia_tac",
@@ -277,7 +277,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 5,
     propKind: "sugarcane_cup",
     desc: "Nước mía ép tươi thơm mùi tắc xanh giải nhiệt tức thì sau giờ học code!",
-    tasteToast: "🥤 Một ly Nước Mía Tắc mát rượi đã nằm gọn trên tay bạn!",
+    tasteToast: "🥤 Đã nhận Nước Mía Tắc!",
   },
   {
     id: "pho_bo_ha_noi",
@@ -286,7 +286,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 10,
     propKind: "pho_bowl",
     desc: "Tô phở nước dùng ninh xương trong ngọt, bánh phở mềm và hành lá thơm lừng!",
-    tasteToast: "🍜 Đang bưng Tô Phở Bò Gia Truyền nghi ngút khói — tìm bàn ngồi thưởng thức nhé!",
+    tasteToast: "🍜 Đã nhận Tô Phở Bò nóng!",
   },
   {
     id: "thit_xien_nuong",
@@ -295,7 +295,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 8,
     propKind: "skewer_bbq",
     desc: "Xiên que vàng ươm chấm tương ớt ngọt cay đúng chuẩn quà vặt cổng trường!",
-    tasteToast: "🍢 Đã cầm 1 xiên Thịt Nướng & Cá Viên Chiên nóng hổi trên tay!",
+    tasteToast: "🍢 Đã nhận Xiên Thịt Nướng!",
   },
   {
     id: "banh_trang_tron",
@@ -304,7 +304,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 6,
     propKind: "skewer_bbq",
     desc: "Món quà vặt quốc dân chua cay mặn ngọt với xoài xanh, trứng cút & rau răm!",
-    tasteToast: "🥗 Đã mua phần Quà vặt Bánh Tráng Trộn & Xoài Lắc siêu cuốn!",
+    tasteToast: "🥗 Đã nhận Bánh Tráng Trộn!",
   },
   {
     id: "tra_sua_tran_chau",
@@ -313,7 +313,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 8,
     propKind: "boba_cup",
     desc: "Trân châu dẻo mềm quyện sữa tươi béo ngậy tiếp năng lượng giải thuật toán!",
-    tasteToast: "🧋 Đã cầm ly Trà Sữa Trân Châu Đường Đen cực ngon!",
+    tasteToast: "🧋 Đã nhận Trà Sữa Trân Châu!",
   },
   {
     id: "dua_tuoi_bien",
@@ -322,7 +322,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 6,
     propKind: "coconut_drink",
     desc: "Dừa xiêm chặt tại chỗ ngọt thanh mát rượi bên tiếng sóng biển!",
-    tasteToast: "🥥 Đã cầm 1 Trái Dừa Xiêm tươi mát lạnh dạo biển!",
+    tasteToast: "🥥 Đã nhận Dừa Xiêm mát lạnh!",
   },
   {
     id: "ca_phe_sua_da",
@@ -331,7 +331,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 6,
     propKind: "coffee_cup",
     desc: "Thức uống thơm béo giúp tỉnh táo sáng tạo ý tưởng sản phẩm mới!",
-    tasteToast: "☕ Đã cầm ly Cacao / Matcha thơm lừng trên tay!",
+    tasteToast: "☕ Đã nhận Cacao / Matcha!",
   },
   {
     id: "burger_pho_mai",
@@ -340,7 +340,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 12,
     propKind: "burger_box",
     desc: "Burger bò nướng phô mai tan chảy từ xe Food-Truck Pastel bờ Bắc!",
-    tasteToast: "🍔 Đã nhận 1 chiếc Burger Phô Mai nóng sốt từ Xe Food-Truck!",
+    tasteToast: "🍔 Đã nhận Burger Phô Mai!",
   },
   {
     id: "banh_bao_takoyaki",
@@ -349,7 +349,7 @@ export const STREET_FOOD_MENU: StreetFoodDishDef[] = [
     priceCoins: 10,
     propKind: "burger_box",
     desc: "Món nóng hổi từ xửng hấp tre tại Phố Đèn Lồng Hoa Anh Đào!",
-    tasteToast: "🥟 Đã nhận phần Bánh Bao Nóng & Takoyaki thơm lừng!",
+    tasteToast: "🥟 Đã nhận Bánh Bao & Takoyaki!",
   },
 ];
 
@@ -387,7 +387,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-pho-bo",
     emoji: "🍜",
-    name: "Quán Phở Bò Gia Truyền Hà Nội",
+    name: "Quán Phở Bò",
     streetLabel: "Phố Ẩm Thực Việt Nam",
     cryText: "Nồi nước dùng thơm quế hồi nghi ngút khói!",
     style: "viet_stall",
@@ -401,7 +401,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-banh-mi",
     emoji: "🥖",
-    name: "Tiệm Bánh Mì Giòn Nóng Sài Gòn",
+    name: "Bánh Mì Giòn",
     streetLabel: "Phố Ẩm Thực Việt Nam",
     cryText: "Bánh mì đặc ruột giòn rụm miễn phí cho cả lớp!",
     style: "push_cart",
@@ -415,7 +415,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-bun-cha",
     emoji: "🍢",
-    name: "Hàng Bún Chả & Thịt Xiên Nướng Than Hồng",
+    name: "Bún Chả Nướng",
     streetLabel: "Phố Ẩm Thực Việt Nam",
     cryText: "Thịt xiên nướng thơm nức cả con phố đèn lồng!",
     style: "viet_stall",
@@ -429,7 +429,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-nuoc-mia",
     emoji: "🥤",
-    name: "Xe Nước Mía Tắc & Dừa Tươi Mát Lạnh",
+    name: "Nước Mía Tắc",
     streetLabel: "Phố Ẩm Thực Việt Nam",
     cryText: "Nước mía ép tươi 100% mát lạnh giải khát!",
     style: "push_cart",
@@ -443,7 +443,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-che-hue",
     emoji: "🍧",
-    name: "Gánh Chè Huế & Kem Dừa Bờ Biển",
+    name: "Chè Huế",
     streetLabel: "Phố Ẩm Thực Việt Nam",
     cryText: "Chè đậu đỏ, khúc bạch & kem dừa ngọt mát!",
     style: "bamboo_pole",
@@ -459,7 +459,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-bap-nuong",
     emoji: "🌽",
-    name: "Gánh Hàng Rong Bắp Nướng Mỡ Hành",
+    name: "Bắp Nướng",
     streetLabel: "Phố Hàng Rong",
     cryText: "Đôi quang gánh tre & bếp than quạt bắp nếp thơm lừng!",
     style: "bamboo_pole",
@@ -473,7 +473,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-banh-trang",
     emoji: "🥗",
-    name: "Xe Đẩy Bánh Tráng Trộn & Xoài Lắc",
+    name: "Bánh Tráng Trộn",
     streetLabel: "Phố Hàng Rong",
     cryText: "Quà vặt cổng trường chua cay hấp dẫn!",
     style: "push_cart",
@@ -487,7 +487,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-ca-vien",
     emoji: "🍡",
-    name: "Xe Cá Viên Chiên & Xúc Xích Phô Mai",
+    name: "Cá Viên Chiên",
     streetLabel: "Phố Hàng Rong",
     cryText: "Chảo chiên vàng giòn rộp rộp bên ô dù cầu vồng!",
     style: "push_cart",
@@ -501,7 +501,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-kem-dao-tay",
     emoji: "🍦",
-    name: "Xe Kem Dừa Ốc Quế Chuông Đồng",
+    name: "Kem Dừa",
     streetLabel: "Phố Hàng Rong",
     cryText: "Leng keng kem dừa mát lạnh miễn phí đây!",
     style: "push_cart",
@@ -517,7 +517,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-banh-bao",
     emoji: "🥟",
-    name: "Tiệm Bánh Bao Xửng Tre & Đèn Lồng Đỏ",
+    name: "Bánh Bao Nóng",
     streetLabel: "Phố Đèn Lồng & Hoa Đào",
     cryText: "Xửng bánh bao nóng hổi dưới tán hoa anh đào!",
     style: "lantern_shop",
@@ -531,7 +531,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "stall-takoyaki-east",
     emoji: "🐙",
-    name: "Quầy Bánh Bạch Tuộc Takoyaki & Matcha",
+    name: "Bánh Takoyaki",
     streetLabel: "Phố Đèn Lồng & Hoa Đào",
     cryText: "Takoyaki nóng giòn & Matcha kem sữa thơm mát!",
     style: "lantern_shop",
@@ -547,7 +547,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "truck-burger-north",
     emoji: "🍔",
-    name: "Xe Food-Truck Burger Phô Mai Vàng Bơ",
+    name: "Xe Burger",
     streetLabel: "Phố Xe Đồ Ăn Bờ Bắc",
     cryText: "Xe Van cổ điển phục vụ Burger nóng & Khoai tây lắc!",
     style: "food_truck",
@@ -561,7 +561,7 @@ export const CITY_FOOD_STALLS: CityFoodStallDef[] = [
   {
     id: "truck-crepe-north",
     emoji: "🍓",
-    name: "Xe Food-Truck Bánh Crepe & Trà Đào Hồng Pastel",
+    name: "Xe Bánh Crepe",
     streetLabel: "Phố Xe Đồ Ăn Bờ Bắc",
     cryText: "Thưởng thức Trà Đào & Bánh ngọt ngắm vịnh biển Bắc!",
     style: "food_truck",
@@ -601,7 +601,7 @@ export const ROAMING_STREET_VENDORS: RoamingStreetVendorDef[] = [
   {
     id: "roam-banhmi-bike",
     emoji: "🚲",
-    name: "Xe Đạp Hàng Rong Bánh Mì Sài Gòn",
+    name: "Xe Bánh Mì",
     cryBanner: "🥖 Bánh mì Sài Gòn nóng giòn đặc ruột đây!",
     vehicleKind: "bicycle_hawker",
     ax: -82.0,
@@ -616,7 +616,7 @@ export const ROAMING_STREET_VENDORS: RoamingStreetVendorDef[] = [
   {
     id: "roam-icecream-bell",
     emoji: "🍦",
-    name: "Xe Kem Dạo Chuông Leng Keng",
+    name: "Xe Kem Dạo",
     cryBanner: "🔔 Leng keng! Kem ốc quế dừa mát lạnh miễn phí đây!",
     vehicleKind: "icecream_cart",
     ax: -15.8,
@@ -631,7 +631,7 @@ export const ROAMING_STREET_VENDORS: RoamingStreetVendorDef[] = [
   {
     id: "roam-snack-cart",
     emoji: "🍡",
-    name: "Xe Đẩy Cá Viên Chiên & Bắp Nướng Dạo",
+    name: "Xe Cá Viên",
     cryBanner: "🍢 Cá viên chiên, bắp nướng mỡ hành nóng hổi đê!",
     vehicleKind: "snack_pushcart",
     ax: -88.0,
