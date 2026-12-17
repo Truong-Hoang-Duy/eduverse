@@ -134,6 +134,10 @@ class StudentSummaryRequest(AiRequest):
     class_code: str = ""
     course_name: str = ""
     reviews: list[SessionReviewItem]
+    total_sessions: int = 0
+    # Khi bật: hạn chế thuật ngữ chuyên môn/code, tập trung phản ánh tình hình học tập
+    # đời thường dễ hiểu cho phụ huynh (chuyên cần, thái độ, tiến bộ, thói quen tự học).
+    parent_friendly: bool = False
 
 
 class StudentSummaryResponse(BaseModel):
@@ -142,6 +146,31 @@ class StudentSummaryResponse(BaseModel):
     diem_yeu: str
     dinh_huong: str
     kho_khan: str
+
+
+SummarySectionKey = Literal[
+    "qua_trinh_hoc",
+    "diem_manh",
+    "diem_yeu",
+    "dinh_huong",
+    "kho_khan",
+]
+
+
+class RefineSummarySectionRequest(AiRequest):
+    section_key: SummarySectionKey
+    draft_text: str = Field(min_length=1, max_length=4000)
+    student_name: str = "Học viên"
+    class_code: str = ""
+    course_name: str = ""
+    parent_friendly: bool = True
+    reviewed_sessions_count: int = 0
+    total_sessions: int = 0
+    current_summary: dict[str, str] = Field(default_factory=dict)
+
+
+class RefineSummarySectionResponse(BaseModel):
+    refined_text: str
 
 
 # ---------- /generate-final-presentation-review ----------

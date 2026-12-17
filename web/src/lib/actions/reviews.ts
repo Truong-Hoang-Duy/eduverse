@@ -570,10 +570,27 @@ export interface StudentSummary {
   kho_khan: string;
 }
 
+export interface StudentSummaryMeta {
+  studentName: string;
+  classCode: string;
+  courseCode: string;
+  courseName: string;
+  teacherName: string;
+  totalSessions: number;
+  reviewedSessionsCount: number;
+  attendedSessionsCount: number;
+  makeupSessionsCount: number;
+  absentUnexcusedCount: number;
+  parentFriendly: boolean;
+  generatedAtIso: string;
+}
+
 interface SummaryReviewRow {
   strengths: string[];
   improvements: string[];
   ai_generated_comment: string | null;
+  is_absent?: boolean | null;
+  is_makeup_done?: boolean | null;
   sessions: {
     session_number: number;
     title: string | null;
@@ -582,11 +599,30 @@ interface SummaryReviewRow {
   } | null;
 }
 
+function isMissingMakeupColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("is_makeup_done") &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache"))
+  );
+}
+
 /** Tổng hợp nhận xét 1 học viên từ TẤT CẢ buổi đã nhận xét trong lớp. */
 export async function generateStudentSummary(input: {
   classId: string;
   studentId: string;
-}): Promise<{ summary?: StudentSummary; error?: string }> {
+  parentFriendly?: boolean;
+}): Promise<{
+  summary?: StudentSummary;
+  meta?: StudentSummaryMeta;
+  error?: string;
+}> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -595,28 +631,54 @@ export async function generateStudentSummary(input: {
     return { error: "Phiên đăng nhập hết hạn." };
   }
 
-  const [{ data: student }, { data: cls }, { data: reviewsData }] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", input.studentId)
-        .single(),
-      supabase
-        .from("classes")
-        .select("class_code, courses(name)")
-        .eq("id", input.classId)
-        .single(),
-      supabase
-        .from("student_reviews")
-        .select(
-          "strengths, improvements, ai_generated_comment, sessions!inner(session_number, title, class_id, review_context)"
-        )
-        .eq("student_id", input.studentId)
-        .eq("sessions.class_id", input.classId),
-    ]);
+  const [
+    { data: student },
+    { data: teacher },
+    { data: cls },
+    { data: sessionsData },
+    reviewsResult,
+  ] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", input.studentId)
+      .single(),
+    supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", user.id)
+      .single(),
+    supabase
+      .from("classes")
+      .select("class_code, total_sessions, courses(code, name)")
+      .eq("id", input.classId)
+      .single(),
+    supabase
+      .from("sessions")
+      .select("session_number, review_context")
+      .eq("class_id", input.classId),
+    supabase
+      .from("student_reviews")
+      .select(
+        "strengths, improvements, ai_generated_comment, is_absent, is_makeup_done, sessions!inner(session_number, title, class_id, review_context)"
+      )
+      .eq("student_id", input.studentId)
+      .eq("sessions.class_id", input.classId),
+  ]);
 
-  const reviews = (reviewsData ?? []) as unknown as SummaryReviewRow[];
+  let reviewsData = reviewsResult.data as unknown;
+  if (reviewsResult.error && isMissingMakeupColumnError(reviewsResult.error)) {
+    const fallback = await supabase
+      .from("student_reviews")
+      .select(
+        "strengths, improvements, ai_generated_comment, is_absent, sessions!inner(session_number, title, class_id, review_context)"
+      )
+      .eq("student_id", input.studentId)
+      .eq("sessions.class_id", input.classId);
+    reviewsData = fallback.data as unknown;
+  }
+
+  const reviews = ((reviewsData as SummaryReviewRow[] | null) ?? []);
   const validReviews = reviews.filter((r) => !isSubstituteSession(r.sessions));
   if (validReviews.length === 0) {
     return {
@@ -630,17 +692,55 @@ export async function generateStudentSummary(input: {
     return { error: aiConfig.error };
   }
 
+  const clsTyped = cls as unknown as {
+    class_code: string;
+    total_sessions: number | null;
+    courses: { code: string; name: string } | null;
+  } | null;
+
+  const nonSubSessionsCount = (sessionsData ?? []).filter(
+    (s) => !isSubstituteSession(s)
+  ).length;
+  const totalSessions =
+    nonSubSessionsCount > 0
+      ? nonSubSessionsCount
+      : (clsTyped?.total_sessions ?? validReviews.length);
+
+  const attendedSessionsCount = validReviews.filter((r) => !r.is_absent).length;
+  const makeupSessionsCount = validReviews.filter((r) =>
+    Boolean(r.is_absent && r.is_makeup_done)
+  ).length;
+  const absentUnexcusedCount = validReviews.filter((r) =>
+    Boolean(r.is_absent && !r.is_makeup_done)
+  ).length;
+  const parentFriendly = Boolean(input.parentFriendly);
+
+  const meta: StudentSummaryMeta = {
+    studentName: student?.full_name ?? "Học viên",
+    classCode: clsTyped?.class_code ?? "",
+    courseCode: clsTyped?.courses?.code ?? "",
+    courseName: clsTyped?.courses?.name ?? "",
+    teacherName: teacher?.full_name ?? "",
+    totalSessions,
+    reviewedSessionsCount: validReviews.length,
+    attendedSessionsCount,
+    makeupSessionsCount,
+    absentUnexcusedCount,
+    parentFriendly,
+    generatedAtIso: new Date().toISOString(),
+  };
+
   try {
     const summary = await callAiService<StudentSummary>(
       "/generate-student-summary",
       {
         api_key: aiConfig.api_key,
         provider: aiConfig.provider,
-        student_name: student?.full_name ?? "Học viên",
-        class_code: cls?.class_code ?? "",
-        course_name:
-          (cls as unknown as { courses: { name: string } | null })?.courses
-            ?.name ?? "",
+        student_name: meta.studentName,
+        class_code: meta.classCode,
+        course_name: meta.courseName,
+        total_sessions: meta.totalSessions,
+        parent_friendly: parentFriendly,
         reviews: validReviews
           .map((r) => ({
             session_number: r.sessions?.session_number ?? 0,
@@ -648,16 +748,106 @@ export async function generateStudentSummary(input: {
             strengths: r.strengths,
             improvements: r.improvements,
             comment: r.ai_generated_comment,
+            is_absent: Boolean(r.is_absent),
+            is_makeup_done: Boolean(r.is_absent && r.is_makeup_done),
           }))
           .sort((a, b) => a.session_number - b.session_number),
       }
     );
-    return { summary };
+    return { summary, meta };
   } catch (err) {
     if (err instanceof AiServiceError) {
       return { error: err.message };
     }
     return { error: "Không kết nối được AI service (thử lại sau 30 giây nếu server vừa thức dậy)." };
+  }
+}
+
+/** AI viết lại / nâng cấp riêng 1 mục nhận xét tổng hợp dựa trên ý nháp hoặc bản sửa của GV. */
+export async function refineStudentSummarySection(input: {
+  classId: string;
+  studentId: string;
+  sectionKey: keyof StudentSummary;
+  draftText: string;
+  parentFriendly?: boolean;
+  reviewedSessionsCount?: number;
+  totalSessions?: number;
+  currentSummary?: Partial<StudentSummary>;
+}): Promise<{ refinedText?: string; error?: string }> {
+  const trimmedDraft = input.draftText.trim();
+  if (!trimmedDraft) {
+    return {
+      error: "Hãy nhập ý chính hoặc nội dung cần AI viết lại ở mục này.",
+    };
+  }
+  if (trimmedDraft.length > 4000) {
+    return { error: "Nội dung bản nháp quá dài (tối đa 4.000 ký tự)." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Phiên đăng nhập hết hạn." };
+  }
+
+  const [{ data: student }, { data: cls }, aiConfig] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", input.studentId)
+      .single(),
+    supabase
+      .from("classes")
+      .select("class_code, total_sessions, courses(name)")
+      .eq("id", input.classId)
+      .single(),
+    getAiConfig(),
+  ]);
+
+  if (!cls) {
+    return { error: "Không tìm thấy thông tin lớp học." };
+  }
+  if (!aiConfig.ok) {
+    return { error: aiConfig.error };
+  }
+
+  const clsTyped = cls as unknown as {
+    class_code: string;
+    total_sessions: number | null;
+    courses: { name: string } | null;
+  };
+
+  try {
+    const res = await callAiService<{ refined_text: string }>(
+      "/refine-student-summary-section",
+      {
+        api_key: aiConfig.api_key,
+        provider: aiConfig.provider,
+        section_key: input.sectionKey,
+        draft_text: trimmedDraft,
+        student_name: student?.full_name ?? "Học viên",
+        class_code: clsTyped.class_code ?? "",
+        course_name: clsTyped.courses?.name ?? "",
+        parent_friendly: Boolean(input.parentFriendly ?? true),
+        reviewed_sessions_count: input.reviewedSessionsCount ?? 0,
+        total_sessions: input.totalSessions ?? clsTyped.total_sessions ?? 0,
+        current_summary: input.currentSummary ?? {},
+      }
+    );
+    if (!res.refined_text?.trim()) {
+      return { error: "AI chưa tạo được nội dung mới, vui lòng thử lại." };
+    }
+    return { refinedText: res.refined_text.trim() };
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      return { error: err.message };
+    }
+    return {
+      error:
+        "Không kết nối được AI service (thử lại sau 30 giây nếu server vừa thức dậy).",
+    };
   }
 }
 

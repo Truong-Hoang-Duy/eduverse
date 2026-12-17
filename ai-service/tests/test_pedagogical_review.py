@@ -396,4 +396,186 @@ def test_polish_review_phrasing_fixes_mid_sentence_capitalization_and_preserves_
     assert polish_review_phrasing(keep_2) == keep_2
 
 
+def test_student_summary_parent_friendly_mode_toggles_jargon_free_guidance() -> None:
+    default_prompt = prompts.build_student_summary_prompt(
+        student_name="Đồng Nghĩa Phú",
+        class_code="CSA06",
+        course_name="Computer Science Advanced",
+        reviews_text="- Buổi 1: Tiếp thu tốt",
+    )
+    assert "CHẾ ĐỘ BÁO CÁO DỄ HIỂU DÀNH CHO PHỤ HUYNH" not in default_prompt
+    assert "kèm ví dụ hoạt động/kiến thức cụ thể" in default_prompt
+
+    parent_prompt = prompts.build_student_summary_prompt(
+        student_name="Đồng Nghĩa Phú",
+        class_code="CSA06",
+        course_name="Computer Science Advanced",
+        reviews_text="- Buổi 1: Tiếp thu tốt",
+        parent_friendly=True,
+        attendance_summary="Có mặt 6/7 buổi; Nghỉ có phép & ĐÃ HỌC BÙ 1 buổi (Buổi 3)",
+    )
+    assert (
+        "CHẾ ĐỘ BÁO CÁO DỄ HIỂU DÀNH CHO PHỤ HUYNH — GIẢM CHUYÊN MÔN, TẬP TRUNG TÌNH HÌNH HỌC TẬP"
+        in parent_prompt
+    )
+    assert (
+        "CẤM LIỆT KÊ THUẬT NGỮ KỸ THUẬT, TÊN THUẬT TOÁN, MÔ HÌNH HAY BÀI TOÁN CODE KHÓ HIỂU"
+        in parent_prompt
+    )
+    assert "QUY TẮC VĂN PHONG ĐIỀM ĐẠM, MẠCH LẠC, CHỪNG MỰC" in default_prompt
+    assert "QUY TẮC VĂN PHONG ĐIỀM ĐẠM, MẠCH LẠC, CHỪNG MỰC" in parent_prompt
+    assert "CẤM GIẢ TẠO, THẢO MAI, LẤY LÒNG HOẶC NÓI QUÁ" in parent_prompt
+    assert "Điều thầy quý ở em là..." in parent_prompt
+    assert "tiến bộ rõ trong việc hiểu bản chất vấn đề" in parent_prompt
+    assert "Có mặt 6/7 buổi; Nghỉ có phép & ĐÃ HỌC BÙ 1 buổi (Buổi 3)" in parent_prompt
+    assert "CHỈ dùng từ 'thầy'" in parent_prompt
+    assert "TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'" in parent_prompt
+
+
+def test_generate_student_summary_route_formats_attendance_and_parent_friendly(
+    monkeypatch,
+) -> None:
+    from app.routes import reviews as reviews_route
+    from app.schemas import SessionReviewItem, StudentSummaryRequest
+
+    captured: dict[str, str] = {}
+
+    def fake_generate_json(prompt: str, **_kwargs):
+        captured["prompt"] = prompt
+        return {
+            "qua_trinh_hoc": "Bài làm thể hiện em đi học đúng giờ và giữ thái độ tập trung.",
+            "diem_manh": "Em chủ động đặt câu hỏi mỗi khi chưa rõ yêu cầu.",
+            "diem_yeu": "Thói quen ôn bài ở nhà của em chưa thật đều.",
+            "dinh_huong": "Thời gian tới, em rèn thói quen xem lại ghi chú sau mỗi buổi.",
+            "kho_khan": "Gia đình nhắc nhẹ em dành 20 phút cuối tuần hoàn thành bài tập.",
+        }
+
+    monkeypatch.setattr(reviews_route, "generate_json", fake_generate_json)
+
+    req = StudentSummaryRequest(
+        student_name="Đồng Nghĩa Phú",
+        class_code="CSA06",
+        course_name="Computer Science Advanced",
+        parent_friendly=True,
+        reviews=[
+            SessionReviewItem(
+                session_number=1,
+                session_title="Làm quen",
+                strengths=["Tập trung nghe giảng"],
+                improvements=[],
+                comment="Em chủ động hỏi bài.",
+            ),
+            SessionReviewItem(
+                session_number=2,
+                session_title="Thực hành",
+                is_absent=True,
+                is_makeup_done=True,
+            ),
+            SessionReviewItem(
+                session_number=3,
+                session_title="Ôn tập",
+                is_absent=True,
+                is_makeup_done=False,
+            ),
+        ],
+    )
+
+    resp = reviews_route.generate_student_summary(req)
+    prompt = captured["prompt"]
+
+    assert "[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]" in prompt
+    assert "[VẮNG HỌC — CHƯA HỌC BÙ]" in prompt
+    assert (
+        "CHẾ ĐỘ BÁO CÁO DỄ HIỂU DÀNH CHO PHỤ HUYNH — GIẢM CHUYÊN MÔN, TẬP TRUNG TÌNH HÌNH HỌC TẬP"
+        in prompt
+    )
+    assert "Có xin phép nghỉ 1/3 buổi (buổi 2)" in prompt
+    assert resp.qua_trinh_hoc == "Bài làm cho thấy em đi học đúng giờ và giữ thái độ tập trung."
+
+
+def test_refine_student_summary_section_prompt_and_route(monkeypatch) -> None:
+    from app.routes import reviews as reviews_route
+    from app.schemas import RefineSummarySectionRequest
+
+    draft = "Bạn có cái nhìn tốt về bài làm nên có thể phù hợp với lập trình"
+    prompt = prompts.build_refine_student_summary_section_prompt(
+        section_key="dinh_huong",
+        draft_text=draft,
+        student_name="Đồng Nghĩa Phú",
+        class_code="CSA06",
+        course_name="Computer Science Advanced",
+        parent_friendly=True,
+        current_summary={
+            "qua_trinh_hoc": "Em đi học đầy đủ, đúng giờ.",
+            "dinh_huong": draft,
+        },
+    )
+    assert draft in prompt
+    assert "Định hướng sắp tới (dinh_huong)" in prompt
+    assert "BẮT BUỘC đổi toàn bộ sang 'em'" in prompt
+    assert "CHỈ dùng từ 'thầy'" in prompt
+    assert "CẤM GIẢ TẠO, THẢO MAI, LẤY LÒNG HOẶC NÓI QUÁ" in prompt
+    assert "CHẾ ĐỘ BÁO CÁO DỄ HIỂU DÀNH CHO PHỤ HUYNH" in prompt
+    assert "- Trong quá trình học: Em đi học đầy đủ, đúng giờ." in prompt
+    assert "- Định hướng sắp tới:" not in prompt
+
+    tech_prompt = prompts.build_refine_student_summary_section_prompt(
+        section_key="diem_manh",
+        draft_text="Em nắm chắc cấu trúc dữ liệu",
+        parent_friendly=False,
+    )
+    assert "CHẾ ĐỘ BÁO CÁO DỄ HIỂU DÀNH CHO PHỤ HUYNH" not in tech_prompt
+
+    def fake_generate_json(_prompt: str, **_kwargs):
+        return {
+            "refined_text": (
+                "  Bài làm thể hiện em có tư duy khá nhạy và phù hợp để tiếp tục "
+                "theo học môn lập trình. Ở các buổi tới, thầy sẽ hướng dẫn em thử sức "
+                "với các bài tập mở rộng để phát triển vững hướng đi này.  "
+            )
+        }
+
+    monkeypatch.setattr(reviews_route, "generate_json", fake_generate_json)
+    resp = reviews_route.refine_student_summary_section(
+        RefineSummarySectionRequest(
+            section_key="dinh_huong",
+            draft_text=draft,
+            student_name="Đồng Nghĩa Phú",
+            class_code="CSA06",
+            course_name="Computer Science Advanced",
+            parent_friendly=True,
+        )
+    )
+    assert resp.refined_text.startswith(
+        "Bài làm cho thấy em có tư duy khá nhạy"
+    )
+
+
+def test_summary_time_horizon_adapts_to_mid_course_vs_end_of_course() -> None:
+    mid_prompt = prompts.build_student_summary_prompt(
+        student_name="Đồng Nghĩa Phú",
+        class_code="CSA06",
+        course_name="Computer Science Advanced",
+        reviews_text="- Buổi 1..7: Tiếp thu tốt",
+        parent_friendly=True,
+        reviewed_sessions_count=7,
+        total_sessions=14,
+    )
+    assert "Học viên hiện mới học 7/14 buổi (khóa học VẪN CÒN 7 buổi phía sau)" in mid_prompt
+    assert "Trong những buổi học còn lại," in mid_prompt
+    assert "TUYỆT ĐỐI KHÔNG dùng cụm 'ở chặng học tới'" in mid_prompt
+
+    end_prompt = prompts.build_refine_student_summary_section_prompt(
+        section_key="dinh_huong",
+        draft_text="Em phù hợp tiếp tục theo học lập trình",
+        reviewed_sessions_count=14,
+        total_sessions=14,
+    )
+    assert "Học viên đã hoàn thành trọn khóa (14/14 buổi" in end_prompt
+    assert "TUYỆT ĐỐI KHÔNG viết 'những buổi học còn lại'" in end_prompt
+    assert "Khi bước sang khóa học tiếp theo," in end_prompt
+    assert "TUYỆT ĐỐI KHÔNG dùng cụm 'ở chặng học tới'" in end_prompt
+
+
+
 
