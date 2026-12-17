@@ -77,10 +77,15 @@ buổi đó ghi `[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]` thay vì `[VẮNG HỌC]
 không trừ như vắng thường (score 4-5).
 
 ### POST /generate-student-summary — nhận xét TỔNG HỢP 1 học viên
-Input: `{student_name, class_code, course_name, reviews: [{session_number, session_title, strengths[], improvements[], comment?}]}`
-— toàn bộ nhận xét các buổi đã học của em đó trong lớp.
+Input: `{student_name, class_code, course_name, total_sessions?: int, parent_friendly?: bool, reviews: [{session_number, session_title, strengths[], improvements[], comment?, is_absent?, is_makeup_done?}]}`
+— toàn bộ nhận xét & điểm danh các buổi đã ghi nhận của em đó trong lớp (kèm `total_sessions` để AI tự chọn cụm từ chỉ thời gian sắp tới khớp tiến độ lớp: `"Trong những buổi học còn lại,"` khi đang học giữa khóa vs `"Trong thời gian tới,"` khi đã hết khóa, cấm dùng cụm `"ở chặng học tới"`). Khi `parent_friendly=true`, áp `PARENT_FRIENDLY_SUMMARY_RULE` chuyển toàn bộ chi tiết chuyên môn/thuật toán/cú pháp code sang ngôn ngữ đời thường phản ánh tình hình học tập thực tế để phụ huynh không chuyên công nghệ dễ nắm bắt.
 Output: `{qua_trinh_hoc, diem_manh, diem_yeu, dinh_huong, kho_khan}` — 5 mục,
-mỗi mục 2-4 câu; UI ghép thành văn bản copy gửi riêng phụ huynh.
+mỗi mục 2-4 câu; UI cho phép chỉnh sửa trực tiếp, gọi AI viết lại từng mục, copy gửi riêng phụ huynh hoặc xuất báo cáo chuyên nghiệp ra `.docx` / `.pdf`.
+
+### POST /refine-student-summary-section — AI viết lại / nâng cấp riêng 1 mục tổng hợp theo ý nháp GV
+Input: `{section_key: "qua_trinh_hoc" | "diem_manh" | "diem_yeu" | "dinh_huong" | "kho_khan", draft_text, student_name?, class_code?, course_name?, parent_friendly?: bool, reviewed_sessions_count?: int, total_sessions?: int, current_summary?: dict}`
+— nhận ý nháp ngắn gọn hoặc đoạn văn GV vừa sửa ở 1 mục cụ thể, bám sát 100% ý cốt lõi của GV, tự động chuẩn hóa đại từ (`bạn`/`bé`/`con`/tên riêng → `em`, giáo viên → `thầy`), áp `SUMMARY_SMOOTH_NARRATIVE_RULE` (+ `PARENT_FRIENDLY_SUMMARY_RULE` khi `parent_friendly=true`), đối chiếu `current_summary` để không lặp ý với 4 mục còn lại.
+Output: `{refined_text}` — đoạn văn xuôi hoàn chỉnh 2-3 câu, điềm đạm, mạch lạc, không kèm tiêu đề mục.
 
 ### POST /suggest-session-content — gợi ý nội dung buổi học
 Input: `{course_name, class_code, session_number, draft_text, prior_sessions: [{session_number, content}]}`

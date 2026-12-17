@@ -1076,36 +1076,260 @@ def build_greeting_prompt(
     )
 
 
+SUMMARY_SMOOTH_NARRATIVE_RULE = (
+    "QUY TẮC VĂN PHONG ĐIỀM ĐẠM, MẠCH LẠC, CHỪNG MỰC (KHÔNG MÁY MÓC & KHÔNG THẢO MAI, NÓI QUÁ):\n"
+    "1. CẤM GIẢ TẠO, THẢO MAI, LẤY LÒNG HOẶC NÓI QUÁ (RẤT QUAN TRỌNG):\n"
+    "   - TUYỆT ĐỐI KHÔNG dùng các câu dẫn cảm xúc cá nhân giả tạo, thảo mai, tâng bốc hoặc trấn an quá lời như: "
+    "'Điều thầy quý ở em là...', 'Điều thầy rất quý...', 'Điều thầy đánh giá cao ở em là...', 'Điều làm thầy ấn tượng/vui/yên tâm là...', "
+    "'Thầy rất vui/tự hào/yên tâm khi...', 'gia đình hoàn toàn có thể yên tâm', 'nét đẹp trong cách học', 'rất đáng quý', 'rất đáng khen'.\n"
+    "   - CHỈ nhắc từ 'thầy' trong các tương tác dạy – học thực tế trên lớp ('nghe thầy hướng dẫn', 'chủ động hỏi thầy khi chưa rõ', 'cần thầy nhắc lại', 'thầy sẽ hướng dẫn em...'); "
+    "TUYỆT ĐỐI KHÔNG lấy cảm xúc chủ quan của thầy ra để khen ngợi.\n"
+    "   - KHÔNG NÓI QUÁ / PHÓNG ĐẠI MỨC ĐỘ: tránh lạm dụng các từ nhấn mạnh quá đà như 'rất đều', 'rất nhanh', 'rất tốt', 'rất ổn', 'hơn hẳn', 'vượt bậc', 'triệt để', 'hiểu cho ra lẽ', 'hơn rất nhiều'. "
+    "Hãy dùng thang từ ĐIỀM ĐẠM, ĐÚNG MỰC như giáo viên nhận xét thực tế: 'đầy đủ', 'đúng giờ', 'nghiêm túc', 'ổn', 'khá nhanh', 'khá tốt', 'khá vững', 'chủ động hơn', 'cẩn thận', 'chưa đều'.\n"
+    "2. BỎ LỐI VIẾT BÁO CÁO ĐÓNG KHUNG & KHẨU HIỆU MÁY MÓC:\n"
+    "   - TUYỆT ĐỐI KHÔNG mở các câu nối tiếp nhau bằng trạng ngữ thời gian cứng nhắc kiểu báo cáo hành chính "
+    "('Trong N buổi đã học,...' rồi câu sau lại 'Từ đầu khóa đến nay,...' / 'Qua quá trình học tập,...' / 'Nhìn chung,...').\n"
+    "   - TUYỆT ĐỐI KHÔNG dùng các cụm cứng và thiếu tự nhiên như 'ở chặng học tới', 'trong chặng học tiếp theo', 'ở chặng tới' "
+    "(thay bằng cách gọi đời thường khớp tiến độ lớp như 'Trong những buổi học còn lại,', 'Ở các buổi học tiếp theo,' hoặc 'Trong thời gian tới,').\n"
+    "   - TUYỆT ĐỐI KHÔNG ghép các cụm danh từ hóa / khẩu hiệu sáo rỗng như: "
+    "'giữ sự tập trung tốt', 'tiến bộ rõ trong việc hiểu bản chất vấn đề', 'xử lý bài theo từng bước', "
+    "'hoàn thành tốt các phần thực hành trên lớp', 'xây dựng nề nếp ổn định', 'phát huy tinh thần chủ động'.\n"
+    "3. MẠCH VĂN TỰ NHIÊN, ĐIỀM ĐẠM NHƯ GIÁO VIÊN TRAO ĐỔI THỰC TẾ:\n"
+    "   - Mở câu trực tiếp bằng chủ ngữ 'Em...' hoặc hoạt động cụ thể ('Khi gặp phần chưa rõ,...', 'Trên lớp,...', 'Ở các buổi tới,...'), câu mở gọn gàng, câu sau nối ý tự nhiên từ câu trước bằng từ nối giản dị ('Nhờ vậy,', 'Nhờ đó,', 'Tuy vậy,', 'Càng về các buổi sau,').\n"
+    "   - Đối chiếu 3 kiểu viết để giữ đúng giọng chuẩn (chỉ học giọng văn điềm đạm và nhịp nối câu, KHÔNG chép nguyên văn):\n"
+    "     + ❌ MÁY MÓC, KHÔ CỨNG (CẤM): \"Trong 7 buổi đã học, em đi học đầy đủ và đúng giờ, giữ sự tập trung tốt nên theo kịp mạch bài và tiếp thu khá nhanh. Từ đầu khóa đến nay, em tiến bộ rõ trong việc hiểu bản chất vấn đề, xử lý bài theo từng bước và hoàn thành tốt các phần thực hành trên lớp.\"\n"
+    "     + ❌ THẢO MAI, NÓI QUÁ (CẤM): \"Điều thầy rất quý ở em là tinh thần học vô cùng chủ động, đi học rất đều và tiến bộ hơn hẳn, gia đình hoàn toàn có thể yên tâm.\"\n"
+    "     + ✅ ĐIỀM ĐẠM, MƯỢT MÀ, THỰC TẾ (ĐÚNG CHUẨN):\n"
+    "       • Mẫu A: \"Em ngoan, đi học đầy đủ, vào lớp đúng giờ và giữ thái độ học tập nghiêm túc. Trong giờ học, em tập trung nghe thầy hướng dẫn nên bắt nhịp bài mới khá nhanh, ít bị lúng túng khi làm bài trên máy. Càng về các buổi sau, em làm bài chủ động hơn trước và tự hoàn thành gọn các bài tập trên lớp.\"\n"
+    "       • Mẫu B: \"Nề nếp học tập của em khá ổn định; có một buổi xin phép nghỉ nhưng em đã đi học bù đầy đủ nên không bị hụt bài. Trong giờ, em chịu khó quan sát thầy làm mẫu rồi cẩn thận thực hiện lại từng phần. Qua các buổi học, thao tác trên máy của em đã quen tay hơn và theo kịp tốc độ chung của lớp.\""
+)
+
+
+PARENT_FRIENDLY_SUMMARY_RULE = (
+    "CHẾ ĐỘ BÁO CÁO DỄ HIỂU DÀNH CHO PHỤ HUYNH — GIẢM CHUYÊN MÔN, TẬP TRUNG TÌNH HÌNH HỌC TẬP (ƯU TIÊN CAO NHẤT):\n"
+    "1. GÓC NHÌN CỦA PHỤ HUYNH:\n"
+    "   - Người đọc là phụ huynh KHÔNG làm trong ngành công nghệ/lập trình. Nếu nhắc nhiều khái niệm chuyên môn sâu, phụ huynh sẽ rối và không nắm được con mình đang học ra sao.\n"
+    "   - Điều phụ huynh thực sự muốn biết là TÌNH HÌNH HỌC TẬP THỰC TẾ CỦA CON: con đi học có đều và đúng giờ không, trong lớp có tập trung nghe giảng không, gặp chỗ khó có chủ động hỏi thầy không, qua từng buổi có tiến bộ không, về nhà việc ghi chép và làm bài tập thế nào, và gia đình cần phối hợp nhắc nhở điểm gì.\n"
+    "2. CẤM LIỆT KÊ THUẬT NGỮ KỸ THUẬT, TÊN THUẬT TOÁN, MÔ HÌNH HAY BÀI TOÁN CODE KHÓ HIỂU:\n"
+    "   - TUYỆT ĐỐI KHÔNG chép lại tên thuật toán, mô hình AI, kiến trúc kỹ thuật, thư viện, câu lệnh code, thông số bộ nhớ/hệ thống hay tên bài toán chuyên ngành từ nhận xét các buổi lẻ "
+    "(ví dụ CẤM viết: 'mạng nơ-ron', 'mô hình ngôn ngữ lớn', 'LLM', 'bài toán XOR', 'quy trình phân loại ảnh', 'triển khai/deploy website', "
+    "'giảm kích thước ảnh khi thiếu bộ nhớ', 'kiểm thử trên môi trường chạy thực tế', 'biến', 'hàm', 'vòng lặp', 'mảng', 'cú pháp', 'OOP', 'API', 'SQL', 'CSS Flexbox', 'LinearRegression', 'debug code'...).\n"
+    "   - Thay vì dùng thuật ngữ chuyên sâu hay khẩu hiệu sáo rỗng ('hiểu bản chất vấn đề'), hãy diễn đạt bằng BIỂU HIỆN HỌC TẬP CỤ THỂ, GIẢN DỊ, ĐÚNG MỰC:\n"
+    "     + Tiếp thu nhiều chuyên đề mới → tập trung nghe giảng, bắt nhịp bài mới khá nhanh và xoay xở ổn với các bài tập có độ khó tăng dần.\n"
+    "     + Làm được nhiều bài toán / sản phẩm cụ thể → vận dụng được kiến thức đã học để tự hoàn thiện các bài tập và chương trình nhỏ trên lớp.\n"
+    "     + Tự chạy thử, sửa lỗi code, trình bày code ngăn nắp → khi làm bài trên máy, nếu kết quả chạy chưa đúng thì chịu khó tự dò lại từng bước để sửa, trình bày bài gọn gàng.\n"
+    "     + Lỗi kỹ thuật chuyên sâu (thiếu bộ nhớ, lỗi môi trường chạy...) → khi làm sản phẩm lớn đôi lúc còn hơi vội ở khâu kiểm tra cuối, cần tập thử lại bài ở nhiều tình huống trước khi nộp để sản phẩm chạy ổn định hơn.\n"
+    "3. MẠCH VĂN LIỀN MẠCH, THẲNG THẮN VỪA MỰC GIỮA 5 MỤC (CHỈ HỌC GIỌNG ĐIỀM ĐẠM, KHÔNG CHÉP CÂU CHỮ MẪU):\n"
+    "   - Điểm mạnh: \"Khi gặp phần chưa chắc chắn, em thường chủ động hỏi lại thầy để nắm rõ cách làm chứ không làm qua loa. Lúc thực hành trên máy, nếu bài chạy chưa đúng kết quả thì em cũng kiên nhẫn tự dò lại để sửa. Trong buổi kiểm tra vừa qua, em làm bài khá bình tĩnh, phân bổ thời gian hợp lý và trình bày gọn gàng.\"\n"
+    "   - Điểm cần cải thiện: \"Trên lớp em nắm bài khá nhanh, nhưng về nhà việc tự ôn bài và làm bài tập vẫn chưa đều. Sau buổi học em cũng chưa duy trì thói quen ghi lại các ý chính, nên đôi lúc sang buổi tiếp theo em quên một vài phần cũ và cần thầy nhắc lại mới làm tiếp được.\"\n"
+    "   - Định hướng: \"Trong những buổi học còn lại, thầy sẽ nhắc em dành ít phút cuối giờ ghi lại những ý quan trọng vừa học để tiện xem lại ở nhà. Khi bước sang phần làm sản phẩm cuối khóa, em cũng cần tập kiểm tra bài kỹ hơn ở nhiều tình huống trước khi hoàn tất.\"\n"
+    "   - Khó khăn & phối hợp: \"Trên lớp em theo kịp bài ổn định, không gặp vướng mắc lớn về khả năng tiếp thu; điểm còn thiếu chủ yếu là thói quen tự ôn bài đều đặn ở nhà. Gia đình có thể hỗ trợ bằng cách nhắc em dành khoảng 20–30 phút trong tuần để xem lại ghi chú và hoàn thành bài tập về nhà trước buổi học mới.\""
+)
+
+
+def _build_summary_time_horizon_hint(
+    reviewed_sessions_count: int = 0,
+    total_sessions: int = 0,
+) -> tuple[str, str]:
+    """Chọn cụm từ chỉ thời gian sắp tới khớp với tiến độ thật của lớp và cấm từ 'chặng học tới'."""
+    if total_sessions > 0 and 0 < reviewed_sessions_count < total_sessions:
+        remaining = total_sessions - reviewed_sessions_count
+        return (
+            "những buổi học còn lại",
+            f"BỐI CẢNH TIẾN ĐỘ KHÓA HỌC: Học viên hiện mới học {reviewed_sessions_count}/{total_sessions} buổi "
+            f"(khóa học VẪN CÒN {remaining} buổi phía sau). Khi viết định hướng sắp tới, hãy dùng cách diễn đạt tự nhiên, gần gũi "
+            "như 'Trong những buổi học còn lại,', 'Ở các buổi học tiếp theo,' hoặc 'Trong các buổi sắp tới,' "
+            "(TUYỆT ĐỐI KHÔNG dùng cụm 'ở chặng học tới', 'chặng tới', 'chặng tiếp theo').",
+        )
+    if total_sessions > 0 and reviewed_sessions_count >= total_sessions:
+        return (
+            "thời gian tới",
+            f"BỐI CẢNH TIẾN ĐỘ KHÓA HỌC: Học viên đã hoàn thành trọn khóa ({reviewed_sessions_count}/{total_sessions} buổi, "
+            "khóa học hiện tại KHÔNG còn buổi nào nữa). Khi viết định hướng sắp tới, TUYỆT ĐỐI KHÔNG viết 'những buổi học còn lại' "
+            "và KHÔNG dùng 'ở chặng học tới' / 'chặng tiếp theo'; hãy dùng cụm phù hợp cuối khóa như 'Trong thời gian tới,' hoặc 'Khi bước sang khóa học tiếp theo,'.",
+        )
+    return (
+        "những buổi học còn lại",
+        "LƯU Ý DÙNG TỪ ĐỊNH HƯỚNG: TUYỆT ĐỐI KHÔNG dùng cụm 'ở chặng học tới', 'chặng tới', 'chặng tiếp theo' (nghe cứng và không tự nhiên); "
+        "hãy dùng cách gọi đời thường như 'Trong những buổi học còn lại,', 'Ở các buổi học tiếp theo,' hoặc 'Trong thời gian tới,'.",
+    )
+
+
 def build_student_summary_prompt(
     student_name: str,
     class_code: str,
     course_name: str,
     reviews_text: str,
+    parent_friendly: bool = False,
+    attendance_summary: str = "",
+    reviewed_sessions_count: int = 0,
+    total_sessions: int = 0,
 ) -> str:
-    return "\n".join(
+    horizon_phrase, horizon_rule = _build_summary_time_horizon_hint(
+        reviewed_sessions_count=reviewed_sessions_count,
+        total_sessions=total_sessions,
+    )
+    if parent_friendly:
+        sections_guidance = [
+            "1. qua_trinh_hoc: nối mượt 3 ý thực tế: (a) chuyên cần, đúng giờ (hoặc nghỉ có học bù) và thái độ ngồi học → (b) trong giờ tập trung nghe thầy hướng dẫn nên bắt nhịp bài mới ra sao → (c) càng về các buổi sau em quen nhịp và chủ động hơn cụ thể thế nào (cấm mở 2 câu liên tiếp bằng 'Trong N buổi...' / 'Từ đầu khóa...', không nói quá).",
+            "2. diem_manh: nêu cụ thể, điềm đạm 2-3 điểm tốt trong cách học lặp lại qua nhiều buổi (chủ động hỏi thầy khi chưa rõ, chịu khó tự dò sửa lỗi khi làm bài, bình tĩnh và gọn gàng khi kiểm tra... — cấm mở câu kiểu 'Điều thầy quý/đánh giá cao ở em là...').",
+            "3. diem_yeu: nêu thẳng thắn nhưng nhẹ nhàng 1-2 thói quen chưa đều kèm nguyên nhân – hệ quả dễ hiểu (VD: trên lớp nắm bài nhanh nhưng về nhà ít ghi chép hoặc chưa làm bài tập đều nên buổi sau dễ quên phần cũ, hoặc khâu kiểm tra cuối còn vội).",
+            f"4. dinh_huong: việc cụ thể thầy sẽ nhắc/hướng dẫn và em cần rèn trong {horizon_phrase} (ghi lại ý chính cuối giờ, giữ nhịp làm bài tập về nhà hàng tuần, kiểm tra sản phẩm kỹ hơn trước khi nộp — cấm dùng 'ở chặng học tới').",
+            "5. kho_khan: nhận xét thực tế em có gặp vướng mắc gì trên lớp không hay chủ yếu thiếu thói quen tự ôn bài ở nhà, kèm 1-2 gợi ý ngắn gọn, thực tế để gia đình phối hợp nhắc nhở em.",
+        ]
+    else:
+        sections_guidance = [
+            "1. qua_trinh_hoc: bức tranh xuyên suốt các buổi đã học từ chuyên cần, thái độ ngồi học cho tới mức độ tiến bộ theo thời gian (nối câu mượt mà, điềm đạm, tránh đóng khung hành chính).",
+            "2. diem_manh: những điểm tốt thể hiện lặp lại qua nhiều buổi kèm ví dụ hoạt động/kiến thức cụ thể (đi thẳng vào biểu hiện thực tế, không khen thảo mai hay nói quá).",
+            "3. diem_yeu: 1-2 kỹ năng hoặc thói quen lập trình cần cải thiện theo mạch nguyên nhân – hệ quả rõ ràng, mang tính xây dựng.",
+            f"4. dinh_huong: bước rèn luyện cụ thể trong {horizon_phrase} (củng cố phần nào, luyện kỹ năng gì, hướng lên cấp độ phù hợp — cấm dùng 'ở chặng học tới').",
+            "5. kho_khan: trở ngại thực tế em đang gặp (nếu có) và gợi ý thiết thực để phụ huynh cùng thầy phối hợp hỗ trợ em tại nhà.",
+        ]
+
+    parts = [
+        SYSTEM_ROLE,
+        TONE_RULE,
+        NATURAL_VIETNAMESE_STYLE_RULE,
+        HOMEWORK_PEDAGOGY_RULE,
+        SUMMARY_SMOOTH_NARRATIVE_RULE,
+    ]
+    if parent_friendly:
+        parts.append(PARENT_FRIENDLY_SUMMARY_RULE)
+
+    parts.extend(
         [
-            SYSTEM_ROLE,
-            TONE_RULE,
-            NATURAL_VIETNAMESE_STYLE_RULE,
             "Hãy viết NHẬN XÉT TỔNG HỢP cho một học viên dựa trên toàn bộ nhận xét "
             "của các buổi đã học (gửi riêng cho phụ huynh của em này). "
             "QUY TẮC XƯNG HÔ: Luôn gọi học viên là 'em' — TUYỆT ĐỐI KHÔNG gọi tên riêng của học viên trong các mục nhận xét. Khi xưng hô hoặc nhắc tới giáo viên, CHỈ dùng từ 'thầy' — TUYỆT ĐỐI KHÔNG dùng từ 'cô', 'thầy cô' hay 'thầy/cô'.",
             f"Học viên: {student_name}",
             f"Lớp: {class_code} — Khóa: {course_name}",
+        ]
+    )
+    if attendance_summary.strip():
+        parts.append(f"Thống kê chuyên cần các buổi đã ghi nhận: {attendance_summary.strip()}")
+    parts.append(horizon_rule)
+    parts.extend(
+        [
             f"Nhận xét theo từng buổi:\n{reviews_text}",
-            "Viết đúng 5 mục, mỗi mục 2-4 câu liền mạch, tự nhiên như lời thầy trao đổi với phụ huynh, "
-            "dựa trên dữ liệu thật ở trên (không bịa thêm). "
+            "Viết đúng 5 mục, mỗi mục 2-4 câu văn xuôi liền mạch, điềm đạm, rõ ràng và chừng mực như giáo viên trao đổi thực tế với phụ huynh, "
+            "bám sát 100% dữ liệu thật ở trên (không bịa thêm, không tâng bốc/thảo mai, không nói quá). "
             "QUY TẮC RÕ RANH GIỚI & ĐA DẠNG CÂU GIỮA 5 MỤC: Mỗi mục chỉ tập trung đúng vai trò riêng, "
-            "không lặp ý giữa các mục và không mở đầu giống hệt nhau ('Em...', 'Em...'):",
-            "1. qua_trinh_hoc: bức tranh xuyên suốt các buổi đã học (chuyên cần, thái độ học tập và mức độ tiến bộ theo thời gian).",
-            "2. diem_manh: những thế mạnh nổi bật, thể hiện rõ lặp lại qua nhiều buổi kèm ví dụ hoạt động/kiến thức cụ thể.",
-            "3. diem_yeu: 1-2 kỹ năng hoặc thói quen lập trình cần cải thiện, diễn đạt tế nhị và mang tính xây dựng.",
-            "4. dinh_huong: bước rèn luyện cụ thể cho chặng học tới (củng cố phần nào, luyện kỹ năng gì, hướng lên cấp độ phù hợp).",
-            "5. kho_khan: trở ngại thực tế em đang gặp (nếu có) và gợi ý thiết thực để phụ huynh cùng thầy phối hợp hỗ trợ em tại nhà.",
+            "không lặp lại cùng một ý ở nhiều mục và luân phiên cách mở đầu câu tự nhiên giữa các mục:",
+            *sections_guidance,
+            "TỰ SOÁT TRƯỚC KHI TRẢ VỀ: (1) Có câu nào thảo mai/nói quá ('Điều thầy quý/đánh giá cao...', 'Thầy rất yên tâm...', 'rất đều', 'hơn hẳn', 'hoàn toàn yên tâm') không? Nếu có phải hạ xuống giọng điềm đạm, khách quan ngay. "
+            "(2) Có câu nào máy móc hoặc dùng từ chưa hay ('ở chặng học tới', 'chặng tiếp theo', 'Trong N buổi đã học... Từ đầu khóa đến nay...', 'giữ sự tập trung tốt', 'tiến bộ rõ trong việc hiểu bản chất vấn đề, xử lý bài theo từng bước') không? Nếu có phải viết lại cho mượt và giản dị.",
             'Trả về JSON: {"qua_trinh_hoc": "...", "diem_manh": "...", '
             '"diem_yeu": "...", "dinh_huong": "...", "kho_khan": "..."}',
         ]
     )
+    return "\n".join(parts)
+
+
+_SUMMARY_SECTION_ROLES: dict[str, tuple[str, str]] = {
+    "qua_trinh_hoc": (
+        "Trong quá trình học",
+        "mô tả mạch lạc tình hình chuyên cần, thái độ ngồi học trên lớp, mức độ tập trung và sự tiến bộ của em qua các buổi đã học",
+    ),
+    "diem_manh": (
+        "Điểm mạnh",
+        "ghi nhận cụ thể, điềm đạm những điểm tốt nổi bật trong tư duy, cách tương tác với thầy và cách em xử lý bài làm/bài kiểm tra",
+    ),
+    "diem_yeu": (
+        "Điểm cần cải thiện",
+        "nêu thẳng thắn nhưng nhẹ nhàng điểm em còn thiếu hoặc thói quen chưa đều theo mạch nguyên nhân – hệ quả dễ hiểu, mang tính xây dựng",
+    ),
+    "dinh_huong": (
+        "Định hướng sắp tới",
+        "định hướng hướng phát triển phù hợp với năng lực của em, kèm cách thầy sẽ hướng dẫn và thói quen em cần rèn thêm trong các buổi học tiếp theo hoặc thời gian tới",
+    ),
+    "kho_khan": (
+        "Khó khăn cần hỗ trợ",
+        "chia sẻ thực tế vướng mắc của em (nếu có) và gợi ý ngắn gọn, gần gũi để gia đình phối hợp đồng hành cùng thầy tại nhà",
+    ),
+}
+
+
+def build_refine_student_summary_section_prompt(
+    section_key: str,
+    draft_text: str,
+    student_name: str = "Học viên",
+    class_code: str = "",
+    course_name: str = "",
+    parent_friendly: bool = True,
+    current_summary: dict[str, str] | None = None,
+    reviewed_sessions_count: int = 0,
+    total_sessions: int = 0,
+) -> str:
+    section_label, section_role = _SUMMARY_SECTION_ROLES.get(
+        section_key,
+        ("Nhận xét tổng hợp", "diễn đạt rõ ràng, mạch lạc nhận định của giáo viên về học viên"),
+    )
+    _horizon_phrase, horizon_rule = _build_summary_time_horizon_hint(
+        reviewed_sessions_count=reviewed_sessions_count,
+        total_sessions=total_sessions,
+    )
+    example_time_opener = (
+        "Trong thời gian tới,"
+        if (total_sessions > 0 and reviewed_sessions_count >= total_sessions)
+        else "Trong những buổi học còn lại,"
+    )
+
+    other_sections_lines: list[str] = []
+    if current_summary:
+        for k, (lbl, _role) in _SUMMARY_SECTION_ROLES.items():
+            if k == section_key:
+                continue
+            val = (current_summary.get(k) or "").strip()
+            if val:
+                other_sections_lines.append(f"- {lbl}: {val}")
+
+    parts = [
+        SYSTEM_ROLE,
+        TONE_RULE,
+        NATURAL_VIETNAMESE_STYLE_RULE,
+        SUMMARY_SMOOTH_NARRATIVE_RULE,
+    ]
+    if parent_friendly:
+        parts.append(PARENT_FRIENDLY_SUMMARY_RULE)
+
+    parts.extend(
+        [
+            f"NHIỆM VỤ: Giáo viên vừa tự gõ ý nháp hoặc chỉnh sửa nội dung cho riêng mục '{section_label}' "
+            "trong bản Nhận xét tổng hợp của học viên và nhờ bạn VIẾT LẠI / NÂNG CẤP đoạn này cho hoàn chỉnh, mạch lạc và mượt mà hơn.",
+            f"LƯU Ý PHẠM VI MỤC ĐƠN LẺ (ƯU TIÊN HƠN QUY TẮC BẮT BUỘC GÓP Ý CHUNG): Bạn CHỈ viết lại đúng mục '{section_label}' "
+            f"(vai trò của mục này: {section_role}). KHÔNG tự ý chèn nội dung thuộc mục khác (ví dụ đang viết 'Điểm mạnh' thì không nhét điểm yếu vào; đang viết 'Định hướng sắp tới' thì tập trung đúng hướng phát triển & rèn luyện tiếp theo).",
+            "QUY TẮC XỬ LÝ BẢN NHÁP CỦA GIÁO VIÊN (BẮT BUỘC):",
+            "1. BÁM SÁT 100% Ý CỐT LÕI GIÁO VIÊN MUỐN TRUYỀN ĐẠT:\n"
+            "   - Bản nháp bên dưới là ý nhận định trực tiếp của thầy. Nếu thầy chỉ gõ 1 câu ngắn hoặc vài cụm ý rời (ví dụ: 'Bạn có cái nhìn tốt về bài làm nên có thể phù hợp với lập trình'), "
+            "hãy giữ trọn tinh thần nhận định đó và phát triển vừa đủ thành một đoạn văn xuôi 2-3 câu hoàn chỉnh, nối ý tự nhiên, hợp lý với vai trò mục '"
+            f"{section_label}'.\n"
+            "   - Nếu bản nháp đã là một đoạn văn 2-4 câu, hãy chuốt lại câu chữ cho trôi chảy, bỏ từ lặp/sượng/máy móc nhưng giữ nguyên các ý thực tế thầy đã viết.",
+            "2. TỰ ĐỘNG CHUẨN HÓA ĐẠI TỪ XƯNG HÔ:\n"
+            "   - Nếu trong bản nháp thầy lỡ gõ nhanh là 'bạn', 'bạn ấy', 'bé', 'con', 'học sinh', 'học viên' hoặc tên riêng của học viên → BẮT BUỘC đổi toàn bộ sang 'em'.\n"
+            "   - Khi nhắc tới giáo viên → CHỈ dùng từ 'thầy' (TUYỆT ĐỐI KHÔNG dùng 'cô', 'thầy cô', 'tôi', 'mình').",
+            "3. GIỮ GIỌNG ĐIỀM ĐẠM, CHỪNG MỰC — KHÔNG THẢO MAI, KHÔNG NÓI QUÁ:\n"
+            "   - Giữ đúng mức độ khen/nhận định trong bản nháp của thầy. Ví dụ thầy gõ 'Bạn có cái nhìn tốt về bài làm nên có thể phù hợp với lập trình' ở mục Định hướng sắp tới "
+            f"→ viết điềm đạm, mượt mà như: 'Qua cách em tiếp cận và sắp xếp bài làm trên lớp, có thể thấy em có tư duy khá nhạy và phù hợp để tiếp tục theo học lâu dài với môn lập trình. {example_time_opener} thầy sẽ hướng dẫn em thử sức thêm với các bài tập mở rộng và rèn cách hoàn thiện bài chỉn chu hơn để phát triển vững hướng đi này.'\n"
+            "   - TUYỆT ĐỐI KHÔNG dùng cụm 'ở chặng học tới', 'chặng tới', 'chặng tiếp theo'; KHÔNG thổi phồng quá lời ('năng khiếu thiên bẩm', 'tố chất xuất sắc', 'chắc chắn thành công'), KHÔNG dùng câu dẫn thảo mai ('Điều thầy quý ở em là...', 'Thầy rất vui/ấn tượng...'), và KHÔNG thêm ký tự gạch đầu dòng hay tiêu đề mục vào đầu đoạn.",
+            horizon_rule,
+            f"Thông tin lớp học: Học viên {student_name} | Lớp: {class_code or 'Chưa rõ'} — Khóa: {course_name or 'Lập trình'}",
+        ]
+    )
+
+    if other_sections_lines:
+        parts.append(
+            "Các mục khác hiện có trong bản tổng hợp (chỉ đọc để khớp mạch và TRÁNH LẶP LẠI câu chữ đã viết ở các mục này):\n"
+            + "\n".join(other_sections_lines)
+        )
+
+    parts.extend(
+        [
+            f"Mục cần viết lại & nâng cấp: {section_label} ({section_key})",
+            f"Ý nháp / nội dung giáo viên vừa nhập:\n\"\"\"\n{draft_text.strip()}\n\"\"\"",
+            'Trả về JSON đúng 1 trường văn xuôi hoàn chỉnh (2-3 câu, không kèm tên tiêu đề mục): {"refined_text": "..."}',
+        ]
+    )
+    return "\n".join(parts)
 
 
 def build_final_presentation_review_prompt(
