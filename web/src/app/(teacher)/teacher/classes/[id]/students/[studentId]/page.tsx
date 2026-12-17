@@ -164,6 +164,12 @@ export default async function StudentProfilePage({
             classId={id}
             students={[]}
             lockedStudent={{ id: studentId, fullName: student.full_name }}
+            reportContext={{
+              classCode: cls.class_code,
+              courseCode: cls.courses?.code ?? "",
+              courseName: cls.courses?.name ?? "",
+              totalSessions,
+            }}
           />
         </CardContent>
       </Card>

@@ -11,6 +11,8 @@ from app.schemas import (
     GenerateGreetingResponse,
     GenerateReviewRequest,
     GenerateReviewResponse,
+    RefineSummarySectionRequest,
+    RefineSummarySectionResponse,
     SessionReviewItem,
     StudentReviewItem,
     StudentSummaryRequest,
@@ -212,19 +214,42 @@ def generate_review(body: GenerateReviewRequest) -> GenerateReviewResponse:
 
 @router.post("/generate-student-summary", response_model=StudentSummaryResponse)
 def generate_student_summary(body: StudentSummaryRequest) -> StudentSummaryResponse:
-    reviews_text = "\n".join(
-        f"- Buổi {r.session_number} ({r.session_title or 'chưa có tiêu đề'}): "
-        f"mạnh [{', '.join(r.strengths) or 'chưa ghi'}]; "
-        f"cần cải thiện [{', '.join(r.improvements) or 'chưa ghi'}]"
-        + (f"; nhận xét: {r.comment}" if r.comment else "")
-        for r in body.reviews
-    ) or "(chưa có nhận xét buổi nào)"
+    attendance_summary = summarize_attendance(body.reviews) if body.reviews else ""
+
+    review_lines: list[str] = []
+    for r in body.reviews:
+        prefix = f"- Buổi {r.session_number} ({r.session_title or 'chưa có tiêu đề'}): "
+        if r.is_absent and r.is_makeup_done:
+            line = prefix + "[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]"
+            if r.strengths or r.improvements:
+                line += (
+                    f"; mạnh [{', '.join(r.strengths) or 'chưa ghi'}]; "
+                    f"cần cải thiện [{', '.join(r.improvements) or 'chưa ghi'}]"
+                )
+            if r.comment:
+                line += f"; nhận xét: {r.comment}"
+        elif r.is_absent:
+            line = prefix + "[VẮNG HỌC — CHƯA HỌC BÙ]"
+        else:
+            line = (
+                prefix
+                + f"mạnh [{', '.join(r.strengths) or 'chưa ghi'}]; "
+                + f"cần cải thiện [{', '.join(r.improvements) or 'chưa ghi'}]"
+                + (f"; nhận xét: {r.comment}" if r.comment else "")
+            )
+        review_lines.append(line)
+
+    reviews_text = "\n".join(review_lines) or "(chưa có nhận xét buổi nào)"
 
     prompt = prompts.build_student_summary_prompt(
         student_name=body.student_name,
         class_code=body.class_code,
         course_name=body.course_name,
         reviews_text=reviews_text,
+        parent_friendly=body.parent_friendly,
+        attendance_summary=attendance_summary,
+        reviewed_sessions_count=len(body.reviews),
+        total_sessions=body.total_sessions,
     )
     data = generate_json(
         prompt,
@@ -253,6 +278,42 @@ def generate_student_summary(body: StudentSummaryRequest) -> StudentSummaryRespo
             if isinstance(data.get(key), str):
                 data[key] = polish_review_phrasing(data[key])
     return StudentSummaryResponse(**data)
+
+
+@router.post(
+    "/refine-student-summary-section",
+    response_model=RefineSummarySectionResponse,
+)
+def refine_student_summary_section(
+    body: RefineSummarySectionRequest,
+) -> RefineSummarySectionResponse:
+    prompt = prompts.build_refine_student_summary_section_prompt(
+        section_key=body.section_key,
+        draft_text=body.draft_text,
+        student_name=body.student_name,
+        class_code=body.class_code,
+        course_name=body.course_name,
+        parent_friendly=body.parent_friendly,
+        current_summary=body.current_summary,
+        reviewed_sessions_count=body.reviewed_sessions_count,
+        total_sessions=body.total_sessions,
+    )
+    data = generate_json(
+        prompt,
+        response_schema={
+            "type": "object",
+            "properties": {
+                "refined_text": {"type": "string"},
+            },
+            "required": ["refined_text"],
+        },
+        api_key=body.api_key,
+        provider=body.provider,
+    )
+    refined = ""
+    if isinstance(data, dict) and isinstance(data.get("refined_text"), str):
+        refined = polish_review_phrasing(data["refined_text"]).strip()
+    return RefineSummarySectionResponse(refined_text=refined)
 
 
 def _join_sessions(numbers: list[int]) -> str:
