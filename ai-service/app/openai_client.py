@@ -36,6 +36,21 @@ MISSING_KEY_MESSAGE = (
 )
 
 
+def model_access_denied_message(model: str) -> str:
+    return (
+        f"API key OpenAI của bạn chưa được cấp quyền dùng model {model}. "
+        "Kiểm tra quyền model trong Project Settings trên platform.openai.com, "
+        "hoặc chuyển tạm về dùng Gemini."
+    )
+
+
+def model_not_found_message(model: str) -> str:
+    return (
+        f"Model OpenAI ({model}) không tồn tại hoặc đã ngừng hỗ trợ với API key "
+        "OpenAI của bạn. Hãy chuyển tạm về dùng Gemini."
+    )
+
+
 @lru_cache(maxsize=64)
 def _client(api_key: str) -> OpenAI:
     # Cache theo key, giống app/gemini.py._client — tạo client mới mỗi request
@@ -73,15 +88,26 @@ def generate_json(
     content: list[dict] = list(file_parts or [])
     content.append({"type": "text", "text": _prompt_with_schema(prompt, response_schema)})
 
+    model = get_settings().openai_model
     try:
         response = _client(api_key).chat.completions.create(
-            model=get_settings().openai_model,
+            model=model,
             messages=[{"role": "user", "content": content}],
             response_format={"type": "json_object"},
         )
     except APIStatusError as exc:
         if exc.status_code == 401:
             raise HTTPException(status_code=400, detail=BAD_KEY_MESSAGE) from exc
+        if exc.status_code == 403:
+            logger.warning("OpenAI model access denied (%s): %s", model, exc)
+            raise HTTPException(
+                status_code=400, detail=model_access_denied_message(model)
+            ) from exc
+        if exc.status_code == 404:
+            logger.warning("OpenAI model not found or deprecated (%s): %s", model, exc)
+            raise HTTPException(
+                status_code=400, detail=model_not_found_message(model)
+            ) from exc
         if exc.status_code == 429:
             logger.warning("OpenAI quota exhausted: %s", exc)
             raise HTTPException(status_code=503, detail=QUOTA_MESSAGE) from exc
