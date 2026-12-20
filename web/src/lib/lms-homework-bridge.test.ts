@@ -10,9 +10,12 @@ import {
   buildLmsSubmissionKey,
   cleanSubmissionAttachmentName,
   formatGradeForLmsSubmission,
+  formatTargetTaskBadge,
+  inferLmsTargetTask,
   LMS_REDO_REASON_HEADER,
   matchLmsHomeworkAssignment,
   parseLmsSubmissionTitle,
+  parseLmsTaskIndex,
   syncLmsNoteForScoreThreshold,
   type LmsCatalogAssignment,
   type LmsCatalogCourse,
@@ -52,6 +55,53 @@ describe("parseLmsSubmissionTitle", () => {
       studentName: "Trần Văn An",
       taskTitle: "",
     });
+  });
+});
+
+describe("parseLmsTaskIndex & inferLmsTargetTask (multi-task LMS homework)", () => {
+  it("should extract task numbers from Practice task / (No K) / Bài / Câu without matching Lesson/Homework session numbers", () => {
+    expect(parseLmsTaskIndex("Practice task 1")).toBe(1);
+    expect(parseLmsTaskIndex("Practice task 2")).toBe(2);
+    expect(parseLmsTaskIndex("Practice task (No 1)")).toBe(1);
+    expect(parseLmsTaskIndex("Practice task (No. 2)")).toBe(2);
+    expect(parseLmsTaskIndex("Bài tập 3")).toBe(3);
+    expect(parseLmsTaskIndex("Câu 2")).toBe(2);
+    expect(parseLmsTaskIndex("ONL-CSA29 - Homework 4")).toBeNull();
+    expect(parseLmsTaskIndex("")).toBeNull();
+  });
+
+  it("should infer single-question targetTask only when LMS split the lesson into multiple tasks", () => {
+    // Buổi chỉ có 1 ô nộp duy nhất (Submitted(1/1)) -> chấm toàn bộ đề ("")
+    expect(
+      inferLmsTargetTask({
+        taskTitle: "Practice task 1",
+        totalTasks: 1,
+      })
+    ).toBe("");
+
+    // Buổi có 2 ô nộp (Submitted(2/2)) -> Practice task 1 chấm riêng Câu 1, Practice task 2 chấm riêng Câu 2
+    expect(
+      inferLmsTargetTask({
+        taskTitle: "Practice task 1",
+        totalTasks: 2,
+      })
+    ).toBe("1");
+    expect(
+      inferLmsTargetTask({
+        taskTitle: "Practice task 2",
+      })
+    ).toBe("2");
+
+    // Khi gom hàng loạt cùng buổi có cả Practice task 1 và Practice task 2 -> tự suy ra Câu 1 cho task 1
+    expect(
+      inferLmsTargetTask({
+        taskTitle: "Practice task 1",
+        siblingTaskTitles: ["Practice task 1", "Practice task 2"],
+      })
+    ).toBe("1");
+
+    expect(formatTargetTaskBadge("1")).toBe("Câu 1");
+    expect(formatTargetTaskBadge("")).toBe("");
   });
 });
 

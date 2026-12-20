@@ -21,6 +21,7 @@ import {
   type QuizResult,
 } from "@/lib/actions/grading";
 import { toGradeCopyText } from "@/lib/grading-copy-text";
+import { LMS_TASK_SCOPE_OPTIONS } from "@/lib/lms-homework-bridge";
 import {
   attachmentFromZipEntry,
   attachmentsFromPicked,
@@ -76,6 +77,7 @@ export function GradingTool({
   // không phải một lựa chọn thứ ba mà là tick cả hai ô — đúng bản chất hơn.
   const [gradeQuiz, setGradeQuiz] = useState(false);
   const [gradePractice, setGradePractice] = useState(true);
+  const [targetTask, setTargetTask] = useState("all");
   /** null = chưa tick ô nào → không có gì để chấm. */
   const mode: GradingMode | null =
     gradeQuiz && gradePractice
@@ -115,6 +117,7 @@ export function GradingTool({
   function handleCourseChange(id: string) {
     setCourseId(id);
     setAssignmentId("");
+    setTargetTask("all");
     setGrade(null);
     picker.setError("");
   }
@@ -136,6 +139,8 @@ export function GradingTool({
           files: packed.files!,
           // `canGrade` đã chặn trường hợp không tick ô nào.
           mode: mode ?? "practice",
+          targetTask:
+            gradePractice && targetTask !== "all" ? targetTask : undefined,
         });
         if (res.error) picker.setError(res.error);
         else setGrade(res.grade ?? null);
@@ -237,7 +242,7 @@ export function GradingTool({
 
       <div className="space-y-1.5">
         <Label>Chọn phần</Label>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <PartCheckbox
             label="Trắc nghiệm"
             checked={gradeQuiz}
@@ -248,13 +253,35 @@ export function GradingTool({
             checked={gradePractice}
             onChange={setGradePractice}
           />
+          {gradePractice && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Phạm vi:</span>
+              <Select value={targetTask} onValueChange={setTargetTask}>
+                <SelectTrigger className="h-8 w-[165px] text-xs">
+                  <SelectValue placeholder="Toàn bộ đề" />
+                </SelectTrigger>
+                <SelectContent>
+                  {LMS_TASK_SCOPE_OPTIONS.map((opt) => (
+                    <SelectItem
+                      key={opt.value || "all"}
+                      value={opt.value || "all"}
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
         <p className="text-xs text-muted-foreground">
           {mode === null
             ? "Hãy tick ít nhất một phần để chấm."
             : gradeQuiz
               ? "Đáp án trắc nghiệm lấy từ chính file đề bài, không cần nhập thêm. Bài làm của em nằm ở file nào cũng được (Word, ảnh chụp giấy, hoặc lẫn trong thư mục code)."
-              : "Chấm code như bình thường — dùng cho hầu hết các buổi."}
+              : targetTask !== "all"
+                ? `Chỉ chấm riêng Câu / Bài ${targetTask} trên thang 100 (dùng khi LMS tách đề thành nhiều bài nộp riêng).`
+                : "Chấm code như bình thường — dùng cho hầu hết các buổi."}
         </p>
       </div>
 

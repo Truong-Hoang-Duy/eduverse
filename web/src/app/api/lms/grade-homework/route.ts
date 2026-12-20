@@ -10,6 +10,8 @@ import { looksEncrypted, unsupportedSubmissionReason } from "@/lib/file-check";
 import {
   cleanSubmissionAttachmentName,
   formatGradeForLmsSubmission,
+  formatTargetTaskBadge,
+  inferLmsTargetTask,
   matchLmsHomeworkAssignment,
   type LmsCatalogAssignment,
   type LmsCatalogCourse,
@@ -24,12 +26,17 @@ export const maxDuration = 60;
 interface GradeHomeworkRequestBody {
   assignmentId?: string;
   mode?: GradingMode;
+  targetTask?: string;
+  taskTitle?: string;
+  totalTasks?: number;
   files?: LmsHomeworkFetchedFile[];
   autoMatch?: {
     classCode?: string;
     courseName?: string;
     courseShortName?: string;
     sessionNumber?: number | null;
+    taskTitle?: string;
+    totalTasks?: number;
   };
 }
 
@@ -296,10 +303,19 @@ export async function POST(request: Request) {
       ? body.mode
       : "practice";
 
+  const effectiveTargetTask =
+    typeof body.targetTask === "string"
+      ? body.targetTask.trim()
+      : inferLmsTargetTask({
+          taskTitle: body.taskTitle ?? body.autoMatch?.taskTitle,
+          totalTasks: body.totalTasks ?? body.autoMatch?.totalTasks,
+        });
+
   const gradeRes = await gradeFiles({
     assignmentId: targetAssignmentId,
     files: unpacked.files,
     mode: validMode,
+    targetTask: effectiveTargetTask || undefined,
   });
 
   if (gradeRes.error || !gradeRes.grade) {
@@ -310,11 +326,12 @@ export async function POST(request: Request) {
   }
 
   const formatted = formatGradeForLmsSubmission(gradeRes.grade);
+  const taskBadge = formatTargetTaskBadge(effectiveTargetTask);
   return reply({
     ok: true,
     score: formatted.score,
     requestRedo: formatted.requestRedo,
     noteText: formatted.noteText,
-    assignmentTitle: `[${targetAssignment.courseCode}] Buổi ${targetAssignment.sessionNumber} — ${targetAssignment.title}`,
+    assignmentTitle: `[${targetAssignment.courseCode}] Buổi ${targetAssignment.sessionNumber} — ${targetAssignment.title}${taskBadge ? ` · ${taskBadge}` : ""}`,
   });
 }

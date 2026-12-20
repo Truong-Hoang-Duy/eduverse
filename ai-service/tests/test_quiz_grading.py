@@ -161,3 +161,25 @@ def test_default_mode_is_practice_so_old_calls_keep_working() -> None:
     )
 
     assert old == explicit
+
+
+def test_target_task_scopes_practice_grading_to_single_question() -> None:
+    p1 = prompts.build_grading_prompt(
+        course_name="Python Basic",
+        assignment_title="[PTB - Homework] Buổi 01",
+        instructions=None,
+        mode="practice",
+        target_task="1",
+    )
+    assert "CHỈ CHẤM RIÊNG Câu 1 / Bài 1" in p1
+    assert "BỎ QUA HOÀN TOÀN mọi câu/bài tập khác" in p1
+    assert "KHÔNG báo thiếu" in p1
+
+    p2 = prompts.build_grading_prompt(
+        course_name="Python Basic",
+        assignment_title="[PTB - Homework] Buổi 01",
+        instructions=None,
+        mode="practice",
+        target_task="Practice task (No 2)",
+    )
+    assert "CHỈ CHẤM RIÊNG Câu 2 / Bài 2" in p2
