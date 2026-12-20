@@ -156,7 +156,7 @@ export async function setProvider(provider: AiProvider): Promise<ActionResult> {
   return {
     success:
       provider === "openai"
-        ? "Đã chuyển sang dùng OpenAI (gpt-5.6-luna) — dùng key riêng của bạn."
+        ? "Đã chuyển sang dùng OpenAI (gpt-6-luna) — dùng key riêng của bạn."
         : "Đã chuyển về dùng Gemini.",
   };
 }
@@ -313,7 +313,7 @@ export async function saveOpenAiApiKey(
 
   revalidatePath("/profile");
   return {
-    success: "Đã lưu API key OpenAI. Các tính năng AI của bạn sẽ dùng OpenAI (gpt-5.6-luna).",
+    success: "Đã lưu API key OpenAI. Các tính năng AI của bạn sẽ dùng OpenAI (gpt-6-luna).",
   };
 }
 

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from openai import APIError, APIStatusError
 
 from app import openai_client
+from app.config import Settings
 
 
 def _fake_status_error(status_code: int, message: str = "boom") -> APIStatusError:
@@ -57,11 +58,34 @@ def test_missing_key_rejects_empty_string_too() -> None:
     assert excinfo.value.detail == openai_client.MISSING_KEY_MESSAGE
 
 
+def test_default_openai_model_is_gpt_6_luna() -> None:
+    assert Settings().openai_model == "gpt-6-luna"
+
+
 def test_401_maps_to_bad_key_message(monkeypatch: pytest.MonkeyPatch) -> None:
     err = call(monkeypatch, _fake_status_error(401, "invalid_api_key"))
 
     assert err.status_code == 400
     assert err.detail == openai_client.BAD_KEY_MESSAGE
+
+
+def test_403_maps_to_model_access_denied_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    err = call(
+        monkeypatch,
+        _fake_status_error(403, "Project does not have access to model gpt-6-luna"),
+    )
+
+    assert err.status_code == 400
+    assert "gpt-6-luna" in err.detail
+    assert "API key OpenAI" in err.detail
+
+
+def test_404_maps_to_model_not_found_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    err = call(monkeypatch, _fake_status_error(404, "The model has been deprecated"))
+
+    assert err.status_code == 400
+    assert "gpt-6-luna" in err.detail
+    assert "API key OpenAI" in err.detail
 
 
 def test_429_maps_to_quota_message(monkeypatch: pytest.MonkeyPatch) -> None:
