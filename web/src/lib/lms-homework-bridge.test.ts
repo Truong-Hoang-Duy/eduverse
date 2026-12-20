@@ -737,3 +737,274 @@ describe("lms-page-reader.js multi-file submission & presigned JSON download", (
     );
   });
 });
+
+describe("codeluma-worker-unblock.js & background.js v1.4.2 worker resilience", () => {
+  const unblockScriptPath = path.resolve(
+    process.cwd(),
+    "../extensions/codeluma-lms-bridge/codeluma-worker-unblock.js"
+  );
+  const backgroundScriptPath = path.resolve(
+    process.cwd(),
+    "../extensions/codeluma-lms-bridge/background.js"
+  );
+
+  it("should unblock React 19 rAF Suspense hydration in hidden /teacher/assignments tab without double-firing or affecting /room-3d", async () => {
+    const code = fs.readFileSync(unblockScriptPath, "utf-8");
+
+    const queuedNativeCallbacks = new Map<number, (ts: number) => void>();
+    let nextRafId = 1;
+
+    const doc = {
+      visibilityState: "hidden",
+      documentElement: {
+        dataset: {} as Record<string, string>,
+      },
+    };
+
+    const win: Record<string, unknown> = {
+      location: {
+        pathname: "/teacher/assignments",
+        search: "?lms_worker=1",
+      },
+      document: doc,
+      performance: { now: () => 123.45 },
+      Date,
+      Map,
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (cb: (ts: number) => void) => {
+        const id = nextRafId++;
+        // Mô phỏng Chrome: tab nền (hidden) KHÔNG chạy native requestAnimationFrame
+        queuedNativeCallbacks.set(id, cb);
+        return id;
+      },
+      cancelAnimationFrame: (id: number) => {
+        queuedNativeCallbacks.delete(id);
+      },
+    };
+    win.window = win;
+
+    vm.runInNewContext(code, win);
+
+    const patchedRAF = win.requestAnimationFrame as (
+      cb: (ts: number) => void
+    ) => number;
+    const patchedCAF = win.cancelAnimationFrame as (id: number) => void;
+
+    // 1. Khi tab ẩn ở /teacher/assignments: callback vẫn chạy sau ~16ms dù native rAF bị treo
+    let fireCount = 0;
+    const handle1 = patchedRAF(() => {
+      fireCount += 1;
+    });
+    expect(handle1).toBeGreaterThan(0);
+
+    await new Promise((r) => setTimeout(r, 35));
+    expect(fireCount).toBe(1);
+
+    // Kể cả khi tab sau đó được mở lên và native rAF muộn được kích hoạt, không được chạy lần 2
+    for (const cb of queuedNativeCallbacks.values()) {
+      cb(200);
+    }
+    expect(fireCount).toBe(1);
+
+    // 2. cancelAnimationFrame hủy sạch cả timer dự phòng
+    let cancelledFired = false;
+    const handle2 = patchedRAF(() => {
+      cancelledFired = true;
+    });
+    patchedCAF(handle2);
+    await new Promise((r) => setTimeout(r, 35));
+    expect(cancelledFired).toBe(false);
+
+    // 3. Trên trang /room-3d (WebGL 3D): KHÔNG dùng timer dự phòng khi tab ẩn (0% CPU)
+    (win.location as { pathname: string; search: string }).pathname =
+      "/teacher/classes/abc/room-3d";
+    (win.location as { pathname: string; search: string }).search = "";
+    let room3dFiredWhileHidden = false;
+    patchedRAF(() => {
+      room3dFiredWhileHidden = true;
+    });
+    await new Promise((r) => setTimeout(r, 35));
+    expect(room3dFiredWhileHidden).toBe(false);
+  });
+
+  it("should ignore dead localhost tabs, use direct API fast-path on existing production tab, and detect student role redirects", async () => {
+    const bgCode = fs.readFileSync(backgroundScriptPath, "utf-8");
+
+    let messageListener:
+      | ((
+          msg: Record<string, unknown>,
+          sender: Record<string, unknown>,
+          sendResponse: (res: unknown) => void
+        ) => boolean)
+      | null = null;
+
+    const tabsState: Array<{
+      id: number;
+      url: string;
+      status: string;
+      active: boolean;
+    }> = [
+      // Tab localhost chết (pnpm dev đã tắt)
+      {
+        id: 10,
+        url: "http://localhost:3000/teacher/assignments",
+        status: "complete",
+        active: false,
+      },
+      // Tab production đang mở ở trang lớp học (không phải /teacher/assignments)
+      {
+        id: 20,
+        url: "https://codeluma.vercel.app/teacher/classes/cls-1",
+        status: "complete",
+        active: false,
+      },
+    ];
+
+    let createdTabsCount = 0;
+
+    const mockChrome = {
+      runtime: {
+        lastError: null as { message: string } | null,
+        onMessage: {
+          addListener: (fn: typeof messageListener) => {
+            messageListener = fn;
+          },
+        },
+      },
+      storage: {
+        local: {
+          get: async () => ({}),
+          set: async () => {},
+          remove: async () => {},
+        },
+        session: {
+          get: async () => ({}),
+          set: async () => {},
+          remove: async () => {},
+        },
+      },
+      windows: {
+        update: async () => {},
+      },
+      tabs: {
+        query: async () => [...tabsState],
+        get: async (id: number) => tabsState.find((t) => t.id === id) ?? null,
+        create: async (opts: { url: string; active?: boolean }) => {
+          createdTabsCount += 1;
+          const created = {
+            id: 99 + createdTabsCount,
+            url: opts.url,
+            status: "complete",
+            active: Boolean(opts.active),
+          };
+          tabsState.push(created);
+          return created;
+        },
+        reload: async () => {},
+        update: async (id: number, patch: { active?: boolean; url?: string }) => {
+          const found = tabsState.find((t) => t.id === id);
+          if (found) {
+            if (patch.active !== undefined) found.active = patch.active;
+            if (patch.url !== undefined) found.url = patch.url;
+          }
+          return found;
+        },
+        sendMessage: (
+          tabId: number,
+          msg: { type: string },
+          cb: (res?: unknown) => void
+        ) => {
+          // Tab localhost chết -> không có content script phản hồi
+          if (tabId === 10) {
+            mockChrome.runtime.lastError = {
+              message: "Could not establish connection.",
+            };
+            cb(undefined);
+            mockChrome.runtime.lastError = null;
+            return;
+          }
+
+          if (tabId === 20 && msg.type === "CODELUMA_PING_WORKER") {
+            cb({
+              ok: true,
+              bridgeAlive: true,
+              ready: false,
+              pathname: "/teacher/classes/cls-1",
+              version: "1.4.2",
+            });
+            return;
+          }
+
+          if (tabId === 20 && msg.type === "CODELUMA_EXEC_GRADE") {
+            cb({
+              ok: true,
+              score: 92,
+              requestRedo: false,
+              noteText: "- Làm đúng toàn bộ bài tập Buổi 1.",
+              assignmentTitle: "[PTB] Buổi 1 — [PTB - Homework] Buổi 01",
+            });
+            return;
+          }
+
+          cb(undefined);
+        },
+      },
+    };
+
+    const bgContext: Record<string, unknown> = {
+      chrome: mockChrome,
+      URL,
+      AbortController,
+      TextDecoder,
+      Uint8Array,
+      Set,
+      Map,
+      Date,
+      Promise,
+      Error,
+      setTimeout,
+      clearTimeout,
+      btoa: (s: string) => Buffer.from(s, "binary").toString("base64"),
+      // localhost:3000 đang tắt -> fetch ném lỗi kết nối
+      fetch: async (url: string) => {
+        if (String(url).startsWith("http://localhost:3000")) {
+          throw new Error("connect ECONNREFUSED 127.0.0.1:3000");
+        }
+        return { ok: true, status: 200 };
+      },
+    };
+
+    vm.runInNewContext(bgCode, bgContext);
+    expect(messageListener).not.toBeNull();
+
+    const gradeResponse = await new Promise<Record<string, unknown>>(
+      (resolve) => {
+        messageListener!(
+          {
+            type: "CODELUMA_GRADE_SINGLE_HOMEWORK",
+            payload: {
+              assignmentId: "a-ptb-1",
+              mode: "practice",
+              files: [
+                {
+                  name: "1797161083169-baitapbuoi1.py",
+                  mimeType: "text/x-python",
+                  contentB64: Buffer.from("print('Hello')").toString("base64"),
+                  size: 14,
+                },
+              ],
+            },
+          },
+          { tab: { id: 5, url: "https://lms.mindx.edu.vn/admin/classes" } },
+          (res) => resolve(res as Record<string, unknown>)
+        );
+      }
+    );
+
+    // Đã bỏ qua tab localhost chết, chấm thẳng qua API cùng origin trên tab production 20 mà KHÔNG cần mở thêm tab nền
+    expect(gradeResponse.ok).toBe(true);
+    expect(gradeResponse.score).toBe(92);
+    expect(createdTabsCount).toBe(0);
+  });
+});

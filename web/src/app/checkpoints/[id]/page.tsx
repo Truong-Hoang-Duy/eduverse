@@ -44,11 +44,11 @@ export default async function CheckpointPage({
   const hasAttachments = checkpoint?.files.some((f) => !f.isMain) ?? false;
   if (
     mainFile?.kind === "pdf" &&
-    mainFile.url &&
+    checkpoint?.shortPath &&
     !hasAttachments &&
     view !== "web"
   ) {
-    redirect(mainFile.url);
+    redirect(checkpoint.shortPath);
   }
 
   return <CheckpointClientLoader id={id} />;

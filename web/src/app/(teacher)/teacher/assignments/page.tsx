@@ -27,6 +27,7 @@ import { LmsHomeworkQueuePanel } from "./lms-homework-queue-panel";
 import { SavedAssignments, type SavedAssignment } from "./saved-assignments";
 
 export const metadata = { title: "Chấm bài — CodeLuma" };
+export const maxDuration = 60;
 
 interface AssignmentRow {
   id: string;
