@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 UrlKind = Literal[
     "slide",
+    "web_slide",
     "github_repo",
     "git_repo",
     "github_incomplete",
@@ -88,7 +89,24 @@ _SLIDE_HOSTS = frozenset(
         "slidesgo.com",
         "powerpoint.office.com",
         "sway.office.com",
+        "tome.app",
+        "genially.com",
+        "view.genial.ly",
+        "visme.co",
+        "ahaslides.com",
+        "mentimeter.com",
+        "speakerdeck.com",
+        "slideshare.net",
+        "decktopus.com",
+        "ludus.one",
+        "marp.app",
+        "sli.dev",
     }
+)
+
+_WEB_SLIDE_HINT_RE = re.compile(
+    r"(?:^|[/\-_.\s])(?:slides?|presentations?|decks?|pitch|slidev|reveal|marp|baocao|bao[-_]?cao|thuyet[-_]?trinh|demo[-_]?day)(?:$|[/\-_.\s\d])",
+    flags=re.IGNORECASE,
 )
 
 _FEATURE_HEADER_RE = re.compile(
@@ -182,14 +200,20 @@ def classify_url(raw_url: str | None) -> tuple[UrlKind, str | None]:
     if "." not in host:
         return ("invalid", None)
 
-    # 1. Slide thuyết trình (Canva, Google Slides, PowerPoint, Gamma, Pitch...)
+    # 1. Slide thuyết trình (Canva, Google Slides, PowerPoint, Gamma, Pitch, Figma Slides...)
     if _host_matches(host, "canva.site"):
-        # canva.site là trang web xuất bản (demo), không phải slide trình chiếu
+        if _WEB_SLIDE_HINT_RE.search(f"{host}{path}"):
+            return ("web_slide", "Web Slide")
+        # canva.site có thể là trang web xuất bản (demo) hoặc trang trình chiếu Canva xuất bản dạng web
         return ("live_demo", "Canva Website")
     if _host_matches(host, "canva.com") or _host_matches(host, "canva.link"):
         return ("slide", "Canva")
     if host == "docs.google.com" and path.lower().startswith("/presentation"):
         return ("slide", "Google Slides")
+    if _host_matches(host, "figma.com") and (
+        path.lower().startswith("/slides") or path.lower().startswith("/deck")
+    ):
+        return ("slide", "Figma Slides")
     if any(_host_matches(host, d) for d in _SLIDE_HOSTS):
         platform = "Google Slides" if "google" in host else "slide trực tuyến"
         return ("slide", platform)
@@ -216,7 +240,13 @@ def classify_url(raw_url: str | None) -> tuple[UrlKind, str | None]:
     if host == "docs.google.com":
         return ("google_drive", "Google Docs/Sheets")
 
-    # 4. Các đường dẫn công khai khác → ứng viên live demo / sản phẩm trực tuyến
+    # 4. Các đường dẫn công khai khác → kiểm tra trang web thuyết trình tự thiết kế trước, rồi tới live demo
+    if _host_matches(host, "scratch.mit.edu"):
+        return ("live_demo", "Scratch")
+    if _host_matches(host, "itch.io"):
+        return ("live_demo", "itch.io")
+    if _WEB_SLIDE_HINT_RE.search(f"{host}{path}"):
+        return ("web_slide", "Web Slide")
     if _host_matches(host, "streamlit.app"):
         return ("live_demo", "Streamlit")
     if _host_matches(host, "vercel.app"):
@@ -225,10 +255,6 @@ def classify_url(raw_url: str | None) -> tuple[UrlKind, str | None]:
         return ("live_demo", "Netlify")
     if _host_matches(host, "github.io"):
         return ("live_demo", "GitHub Pages")
-    if _host_matches(host, "scratch.mit.edu"):
-        return ("live_demo", "Scratch")
-    if _host_matches(host, "itch.io"):
-        return ("live_demo", "itch.io")
     return ("live_demo", None)
 
 
@@ -362,25 +388,71 @@ def audit_project_submission(
         and normalize_url_for_compare(repo_raw) == normalize_url_for_compare(demo_raw)
     )
 
-    # 1) Trạng thái Slide thuyết trình (ưu tiên ô Link Canva / extra_notes, kiểm tra cả 2 ô kia nếu dán nhầm)
+    # 1) Trạng thái Slide thuyết trình (chấp nhận cả slide truyền thống lẫn website thuyết trình sáng tạo)
     slide_status: SlideStatus = "missing"
     slide_platform: str | None = None
     slide_misplaced_in: str | None = None
+    is_custom_web_slide = False
+    accepted_slide_url = ""
 
-    notes_slide = next((item for item in notes_classified if item[1] == "slide"), None)
-    if notes_slide:
+    notes_web_slide = next(
+        (item for item in notes_classified if item[1] == "web_slide"), None
+    )
+    notes_trad_slide = next(
+        (item for item in notes_classified if item[1] == "slide"), None
+    )
+    # Học viên chủ động tự dựng trang web báo cáo/trình chiếu (GitHub Pages, Vercel, Netlify, Canva Website...)
+    # và gắn vào ô slide thuyết trình (không trùng lặp với app demo tương tác như Streamlit/Scratch/itch.io)
+    notes_hosted_deck = next(
+        (
+            item
+            for item in notes_classified
+            if item[1] == "live_demo"
+            and item[2] not in ("Scratch", "itch.io", "Streamlit")
+            and (
+                not demo_raw
+                or normalize_url_for_compare(item[0])
+                != normalize_url_for_compare(demo_raw)
+            )
+        ),
+        None,
+    )
+
+    if notes_web_slide:
         slide_status = "present"
-        slide_platform = notes_slide[2] or "Canva"
+        slide_platform = "Web Slide"
+        is_custom_web_slide = True
+        accepted_slide_url = notes_web_slide[0]
+    elif notes_trad_slide:
+        slide_status = "present"
+        slide_platform = notes_trad_slide[2] or "Canva"
+        accepted_slide_url = notes_trad_slide[0]
+    elif notes_hosted_deck:
+        slide_status = "present"
+        if notes_hosted_deck[2] == "Canva Website":
+            slide_platform = "Canva"
+        else:
+            slide_platform = "Web Slide"
+            is_custom_web_slide = True
+        accepted_slide_url = notes_hosted_deck[0]
+    elif demo_raw and demo_kind == "web_slide":
+        slide_status = "present"
+        slide_platform = "Web Slide"
+        is_custom_web_slide = True
+        accepted_slide_url = demo_raw
     elif demo_raw and demo_kind == "slide":
         slide_status = "misplaced"
         slide_platform = demo_plat or "Canva"
         slide_misplaced_in = "mục Link demo"
-    elif repo_raw and repo_kind == "slide":
+        accepted_slide_url = demo_raw
+    elif repo_raw and repo_kind in ("slide", "web_slide"):
         slide_status = "misplaced"
-        slide_platform = _repo_plat or "Canva"
+        slide_platform = "Web Slide" if repo_kind == "web_slide" else (_repo_plat or "Canva")
+        is_custom_web_slide = repo_kind == "web_slide"
         slide_misplaced_in = "mục Link GitHub"
+        accepted_slide_url = repo_raw
     elif notes_urls:
-        # Có dán đường dẫn vào ô Link Canvas nhưng không phải slide (VD: dán Drive hoặc GitHub)
+        # Gửi localhost / thư mục Drive / kho GitHub thô thay vì bản trình chiếu xem được
         slide_status = "wrong_link"
     else:
         slide_status = "missing"
@@ -392,7 +464,7 @@ def audit_project_submission(
             repo_status = "valid"
         elif repo_kind == "google_drive":
             repo_status = "wrong_drive"
-        elif repo_kind == "slide":
+        elif repo_kind in ("slide", "web_slide"):
             repo_status = "wrong_slide"
         elif repo_kind == "localhost":
             repo_status = "wrong_localhost"
@@ -406,7 +478,7 @@ def audit_project_submission(
     # 3) Trạng thái Link Demo (demo_url)
     demo_status: DemoStatus = "missing"
     if demo_raw:
-        if demo_kind == "live_demo":
+        if demo_kind in ("live_demo", "web_slide"):
             demo_status = "valid"
         elif demo_kind == "google_drive":
             demo_status = "wrong_drive"
@@ -419,106 +491,75 @@ def audit_project_submission(
         else:
             demo_status = "wrong_other"
 
-    has_live_web_demo = demo_status == "valid"
+    has_live_web_demo = demo_status == "valid" and demo_kind == "live_demo"
 
-    # --- Tổng hợp tín hiệu sự thật cho AI ---
+    # --- Tổng hợp tín hiệu sự thật cho AI (100% ngôn ngữ lớp học tự nhiên, KHÔNG nhắc tên ô nhập/giao diện hệ thống) ---
     strengths: list[str] = []
     issues: list[str] = []
 
     if has_project:
-        if slide_status == "present":
-            plat_label = f" ({slide_platform})" if slide_platform else ""
-            strengths.append(f"Đã chuẩn bị slide thuyết trình đầy đủ{plat_label}.")
-        elif slide_status == "misplaced":
-            plat_label = f" ({slide_platform})" if slide_platform else ""
-            strengths.append(f"Đã chuẩn bị slide thuyết trình{plat_label}.")
-            issues.append(
-                f"Đang dán nhầm đường dẫn slide thuyết trình vào {slide_misplaced_in} — cần chuyển sang đúng mục link slide để giáo viên dễ mở xem."
-            )
+        if slide_status in ("present", "misplaced"):
+            if is_custom_web_slide:
+                strengths.append(
+                    "Đã chủ động và sáng tạo tự xây dựng trang web trình chiếu trực tuyến để giới thiệu dự án thay cho slide truyền thống, giúp phần trình bày trực quan và sinh động."
+                )
+            else:
+                plat_label = f" trên {slide_platform}" if slide_platform else ""
+                strengths.append(
+                    f"Đã chuẩn bị đầy đủ nội dung slide thuyết trình{plat_label} phục vụ buổi báo cáo sản phẩm."
+                )
 
         if repo_status == "valid":
-            strengths.append("Đã tải và gắn đúng đường dẫn kho mã nguồn GitHub cho sản phẩm.")
+            strengths.append(
+                "Đã chủ động tổng hợp và gửi đầy đủ mã nguồn dự án trên GitHub cho thầy kiểm tra."
+            )
 
-        if demo_status == "valid":
+        if demo_status == "valid" and (
+            not accepted_slide_url
+            or normalize_url_for_compare(demo_raw)
+            != normalize_url_for_compare(accepted_slide_url)
+        ):
             plat_hint = f" ({demo_plat})" if demo_plat else ""
             strengths.append(
-                f"Đã triển khai đường dẫn chạy thử sản phẩm trực tuyến{plat_hint}."
+                f"Đã đưa sản phẩm lên chạy thử trực tuyến{plat_hint} để thầy và mọi người dễ trải nghiệm thực tế."
             )
 
         if img_count >= 1:
-            strengths.append(f"Đã đính kèm {img_count} hình ảnh/biểu đồ minh họa cho sản phẩm.")
+            strengths.append(
+                f"Đã chuẩn bị {img_count} hình ảnh/biểu đồ minh họa kết quả thực tế của dự án."
+            )
 
-        # --- Các lỗi/thiếu sót cần nhắc khéo ---
+        # --- Các điểm cần hoàn thiện & gửi lại cho thầy (TUYỆT ĐỐI không nhắc tên ô nhập / mục đường dẫn của hệ thống) ---
         if not has_features:
             issues.append(
-                "Đã nhập tên và mô tả nhưng chưa điền danh sách các chức năng chính của sản phẩm — cần bổ sung rõ từng chức năng đã làm."
+                "Em cần hệ thống lại rõ ràng danh sách các phần việc và tính năng chính của sản phẩm rồi gửi lại cho thầy để thầy theo dõi và góp ý sát hơn."
             )
 
         # Kiểm tra thiếu slide: từ buổi 11 trở đi (hoặc không rõ số buổi) thì nhắc khéo;
-        # buổi 10 (buổi đầu chọn đề tài) chưa bắt buộc slide trừ khi dán sai link.
+        # buổi 10 (buổi đầu chọn đề tài) chưa bắt buộc slide trừ khi gửi bản chưa mở xem được.
         should_remind_missing_slide = require_slide_check and (
             session_number is None or session_number >= 11
         )
         if slide_status == "missing" and should_remind_missing_slide:
             issues.append(
-                "Chưa có đường dẫn slide thuyết trình (Canva / Google Slides) — cần sớm chuẩn bị và cập nhật đường dẫn slide để phục vụ buổi thuyết trình."
+                "Phần slide thuyết trình hiện em chưa hoàn thiện và chưa gửi lại cho thầy xem trước; em cần sớm hoàn tất để kịp chuẩn bị cho buổi báo cáo."
             )
         elif slide_status == "wrong_link":
             issues.append(
-                "Đường dẫn ở mục slide thuyết trình hiện chưa phải là link slide (Canva / Google Slides) — cần kiểm tra và cập nhật lại đúng đường dẫn."
+                "Phần slide thuyết trình hiện em chưa hoàn thiện và chưa gửi lại cho thầy xem trước; em hãy sớm hoàn tất để chuẩn bị tốt cho buổi báo cáo."
             )
 
-        # Kiểm tra dán sai đường dẫn vào GitHub / Demo
-        if duplicate_repo_demo and repo_status == "wrong_drive" and demo_status == "wrong_drive":
-            issues.append(
-                "Đang dán nhầm cùng một đường dẫn Google Drive vào cả mục Link GitHub và mục Link demo — cần kiểm tra lại và cập nhật đúng đường dẫn mã nguồn GitHub (nếu dùng) và đường dẫn chạy thử."
-            )
-        else:
-            if repo_status == "wrong_drive":
-                issues.append(
-                    "Đang dán nhầm đường dẫn Google Drive vào mục Link GitHub — cần kiểm tra và gắn lại đúng đường dẫn kho mã nguồn GitHub."
-                )
-            elif repo_status == "wrong_incomplete":
-                issues.append(
-                    "Đường dẫn ở mục Link GitHub mới chỉ là trang chủ hoặc trang tài khoản cá nhân, chưa trỏ thẳng vào kho mã nguồn dự án — cần cập nhật lại đúng đường dẫn dự án."
-                )
-            elif repo_status == "wrong_localhost":
-                issues.append(
-                    "Đang dán nhầm địa chỉ chạy nội bộ trên máy cá nhân (localhost) vào mục Link GitHub nên người khác chưa mở xem được — cần cập nhật lại đường dẫn kho mã nguồn trực tuyến."
-                )
-            elif repo_status == "wrong_demo":
-                issues.append(
-                    "Đang dán nhầm đường dẫn trang web demo vào mục Link GitHub — cần tách đúng đường dẫn mã nguồn GitHub và đường dẫn dùng thử."
-                )
-            elif repo_status == "wrong_other":
-                issues.append(
-                    "Đường dẫn nộp ở mục Link GitHub chưa đúng định dạng kho mã nguồn GitHub — cần kiểm tra và cập nhật lại cho chính xác."
-                )
-
-            if demo_status == "wrong_drive":
-                issues.append(
-                    "Đang dán nhầm đường dẫn thư mục Google Drive vào mục Link demo thay vì đường dẫn chạy thử trực tuyến — cần kiểm tra lại cho đúng mục."
-                )
-            elif demo_status == "wrong_repo":
-                issues.append(
-                    "Đang dán nhầm đường dẫn kho mã nguồn GitHub vào mục Link demo — cần cập nhật lại nếu sản phẩm có đường dẫn chạy thử trực tuyến."
-                )
-            elif demo_status == "wrong_localhost":
-                issues.append(
-                    "Đường dẫn ở mục Link demo đang là địa chỉ chạy nội bộ (localhost) nên thầy và phụ huynh chưa mở xem được — cần kiểm tra lại."
-                )
-            elif demo_status == "wrong_other":
-                issues.append(
-                    "Đường dẫn ở mục Link demo chưa hợp lệ — cần kiểm tra và cập nhật lại."
-                )
+        # Lưu ý (user chốt 2026-12-20): Link GitHub và Link Demo là TÙY CHỌN — khi
+        # học viên bỏ trống hoặc chủ động dán link khác (Google Drive...) vào 2 ô đó,
+        # TUYỆT ĐỐI KHÔNG đưa vào `issues` để AI không chê hay nhắc bổ sung.
 
         if img_count == 0 and (session_number is None or session_number >= 12):
             issues.append(
-                "Chưa bổ sung hình ảnh hoặc biểu đồ minh họa cho sản phẩm — nên chụp lại các kết quả chính để phần giới thiệu trực quan hơn."
+                "Em nên lưu và bổ sung thêm một số hình ảnh hoặc biểu đồ kết quả chính của sản phẩm để phần giới thiệu trực quan hơn."
             )
     else:
         issues.append(
-            "Chưa cập nhật thông tin sản phẩm cuối khóa (tên đề tài, mô tả, các chức năng chính và đường dẫn slide thuyết trình) — cần sớm tổng hợp và điền đầy đủ để thầy theo dõi sát tiến độ."
+            "Chưa cập nhật thông tin sản phẩm cuối khóa gửi lại cho thầy — em cần sớm chốt đề tài, tóm tắt các phần việc chính và gửi cho thầy để thầy đồng hành, hỗ trợ kịp thời."
         )
 
     return ProjectAudit(
