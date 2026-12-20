@@ -189,6 +189,7 @@ def grade_submission(body: GradeSubmissionRequest) -> GradeSubmissionResponse:
         assignment_title=body.assignment_title,
         instructions=body.instructions,
         mode=body.mode,
+        target_task=body.target_task,
     )
     data = generate_json(
         prompt,

@@ -1753,11 +1753,33 @@ def build_session_content_prompt(
     return "\n".join(parts)
 
 
+def _parse_target_task(target_task: str | None) -> tuple[int | None, str]:
+    """Chuẩn hóa chỉ định câu/bài thực hành cần chấm riêng (VD '1', 'Practice task 2' -> (2, 'Câu 2 / Bài 2'))."""
+    raw = (target_task or "").strip()
+    if not raw or raw.lower() in ("all", "full", "toan bo"):
+        return None, ""
+    if raw.isdigit():
+        num = int(raw)
+        if 1 <= num <= 20:
+            return num, f"Câu {num} / Bài {num}"
+    match = re.search(
+        r"(?:practice\s*task|homework\s*task|task|exercise|lab|bài(?:\s*tập)?|bai(?:\s*tap)?|câu|cau|phần|phan)\s*(?:\(\s*no\.?\s*(\d{1,2})\s*\)|(?:no\.?|số|so|#)?\s*(\d{1,2})\b)",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        num = int(match.group(1) or match.group(2))
+        if 1 <= num <= 20:
+            return num, f"Câu {num} / Bài {num}"
+    return None, raw
+
+
 def build_grading_prompt(
     course_name: str,
     assignment_title: str,
     instructions: str | None,
     mode: str = "practice",
+    target_task: str | None = None,
 ) -> str:
     """Chấm bài tập. `mode` = practice | quiz | both.
 
@@ -1805,13 +1827,40 @@ def build_grading_prompt(
         )
 
     if grade_practice:
-        parts.append(
-            "PHẦN THỰC HÀNH — cách chấm: (1) đọc kỹ đề và liệt kê các yêu cầu; "
-            "(2) đối chiếu bài làm với từng yêu cầu; nếu đề có file dữ liệu (như CSV, JSON) "
-            "hãy đối chiếu câu trả lời và kết quả lọc/tính toán của học viên với dữ liệu thực tế trong file; "
-            "(3) cho điểm trên thang 100, cân nhắc: đúng yêu cầu đề (quan trọng nhất), chất lượng code, sự sáng "
-            "tạo. Chấm khắt khe, công bằng."
-        )
+        task_num, task_label = _parse_target_task(target_task)
+        if task_label:
+            ordinal_hint = (
+                f" (tức bài tập thực hành thứ {task_num} nằm trong phần THỰC HÀNH / BÀI TẬP LẬP TRÌNH của đề bài — "
+                f"thường ghi là 'CÂU {task_num}', 'Bài {task_num}', hoặc 'Task {task_num}'; "
+                "lưu ý không nhầm với câu trắc nghiệm/lý thuyết cùng số thứ tự nếu đầu đề có phần trắc nghiệm)"
+                if task_num is not None
+                else ""
+            )
+            parts.append(
+                f"🔴 PHẠM VI CHẤM BẮT BUỘC — CHỈ CHẤM RIÊNG {task_label}{ordinal_hint}: "
+                "File đề bài đính kèm là đề tổng hợp nhiều câu/bài tập của cả buổi học, nhưng trên hệ thống LMS "
+                "mỗi câu được tách thành một ô nộp bài độc lập. Ở lượt nộp này, học viên CHỈ NỘP VÀ CHỈ ĐƯỢC CHẤM "
+                f"duy nhất {task_label}."
+            )
+            parts.append(
+                f"PHẦN THỰC HÀNH — cách chấm riêng {task_label}: "
+                f"(1) xác định đúng yêu cầu của riêng {task_label} trong đề bài và BỎ QUA HOÀN TOÀN mọi câu/bài tập khác trong file đề; "
+                f"(2) đối chiếu bài làm với từng yêu cầu của {task_label} (nếu đề có file dữ liệu CSV/JSON liên quan tới câu này thì đối chiếu kết quả thực tế); "
+                f"(3) chấm điểm trọn vẹn trên thang 0–100 cho RIÊNG {task_label}: nếu học viên làm đúng và đủ yêu cầu của {task_label} thì đạt 100/100 "
+                "(TUYỆT ĐỐI KHÔNG chia điểm với các câu khác trong đề). "
+                "TUYỆT ĐỐI KHÔNG trừ điểm, KHÔNG báo thiếu và KHÔNG nhắc học viên phải làm hay bổ sung các câu/bài khác của đề trong phần nhận xét. "
+                f"Nếu học viên gộp nhiều câu chung trong một file code, chỉ trích xuất và chấm phần giải quyết {task_label}, không trừ điểm vì có kèm câu khác. "
+                f"Ngược lại, nếu file nộp hoàn toàn không có lời giải của {task_label} (ví dụ học viên nộp nhầm bài của câu khác vào ô này), "
+                f"hãy chấm 0 điểm và nêu rõ ô nộp này dành cho {task_label} để học viên nộp lại đúng file."
+            )
+        else:
+            parts.append(
+                "PHẦN THỰC HÀNH — cách chấm: (1) đọc kỹ đề và liệt kê các yêu cầu; "
+                "(2) đối chiếu bài làm với từng yêu cầu; nếu đề có file dữ liệu (như CSV, JSON) "
+                "hãy đối chiếu câu trả lời và kết quả lọc/tính toán của học viên với dữ liệu thực tế trong file; "
+                "(3) cho điểm trên thang 100, cân nhắc: đúng yêu cầu đề (quan trọng nhất), chất lượng code, sự sáng "
+                "tạo. Chấm khắt khe, công bằng."
+            )
         parts.append(
             "Nhận xét thực hành phải NGẮN GỌN, mỗi ý một gạch đầu dòng riêng (3-6 ý). "
             "Mỗi ý tối đa 1-2 câu, đi thẳng vào việc: làm được gì, sai/thiếu chỗ nào, "
