@@ -1032,6 +1032,8 @@ export async function gradeFiles(input: {
   files: GradeInputFile[];
   /** Mặc định "practice" — giữ nguyên hành vi cho mọi lời gọi cũ. */
   mode?: GradingMode;
+  /** Khi đề có nhiều câu nhưng LMS tách ô nộp riêng (VD "1", "2"), chỉ chấm riêng câu đó. */
+  targetTask?: string;
 }): Promise<{ grade?: GradeResult; error?: string }> {
   const supabase = await createClient();
   const {
@@ -1123,6 +1125,7 @@ export async function gradeFiles(input: {
       assignment_title: assignment.title,
       instructions: cleanInstructionsForDisplay(assignment.instructions),
       mode: input.mode ?? "practice",
+      target_task: input.targetTask?.trim() || null,
     });
     return { grade };
   } catch (err) {

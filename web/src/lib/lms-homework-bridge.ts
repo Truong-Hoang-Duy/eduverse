@@ -67,6 +67,10 @@ export interface LmsBatchHomeworkItem {
   sessionNumber: number | null;
   studentName: string;
   taskTitle: string;
+  /** Tổng số ô bài tập thực hành của buổi đó trên LMS (VD Submitted(2/2) -> 2). */
+  totalTasks?: number;
+  /** Phạm vi câu/bài cần chấm riêng ("" = toàn bộ đề, "1" = chỉ Câu/Bài 1, "2" = chỉ Câu/Bài 2...). */
+  targetTask?: string;
   submittedLate?: boolean;
   attachments: LmsHomeworkAttachmentRef[];
   /** Chỉ tồn tại trong RAM khi vừa nhận từ Extension; không bao giờ ghi xuống localStorage. */
@@ -109,6 +113,8 @@ export interface LmsHomeworkLocalDraftRow {
   sessionNumber: number | null;
   studentName: string;
   taskTitle: string;
+  totalTasks?: number;
+  targetTask?: string;
   submittedLate?: boolean;
   attachmentNames: string[];
   courseId: string;
@@ -161,6 +167,85 @@ export function cleanSubmissionAttachmentName(rawName: string): string {
 
 const TASK_LABEL_PATTERN =
   /^(?:practice|homework|task|exercise|lab|checkpoint|quiz|assignment|project|bai\s*tap|thuc\s*hanh|phan|cau)\b/i;
+
+export const LMS_TASK_SCOPE_OPTIONS: ReadonlyArray<{
+  value: string;
+  label: string;
+}> = [
+  { value: "", label: "Toàn bộ đề" },
+  { value: "1", label: "Chỉ Câu / Bài 1" },
+  { value: "2", label: "Chỉ Câu / Bài 2" },
+  { value: "3", label: "Chỉ Câu / Bài 3" },
+  { value: "4", label: "Chỉ Câu / Bài 4" },
+  { value: "5", label: "Chỉ Câu / Bài 5" },
+  { value: "6", label: "Chỉ Câu / Bài 6" },
+];
+
+/**
+ * Tách số thứ tự bài tập từ nhãn task của MindX LMS:
+ * VD:
+ * - "Practice task 1" -> 1
+ * - "Practice task (No 2)" -> 2
+ * - "Bài tập 3" / "Câu 2" -> 3 / 2
+ * - "ONL-CSA29 - Homework 4" (không có hậu tố task) -> null
+ */
+export function parseLmsTaskIndex(taskTitle?: string | null): number | null {
+  const ascii = stripVietnameseDiacritics(String(taskTitle || ""))
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!ascii) return null;
+
+  const match = ascii.match(
+    /\b(?:practice\s*task|homework\s*task|task|exercise|lab|bai(?:\s*tap)?|cau|phan)\s*(?:\(\s*no\.?\s*(\d{1,2})\s*\)|(?:no\.?|so|#)?\s*(\d{1,2})\b)/i
+  );
+  if (!match) return null;
+
+  const num = Number(match[1] || match[2]);
+  if (!Number.isInteger(num) || num < 1 || num > 20) return null;
+  return num;
+}
+
+/**
+ * Suy luận phạm vi câu/bài cần chấm riêng trong đề tổng hợp:
+ * - Nếu là task >= 2 (VD "Practice task 2") -> chắc chắn LMS đang tách đề thành nhiều ô nộp -> trả "2".
+ * - Nếu là task 1 ("Practice task 1"):
+ *   + Chỉ tách chấm riêng "1" khi biết buổi đó trên LMS có >= 2 ô nộp (`totalTasks >= 2`)
+ *     hoặc trong cùng đợt gom bài có xuất hiện task khác của cùng buổi (`siblingTaskTitles` có task >= 2).
+ *   + Nếu buổi đó trên LMS chỉ có 1 ô nộp duy nhất (`Submitted(1/1)`), trả `""` (chấm toàn bộ đề như bình thường).
+ */
+export function inferLmsTargetTask(input: {
+  taskTitle?: string | null;
+  totalTasks?: number | null;
+  siblingTaskTitles?: Array<string | null | undefined>;
+}): string {
+  const idx = parseLmsTaskIndex(input.taskTitle);
+  if (!idx || idx < 1) return "";
+  if (idx >= 2) return String(idx);
+
+  if (typeof input.totalTasks === "number" && input.totalTasks >= 2) {
+    return "1";
+  }
+
+  if (Array.isArray(input.siblingTaskTitles)) {
+    const hasOtherTask = input.siblingTaskTitles.some((sib) => {
+      const sibIdx = parseLmsTaskIndex(sib);
+      return sibIdx !== null && sibIdx !== idx;
+    });
+    if (hasOtherTask) {
+      return "1";
+    }
+  }
+
+  return "";
+}
+
+export function formatTargetTaskBadge(targetTask?: string | null): string {
+  const trimmed = String(targetTask || "").trim();
+  if (!trimmed) return "";
+  if (/^\d{1,2}$/.test(trimmed)) return `Câu ${trimmed}`;
+  return trimmed;
+}
 
 /**
  * Tách tiêu đề popup Mark Submission của MindX LMS:

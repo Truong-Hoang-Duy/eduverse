@@ -36,7 +36,10 @@ import {
   clearLmsHomeworkIncomingBatch,
   clearLmsHomeworkResultsFromBridge,
   formatGradeForLmsSubmission,
+  formatTargetTaskBadge,
+  inferLmsTargetTask,
   LMS_REDO_SCORE_THRESHOLD,
+  LMS_TASK_SCOPE_OPTIONS,
   matchLmsHomeworkAssignment,
   pushLmsHomeworkResultsToBridge,
   readLmsBatchDraftFromLocalStorage,
@@ -58,12 +61,17 @@ import { ViewSpecDialog } from "./view-spec-dialog";
 interface SingleGradeWorkerRequest {
   assignmentId?: string;
   mode?: GradingMode;
+  targetTask?: string;
+  taskTitle?: string;
+  totalTasks?: number;
   files?: LmsHomeworkFetchedFile[];
   autoMatch?: {
     classCode?: string;
     courseName?: string;
     courseShortName?: string;
     sessionNumber?: number | null;
+    taskTitle?: string;
+    totalTasks?: number;
   };
 }
 
@@ -251,6 +259,18 @@ export function LmsHomeworkQueuePanel({
           nextRamMap.set(item.key, files);
         }
 
+        const siblingTaskTitles = batch.items
+          .filter((other) => other.sessionNumber === item.sessionNumber)
+          .map((other) => other.taskTitle);
+        const inferredTargetTask =
+          typeof item.targetTask === "string"
+            ? item.targetTask.trim()
+            : inferLmsTargetTask({
+                taskTitle: item.taskTitle,
+                totalTasks: item.totalTasks,
+                siblingTaskTitles,
+              });
+
         const matched = matchLmsHomeworkAssignment({
           classCode: item.classCode || batch.classCode,
           courseShortName: item.courseShortName || batch.courseShortName,
@@ -275,6 +295,8 @@ export function LmsHomeworkQueuePanel({
             attachmentNames,
             courseId: prevRow.courseId || matched.courseId,
             assignmentId: prevRow.assignmentId || matched.assignmentId,
+            targetTask: prevRow.targetTask ?? inferredTargetTask,
+            totalTasks: prevRow.totalTasks ?? item.totalTasks,
             error: undefined,
           };
         }
@@ -290,6 +312,8 @@ export function LmsHomeworkQueuePanel({
           sessionNumber: item.sessionNumber,
           studentName: item.studentName || "Học viên",
           taskTitle: item.taskTitle,
+          totalTasks: item.totalTasks,
+          targetTask: prevRow?.targetTask ?? inferredTargetTask,
           submittedLate: item.submittedLate,
           attachmentNames,
           courseId: prevRow?.courseId || matched.courseId,
@@ -545,10 +569,19 @@ export function LmsHomeworkQueuePanel({
           return;
         }
 
+        const effectiveTargetTask =
+          typeof req.targetTask === "string"
+            ? req.targetTask.trim()
+            : inferLmsTargetTask({
+                taskTitle: req.taskTitle ?? req.autoMatch?.taskTitle,
+                totalTasks: req.totalTasks ?? req.autoMatch?.totalTasks,
+              });
+
         const gradeRes = await gradeFiles({
           assignmentId: targetAssignmentId,
           files: unpacked.files,
           mode: req.mode ?? "practice",
+          targetTask: effectiveTargetTask || undefined,
         });
 
         if (gradeRes.error || !gradeRes.grade) {
@@ -560,12 +593,13 @@ export function LmsHomeworkQueuePanel({
         }
 
         const formatted = formatGradeForLmsSubmission(gradeRes.grade);
+        const taskBadge = formatTargetTaskBadge(effectiveTargetTask);
         reply({
           ok: true,
           score: formatted.score,
           requestRedo: formatted.requestRedo,
           noteText: formatted.noteText,
-          assignmentTitle: `[${targetAssignment.courseCode}] Buổi ${targetAssignment.sessionNumber} — ${targetAssignment.title}`,
+          assignmentTitle: `[${targetAssignment.courseCode}] Buổi ${targetAssignment.sessionNumber} — ${targetAssignment.title}${taskBadge ? ` · ${taskBadge}` : ""}`,
         });
       } catch (err) {
         reply({
@@ -676,6 +710,7 @@ export function LmsHomeworkQueuePanel({
       assignmentId: currentRow.assignmentId,
       files: unpacked.files,
       mode,
+      targetTask: currentRow.targetTask || undefined,
     });
 
     if (res.error || !res.grade) {
@@ -801,7 +836,11 @@ export function LmsHomeworkQueuePanel({
           requestRedo,
           noteText: syncLmsNoteForScoreThreshold(r.noteText, clampedScore),
           assignmentTitle: asg
-            ? `[${asg.courseCode}] Buổi ${asg.sessionNumber} — ${asg.title}`
+            ? `[${asg.courseCode}] Buổi ${asg.sessionNumber} — ${asg.title}${
+                r.targetTask
+                  ? ` · ${formatTargetTaskBadge(r.targetTask)}`
+                  : ""
+              }`
             : undefined,
           gradedAt: new Date().toISOString(),
         };
@@ -1086,7 +1125,7 @@ export function LmsHomeworkQueuePanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_170px_auto]">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <Label className="text-xs text-muted-foreground">
@@ -1130,6 +1169,44 @@ export function LmsHomeworkQueuePanel({
                             <SelectItem key={a.id} value={a.id}>
                               [{a.courseCode}] Buổi {a.sessionNumber} —{" "}
                               {a.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Phạm vi câu chấm
+                      </Label>
+                      <Select
+                        value={row.targetTask ? row.targetTask : "all"}
+                        onValueChange={(val) => {
+                          const nextTarget = val === "all" ? "" : val;
+                          updateRows((prev) =>
+                            prev.map((r) =>
+                              r.key === row.key
+                                ? {
+                                    ...r,
+                                    targetTask: nextTarget,
+                                    error: undefined,
+                                  }
+                                : r
+                            )
+                          );
+                        }}
+                        disabled={batchGrading || isRowGrading}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Toàn bộ đề" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {LMS_TASK_SCOPE_OPTIONS.map((opt) => (
+                            <SelectItem
+                              key={opt.value || "all"}
+                              value={opt.value || "all"}
+                            >
+                              {opt.label}
                             </SelectItem>
                           ))}
                         </SelectContent>

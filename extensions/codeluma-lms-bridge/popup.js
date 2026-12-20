@@ -15,19 +15,33 @@ function render(queue, hwQueue) {
   const hasHw =
     hwQueue && Array.isArray(hwQueue.results) && hwQueue.results.length > 0;
 
+  const verEl = document.getElementById("ext-version");
+  if (verEl) {
+    const v = chrome?.runtime?.getManifest?.()?.version || "";
+    verEl.textContent = v ? `v${v}` : "";
+    verEl.style.display = v ? "inline-block" : "none";
+  }
+
   if (!hasReviews && !hasHw) {
     root.innerHTML = `
-      <div class="empty">
-        Chưa có dữ liệu tạm nào trong hàng đợi.<br />
-        • <strong>Chấm bài tập:</strong> Mở tab <em>Submission</em> trên LMS để chấm 1-click hoặc gom hàng loạt.<br />
-        • <strong>Nhận xét buổi học:</strong> Bấm <strong>🚀 Gửi cả lớp sang LMS</strong> trên CodeLuma.
+      <div class="empty-card">
+        <div class="empty-status">Hàng đợi trống</div>
+        <ul class="guide-list">
+          <li><strong>Chấm bài:</strong> Mở tab <em>Submission</em> trên LMS</li>
+          <li><strong>Nhận xét:</strong> Bấm <em>Gửi cả lớp</em> từ CodeLuma</li>
+          <li><strong>Lớp học:</strong> Kéo <em>Dạy thay / Tạo lớp</em> trên LMS</li>
+        </ul>
       </div>
       <div class="actions">
         <button id="open-lms" class="btn-primary">Mở MindX LMS</button>
+        <button id="open-codeluma" class="btn-outline" style="flex: 0 0 auto; padding: 0 10px;">CodeLuma ↗</button>
       </div>
     `;
     document.getElementById("open-lms")?.addEventListener("click", () => {
       chrome.tabs.create({ url: "https://lms.mindx.edu.vn/admin/classes?tab=0" });
+    });
+    document.getElementById("open-codeluma")?.addEventListener("click", () => {
+      chrome.tabs.create({ url: "https://codeluma.vercel.app/teacher/assignments" });
     });
     return;
   }
@@ -43,8 +57,7 @@ function render(queue, hwQueue) {
     const hwMeta = document.createElement("div");
     hwMeta.className = "meta";
     hwMeta.innerHTML = `
-      <strong>⚡ Chấm bài tập · ${hwQueue.classCode || "MindX LMS"}</strong><br />
-      Đã điền điểm: <strong>${hwFilledCount}/${hwQueue.results.length}</strong> bài nộp
+      <strong>⚡ Bài tập · ${hwQueue.classCode || "LMS"}</strong> · Đã điền <strong>${hwFilledCount}/${hwQueue.results.length}</strong>
     `;
     root.appendChild(hwMeta);
 
@@ -75,7 +88,7 @@ function render(queue, hwQueue) {
     hwClearBtn.className = "btn-outline";
     hwClearBtn.style.width = "100%";
     hwClearBtn.style.marginBottom = "10px";
-    hwClearBtn.textContent = "Xóa tạm điểm chấm bài";
+    hwClearBtn.textContent = "Xóa tạm điểm";
     hwClearBtn.addEventListener("click", () => {
       chrome.runtime.sendMessage({ type: "CODELUMA_CLEAR_HW_RESULTS" }, () => {
         render(queue, null);
@@ -93,9 +106,7 @@ function render(queue, hwQueue) {
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.innerHTML = `
-      <strong>📝 Nhận xét · ${queue.classCode || "Lớp học"}</strong>
-      ${queue.sessionNumber ? `— Buổi ${queue.sessionNumber}` : ""}<br />
-      Đã điền: <strong>${filledCount}/${queue.students.length}</strong> học viên
+      <strong>📝 Nhận xét · ${queue.classCode || "Lớp"}</strong>${queue.sessionNumber ? ` (B${queue.sessionNumber})` : ""} · <strong>${filledCount}/${queue.students.length}</strong>
     `;
 
     const ul = document.createElement("ul");
@@ -139,7 +150,7 @@ function render(queue, hwQueue) {
   if (hasReviews) {
     const clearBtn = document.createElement("button");
     clearBtn.className = "btn-outline";
-    clearBtn.textContent = "Xóa hàng đợi NX";
+    clearBtn.textContent = "Xóa tạm NX";
     clearBtn.addEventListener("click", () => {
       chrome.runtime.sendMessage({ type: "CODELUMA_CLEAR_QUEUE" }, () => {
         render(null, hwQueue);

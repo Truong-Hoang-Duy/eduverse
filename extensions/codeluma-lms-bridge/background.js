@@ -1,5 +1,5 @@
 /**
- * Service Worker cho CodeLuma -> MindX LMS Bridge (Manifest V3 v1.4.3).
+ * Service Worker cho CodeLuma -> MindX LMS Bridge (Manifest V3 v1.4.4).
  *
  * Nguyên tắc an toàn & Zero-DB:
  * - Hàng đợi nhận xét buổi học và điểm chấm bài tập chỉ lưu tạm trong chrome.storage,

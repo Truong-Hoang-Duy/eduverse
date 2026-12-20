@@ -305,6 +305,11 @@ class GradeSubmissionRequest(AiRequest):
     # Buổi 5/9/14 có cả lý thuyết lẫn thực hành. Mặc định "practice" để mọi lời
     # gọi cũ giữ nguyên hành vi.
     mode: GradingMode = "practice"
+    # Khi file đề PDF gồm nhiều câu/bài tập nhưng hệ thống LMS tách thành từng ô
+    # nộp bài riêng ("Practice task 1", "Practice task 2"...), chỉ định rõ số thứ
+    # tự câu/bài cần chấm (VD "1", "2") để AI chấm thang 100 trọn vẹn trên câu đó
+    # và không báo thiếu các câu còn lại. Mặc định None = chấm toàn bộ đề.
+    target_task: str | None = None
 
 
 class QuizAnswer(BaseModel):
