@@ -56,6 +56,7 @@ export async function middleware(request: NextRequest) {
   const isPublicCheckpoint =
     path === "/checkpoints" ||
     path === "/checkpoint" ||
+    path === "/api/ai-warmup" ||
     path.startsWith("/checkpoints/") ||
     path.startsWith("/checkpoint/") ||
     path.startsWith("/api/checkpoints/") ||

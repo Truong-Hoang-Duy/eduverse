@@ -2970,10 +2970,34 @@
   }
 
   let catalogWarmRequested = false;
+  let lastAiWarmAt = 0;
+
+  function isInvalidatedContextError(msg) {
+    const text = String(msg || "");
+    return (
+      text.includes("Extension context invalidated") ||
+      text.includes("context invalidated") ||
+      !chrome?.runtime?.id
+    );
+  }
 
   /** Gắn thanh công cụ Chấm bài AI ngay đầu popup "Mark Submission" trên MindX LMS. */
   function attachMarkSubmissionToolbar(dialog) {
     if (!dialog || hwBatchHarvestInProgress) return;
+
+    // Đánh thức ngầm AI Service trên Render ngay khi GV vừa mở popup trên LMS (tối đa 1 lần / 8 phút)
+    if (Date.now() - lastAiWarmAt > 8 * 60 * 1000) {
+      lastAiWarmAt = Date.now();
+      try {
+        if (chrome?.runtime?.id) {
+          chrome.runtime.sendMessage({ type: "CODELUMA_WARM_AI" }, () => {
+            void chrome.runtime.lastError;
+          });
+        }
+      } catch {
+        // Bỏ qua nếu vừa Reload tiện ích chưa F5 trang LMS
+      }
+    }
 
     // Nếu danh mục đề bài chưa đồng bộ sang Extension -> tự đánh thức tab CodeLuma ngầm 1 lần để nạp sẵn dropdown
     if (
@@ -2983,15 +3007,24 @@
         assignmentCatalog.assignments.length === 0)
     ) {
       catalogWarmRequested = true;
-      chrome.runtime.sendMessage(
-        { type: "CODELUMA_GET_CATALOG", autoWarm: true },
-        (res) => {
-          if (!chrome.runtime.lastError && res?.catalog?.assignments?.length) {
-            assignmentCatalog = res.catalog;
-            scanPage();
-          }
+      try {
+        if (chrome?.runtime?.id) {
+          chrome.runtime.sendMessage(
+            { type: "CODELUMA_GET_CATALOG", autoWarm: true },
+            (res) => {
+              if (
+                !chrome.runtime.lastError &&
+                res?.catalog?.assignments?.length
+              ) {
+                assignmentCatalog = res.catalog;
+                scanPage();
+              }
+            }
+          );
         }
-      );
+      } catch {
+        // Bỏ qua nếu context invalidated
+      }
     }
 
     const rawTitle = readDialogTitleSync(dialog);
@@ -3061,7 +3094,13 @@
 
     const badge = document.createElement("span");
     const shortCode = extractShortClassCodeForHw(effectiveClassCode) || effectiveClassCode;
-    badge.textContent = `🚀 CodeLuma${shortCode ? ` · ${shortCode}` : ""}${meta.sessionNumber ? ` · Buổi ${meta.sessionNumber}` : ""}`;
+    let extVersion = "";
+    try {
+      extVersion = chrome?.runtime?.getManifest?.()?.version || "";
+    } catch {
+      extVersion = "";
+    }
+    badge.textContent = `🚀 CodeLuma${extVersion ? ` v${extVersion}` : ""}${shortCode ? ` · ${shortCode}` : ""}${meta.sessionNumber ? ` · Buổi ${meta.sessionNumber}` : ""}`;
     Object.assign(badge.style, {
       background: queuedMatch ? "#059669" : "#4f46e5",
       color: "#ffffff",
@@ -3297,31 +3336,57 @@
         const namesLabel = fetched.files.map((f) => f.name).join(", ");
         statusLine.textContent = `⏳ (2/2) AI CodeLuma đang giải nén & chấm (${namesLabel})...`;
 
+        if (!chrome?.runtime?.id) {
+          statusLine.textContent =
+            "✕ Tiện ích vừa được cập nhật — bạn hãy bấm F5 tải lại trang MindX LMS này rồi bấm Chấm AI lại nhé!";
+          statusLine.style.color = "#dc2626";
+          return;
+        }
+
         const gradeRes = await new Promise((resolve) => {
-          chrome.runtime.sendMessage(
-            {
-              type: "CODELUMA_GRADE_SINGLE_HOMEWORK",
-              payload: {
-                assignmentId: assignmentSelect.value || "",
-                mode,
-                files: fetched.files,
-                autoMatch: {
-                  classCode: fetched.meta.classCode,
-                  courseName: fetched.meta.courseName,
-                  courseShortName: fetched.meta.courseShortName,
-                  sessionNumber: fetched.meta.sessionNumber,
+          try {
+            chrome.runtime.sendMessage(
+              {
+                type: "CODELUMA_GRADE_SINGLE_HOMEWORK",
+                payload: {
+                  assignmentId: assignmentSelect.value || "",
+                  mode,
+                  files: fetched.files,
+                  autoMatch: {
+                    classCode: fetched.meta.classCode,
+                    courseName: fetched.meta.courseName,
+                    courseShortName: fetched.meta.courseShortName,
+                    sessionNumber: fetched.meta.sessionNumber,
+                  },
                 },
               },
-            },
-            (res) => {
-              const runtimeErr = chrome.runtime.lastError?.message;
-              if (runtimeErr) {
-                resolve({ ok: false, error: runtimeErr });
-                return;
+              (res) => {
+                const runtimeErr = chrome.runtime.lastError?.message;
+                if (runtimeErr) {
+                  if (isInvalidatedContextError(runtimeErr)) {
+                    resolve({
+                      ok: false,
+                      error:
+                        "Tiện ích vừa được Reload — hãy bấm F5 tải lại trang MindX LMS này rồi bấm Chấm AI lại.",
+                    });
+                    return;
+                  }
+                  resolve({ ok: false, error: runtimeErr });
+                  return;
+                }
+                resolve(res || { ok: false, error: "Không nhận được phản hồi." });
               }
-              resolve(res || { ok: false, error: "Không nhận được phản hồi." });
-            }
-          );
+            );
+          } catch (sendErr) {
+            const rawMsg =
+              sendErr instanceof Error ? sendErr.message : String(sendErr);
+            resolve({
+              ok: false,
+              error: isInvalidatedContextError(rawMsg)
+                ? "Tiện ích vừa được Reload — hãy bấm F5 tải lại trang MindX LMS này rồi bấm Chấm AI lại."
+                : rawMsg,
+            });
+          }
         });
 
         // Xóa ngay tham chiếu buffer base64 trong RAM sau khi chấm
@@ -3367,7 +3432,10 @@
           statusLine.style.color = "#059669";
         }
       } catch (err) {
-        statusLine.textContent = `✕ Lỗi: ${err instanceof Error ? err.message : String(err)}`;
+        const rawErr = err instanceof Error ? err.message : String(err);
+        statusLine.textContent = isInvalidatedContextError(rawErr)
+          ? "✕ Tiện ích vừa được cập nhật — bạn hãy bấm F5 tải lại trang MindX LMS này rồi bấm Chấm AI lại nhé!"
+          : `✕ Lỗi: ${rawErr}`;
         statusLine.style.color = "#dc2626";
       } finally {
         hwGradeInProgress = false;

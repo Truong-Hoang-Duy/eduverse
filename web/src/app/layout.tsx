@@ -60,6 +60,54 @@ try {
 } catch (e) {}
 `;
 
+// Gỡ nghẽn React 19 Streaming Suspense ($RC/$RV dùng requestAnimationFrame) khi Chrome Extension
+// mở tab ngầm /teacher/assignments?lms_worker=1 (active: false -> visibilityState === 'hidden'),
+// giúp kể cả Extension v1.4.0/v1.4.1 chưa kịp Reload trên máy GV vẫn hydrate worker tức thì.
+// Tự ngắt sau 1.5s kể từ khi worker báo ready (0% CPU nền, không ảnh hưởng /room-3d).
+const HIDDEN_WORKER_RAF_SCRIPT = `
+try {
+  if (!window.__codelumaHiddenWorkerUnblockInstalled && typeof window.requestAnimationFrame === 'function' && typeof window.cancelAnimationFrame === 'function') {
+    window.__codelumaHiddenWorkerUnblockInstalled = true;
+    var _nRAF = window.requestAnimationFrame.bind(window);
+    var _nCAF = window.cancelAnimationFrame.bind(window);
+    var _timers = new Map();
+    var _readyAt = 0;
+    var _needFallback = function () {
+      if (document.visibilityState !== 'hidden') return false;
+      var p = String(location.pathname || '');
+      if (p.indexOf('/teacher/assignments') !== 0 && String(location.search || '').indexOf('lms_worker=1') === -1) return false;
+      if (document.documentElement.dataset.codelumaGradingWorker !== 'ready') { _readyAt = 0; return true; }
+      if (!_readyAt) _readyAt = Date.now();
+      return Date.now() - _readyAt < 1500;
+    };
+    window.requestAnimationFrame = function (cb) {
+      if (typeof cb !== 'function' || !_needFallback()) return _nRAF(cb);
+      var done = false, rid = 0;
+      var tid = window.setTimeout(function () {
+        if (done) return;
+        done = true;
+        if (rid) { _timers.delete(rid); try { _nCAF(rid); } catch (e) {} }
+        cb(performance.now());
+      }, 16);
+      rid = _nRAF(function (ts) {
+        if (done) return;
+        done = true;
+        _timers.delete(rid);
+        window.clearTimeout(tid);
+        cb(ts);
+      });
+      _timers.set(rid, tid);
+      return rid;
+    };
+    window.cancelAnimationFrame = function (h) {
+      var tid = _timers.get(h);
+      if (tid !== undefined) { _timers.delete(h); window.clearTimeout(tid); }
+      return _nCAF(h);
+    };
+  }
+} catch (e) {}
+`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -75,6 +123,7 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: HIDDEN_WORKER_RAF_SCRIPT }} />
       </head>
       <body className="font-sans antialiased">
         {children}

@@ -167,7 +167,10 @@ export function LmsHomeworkQueuePanel({
     new Map()
   );
   const cancelBatchRef = useRef(false);
-  const activeBatchIdRef = useRef("");
+  /** Batch ID đã thực sự nạp đủ bytes file vào `ramFilesByKeyRef` của trang hiện tại. */
+  const ingestedRamBatchIdRef = useRef("");
+  /** Batch ID mới chỉ khôi phục tạm phần khung metadata từ localStorage (chưa có bytes file). */
+  const restoredDraftBatchIdRef = useRef("");
 
   const [batchId, setBatchId] = useState("");
   const [classCode, setClassCode] = useState("");
@@ -225,10 +228,21 @@ export function LmsHomeworkQueuePanel({
       if (!batch || !Array.isArray(batch.items) || batch.items.length === 0) {
         return;
       }
-      if (activeBatchIdRef.current === batch.batchId) {
+      if (
+        ingestedRamBatchIdRef.current === batch.batchId &&
+        ramFilesByKeyRef.current.size > 0
+      ) {
         return;
       }
-      activeBatchIdRef.current = batch.batchId;
+
+      // Nếu người dùng vừa F5 trang khi đang chấm dở cùng batchId, giữ lại điểm/nhận xét đã chấm
+      const existingDraft = readLmsBatchDraftFromLocalStorage();
+      const prevRowsByKey = new Map<string, LmsHomeworkLocalDraftRow>();
+      if (existingDraft && existingDraft.batchId === batch.batchId) {
+        for (const r of existingDraft.rows) {
+          prevRowsByKey.set(r.key, r);
+        }
+      }
 
       const nextRamMap = new Map<string, LmsHomeworkFetchedFile[]>();
       const nextRows: LmsHomeworkLocalDraftRow[] = batch.items.map((item) => {
@@ -254,6 +268,17 @@ export function LmsHomeworkQueuePanel({
                 cleanSubmissionAttachmentName(a.name)
               );
 
+        const prevRow = prevRowsByKey.get(item.key);
+        if (prevRow && prevRow.status === "graded" && prevRow.score !== null) {
+          return {
+            ...prevRow,
+            attachmentNames,
+            courseId: prevRow.courseId || matched.courseId,
+            assignmentId: prevRow.assignmentId || matched.assignmentId,
+            error: undefined,
+          };
+        }
+
         return {
           key: item.key,
           studentLessonKey: item.studentLessonKey,
@@ -267,8 +292,8 @@ export function LmsHomeworkQueuePanel({
           taskTitle: item.taskTitle,
           submittedLate: item.submittedLate,
           attachmentNames,
-          courseId: matched.courseId,
-          assignmentId: matched.assignmentId,
+          courseId: prevRow?.courseId || matched.courseId,
+          assignmentId: prevRow?.assignmentId || matched.assignmentId,
           status: item.fetchError
             ? "error"
             : hasFiles
@@ -281,14 +306,23 @@ export function LmsHomeworkQueuePanel({
       });
 
       ramFilesByKeyRef.current = nextRamMap;
-      // Xóa ngay gói bytes file trong bộ nhớ Extension sau khi đã chuyển sang RAM của trang
-      clearLmsHomeworkIncomingBatch();
+      ingestedRamBatchIdRef.current = batch.batchId;
+      restoredDraftBatchIdRef.current = batch.batchId;
+      // Giữ nguyên gói bài tạm trong bộ nhớ phiên (chrome.storage.session) của Extension
+      // để chống mất file khi tab chuyển URL hoặc người dùng bấm F5; chỉ xóa khi bấm Đẩy sang LMS hoặc Xóa tạm.
 
+      const restoredMode =
+        existingDraft && existingDraft.batchId === batch.batchId
+          ? existingDraft.mode
+          : "practice";
+      setGradeQuiz(restoredMode === "quiz" || restoredMode === "both");
+      setGradePractice(restoredMode === "practice" || restoredMode === "both");
       setBatchId(batch.batchId);
       setClassCode(batch.classCode);
       setRows(nextRows);
+      rowsRef.current = nextRows;
       setBannerMessage(null);
-      persistDraft(nextRows, batch.batchId, batch.classCode, "practice");
+      persistDraft(nextRows, batch.batchId, batch.classCode, restoredMode);
     },
     [assignments, courses, persistDraft]
   );
@@ -305,23 +339,30 @@ export function LmsHomeworkQueuePanel({
     };
   }, [courses, assignments]);
 
-  // 2. Nạp gói bài nộp hàng loạt từ Extension (hoặc khôi phục nháp điểm nhẹ từ localStorage nếu F5)
+  // 2. Nạp gói bài nộp hàng loạt từ Extension (hoặc khôi phục nháp điểm nhẹ từ localStorage nếu đã đóng trình duyệt)
   useEffect(() => {
-    let cancelled = false;
+    // Tab worker nền (?lms_worker=1) chỉ phục vụ chấm lẻ 1-Click, tuyệt đối không đụng vào hàng đợi batch
+    if (
+      typeof window !== "undefined" &&
+      window.location.search.includes("lms_worker=1")
+    ) {
+      return;
+    }
 
-    async function checkIncomingFromBridge() {
-      const res = await readLmsHomeworkBatchFromBridge();
-      if (cancelled) return;
-      if (res.ok && res.batch && res.batch.items.length > 0) {
-        ingestIncomingBatch(res.batch);
+    let cancelled = false;
+    let draftFallbackTimer: number | null = null;
+
+    function restoreMetadataOnlyDraftIfNeeded() {
+      if (
+        cancelled ||
+        ingestedRamBatchIdRef.current ||
+        restoredDraftBatchIdRef.current
+      ) {
         return;
       }
-
-      // Chỉ khôi phục từ localStorage khi chưa có hàng đợi đang mở trên RAM
-      if (activeBatchIdRef.current) return;
       const savedDraft = readLmsBatchDraftFromLocalStorage();
       if (savedDraft && savedDraft.rows.length > 0) {
-        activeBatchIdRef.current = savedDraft.batchId;
+        restoredDraftBatchIdRef.current = savedDraft.batchId;
         setBatchId(savedDraft.batchId);
         setClassCode(savedDraft.classCode);
         setGradeQuiz(
@@ -330,19 +371,48 @@ export function LmsHomeworkQueuePanel({
         setGradePractice(
           savedDraft.mode === "practice" || savedDraft.mode === "both"
         );
-        setRows(
-          savedDraft.rows.map((r) =>
+        const fallbackRows: LmsHomeworkLocalDraftRow[] = savedDraft.rows.map(
+          (r) =>
             r.status === "graded"
               ? r
               : {
                   ...r,
                   status: "pending_files",
                   error:
-                    "Trang vừa tải lại nên file tạm trong RAM đã được dọn — bạn vẫn có thể đẩy các bài đã chấm sang LMS, nhập điểm tay, hoặc gom lại từ LMS.",
+                    "Phiên trình duyệt trước đã kết thúc nên file tạm trong RAM đã được dọn — bạn vẫn có thể đẩy các bài đã chấm sang LMS, nhập điểm tay, hoặc bấm Mở trên CodeLuma lại từ LMS.",
                 }
-          )
         );
+        setRows(fallbackRows);
+        rowsRef.current = fallbackRows;
       }
+    }
+
+    async function checkIncomingFromBridge() {
+      const res = await readLmsHomeworkBatchFromBridge();
+      if (cancelled) return;
+      if (res.ok && res.batch && res.batch.items.length > 0) {
+        if (draftFallbackTimer !== null) {
+          window.clearTimeout(draftFallbackTimer);
+          draftFallbackTimer = null;
+        }
+        ingestIncomingBatch(res.batch);
+        return;
+      }
+
+      if (ingestedRamBatchIdRef.current) return;
+
+      // Nếu content script của Extension chưa kịp nạp xong ở document_idle, chờ 450ms trước khi rơi về nháp localStorage
+      if (!res.installed) {
+        if (draftFallbackTimer === null) {
+          draftFallbackTimer = window.setTimeout(() => {
+            draftFallbackTimer = null;
+            restoreMetadataOnlyDraftIfNeeded();
+          }, 450);
+        }
+        return;
+      }
+
+      restoreMetadataOnlyDraftIfNeeded();
     }
 
     void checkIncomingFromBridge();
@@ -351,12 +421,23 @@ export function LmsHomeworkQueuePanel({
       void checkIncomingFromBridge();
     };
     window.addEventListener("codeluma-lms-bridge-ready", onBridgeReadyOrFocus);
+    window.addEventListener(
+      "codeluma-lms-hw-batch-available",
+      onBridgeReadyOrFocus
+    );
     window.addEventListener("focus", onBridgeReadyOrFocus);
 
     return () => {
       cancelled = true;
+      if (draftFallbackTimer !== null) {
+        window.clearTimeout(draftFallbackTimer);
+      }
       window.removeEventListener(
         "codeluma-lms-bridge-ready",
+        onBridgeReadyOrFocus
+      );
+      window.removeEventListener(
+        "codeluma-lms-hw-batch-available",
         onBridgeReadyOrFocus
       );
       window.removeEventListener("focus", onBridgeReadyOrFocus);
@@ -671,11 +752,13 @@ export function LmsHomeworkQueuePanel({
   function handleClearAll() {
     cancelBatchRef.current = true;
     ramFilesByKeyRef.current.clear();
-    activeBatchIdRef.current = "";
+    ingestedRamBatchIdRef.current = "";
+    restoredDraftBatchIdRef.current = "";
     clearLmsBatchDraftFromLocalStorage();
     clearLmsHomeworkIncomingBatch();
     clearLmsHomeworkResultsFromBridge();
     setRows([]);
+    rowsRef.current = [];
     setBatchId("");
     setClassCode("");
     setProgressInfo(null);
@@ -683,6 +766,12 @@ export function LmsHomeworkQueuePanel({
 
   function handleRemoveRow(rowKey: string) {
     ramFilesByKeyRef.current.delete(rowKey);
+    const remainingCount = rowsRef.current.filter((r) => r.key !== rowKey).length;
+    if (remainingCount === 0) {
+      ingestedRamBatchIdRef.current = "";
+      restoredDraftBatchIdRef.current = "";
+      clearLmsHomeworkIncomingBatch();
+    }
     updateRows((prev) => prev.filter((r) => r.key !== rowKey));
   }
 
@@ -736,10 +825,12 @@ export function LmsHomeworkQueuePanel({
 
       // Đẩy xong -> XÓA SẠCH hoàn toàn dữ liệu tạm trên CodeLuma (cả RAM lẫn localStorage)
       ramFilesByKeyRef.current.clear();
-      activeBatchIdRef.current = "";
+      ingestedRamBatchIdRef.current = "";
+      restoredDraftBatchIdRef.current = "";
       clearLmsBatchDraftFromLocalStorage();
       clearLmsHomeworkIncomingBatch();
       setRows([]);
+      rowsRef.current = [];
       setBatchId("");
       setClassCode("");
       setBannerMessage({
