@@ -1007,4 +1007,167 @@ describe("codeluma-worker-unblock.js & background.js v1.4.2 worker resilience", 
     expect(gradeResponse.score).toBe(92);
     expect(createdTabsCount).toBe(0);
   });
+
+  it("should notify an already-ready /teacher/assignments tab without forcing URL reload and retain batch in RAM across reads until explicit clear", async () => {
+    const bgCode = fs.readFileSync(backgroundScriptPath, "utf-8");
+
+    let messageListener:
+      | ((
+          msg: Record<string, unknown>,
+          sender: Record<string, unknown>,
+          sendResponse: (res: unknown) => void
+        ) => boolean)
+      | null = null;
+
+    const tabsState = [
+      // Tab worker nền (phải bị bỏ qua khi chuyển sang giao diện người dùng)
+      {
+        id: 30,
+        url: "https://codeluma.vercel.app/teacher/assignments?lms_worker=1",
+        status: "complete",
+        active: false,
+        windowId: 1,
+      },
+      // Tab giao diện chính /teacher/assignments đang mở sẵn
+      {
+        id: 31,
+        url: "https://codeluma.vercel.app/teacher/assignments",
+        status: "complete",
+        active: false,
+        windowId: 1,
+      },
+    ];
+
+    const tabUpdates: Array<{
+      id: number;
+      patch: { active?: boolean; url?: string };
+    }> = [];
+    const sentMessages: Array<{ tabId: number; type: string }> = [];
+
+    const mockChrome = {
+      runtime: {
+        lastError: null as { message: string } | null,
+        onMessage: {
+          addListener: (fn: typeof messageListener) => {
+            messageListener = fn;
+          },
+        },
+      },
+      storage: {
+        local: {
+          get: async () => ({}),
+          set: async () => {},
+          remove: async () => {},
+        },
+        session: {
+          get: async () => ({}),
+          set: async () => {},
+          remove: async () => {},
+        },
+      },
+      windows: { update: async () => {} },
+      tabs: {
+        query: async () => [...tabsState],
+        get: async (id: number) => tabsState.find((t) => t.id === id) ?? null,
+        create: async () => {
+          throw new Error("Should not create extra tab");
+        },
+        reload: async () => {},
+        update: async (id: number, patch: { active?: boolean; url?: string }) => {
+          tabUpdates.push({ id, patch });
+          const found = tabsState.find((t) => t.id === id);
+          if (found && patch.active !== undefined) found.active = patch.active;
+          return found;
+        },
+        sendMessage: (
+          tabId: number,
+          msg: { type: string },
+          cb: (res?: unknown) => void
+        ) => {
+          sentMessages.push({ tabId, type: msg.type });
+          if (msg.type === "CODELUMA_PING_WORKER") {
+            cb({
+              ok: true,
+              bridgeAlive: true,
+              ready: true,
+              pathname: "/teacher/assignments",
+              version: "1.4.3",
+            });
+            return;
+          }
+          cb({ ok: true });
+        },
+      },
+    };
+
+    vm.runInNewContext(bgCode, {
+      chrome: mockChrome,
+      URL,
+      AbortController,
+      TextDecoder,
+      Uint8Array,
+      Set,
+      Map,
+      Date,
+      Promise,
+      Error,
+      setTimeout,
+      clearTimeout,
+      btoa: (s: string) => Buffer.from(s, "binary").toString("base64"),
+      fetch: async () => ({ ok: true, status: 200 }),
+    });
+
+    const exportRes = await new Promise<Record<string, unknown>>((resolve) => {
+      messageListener!(
+        {
+          type: "CODELUMA_EXPORT_HW_BATCH",
+          payload: {
+            classCode: "BH-C4K-PTB36-ONL-HB",
+            items: [
+              {
+                key: "ptb36|s1|tue",
+                studentName: "Nguyễn Đình Minh Tuệ",
+                fetchedFiles: [
+                  {
+                    name: "baitapbuoi1.py",
+                    mimeType: "text/x-python",
+                    contentB64: "cHJpbnQoMSk=",
+                    size: 8,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        { tab: { id: 5, url: "https://lms.mindx.edu.vn/admin/classes" } },
+        (res) => resolve(res as Record<string, unknown>)
+      );
+    });
+
+    expect(exportRes.ok).toBe(true);
+    // Phải chọn đúng tab 31 (không chọn tab worker 30), chỉ active:true chứ KHÔNG ép đổi url gây reload mất RAM
+    expect(tabUpdates).toEqual([{ id: 31, patch: { active: true } }]);
+    expect(sentMessages).toContainEqual({
+      tabId: 31,
+      type: "CODELUMA_NOTIFY_NEW_HW_BATCH",
+    });
+
+    // Đọc nhiều lần (VD khi chuyển URL hoặc F5) vẫn còn nguyên bytes file cho tới khi gọi CLEAR
+    const read1 = await new Promise<{ batch: { items: unknown[] } | null }>(
+      (resolve) => {
+        messageListener!({ type: "CODELUMA_GET_HW_BATCH" }, {}, (r) =>
+          resolve(r as { batch: { items: unknown[] } | null })
+        );
+      }
+    );
+    const read2 = await new Promise<{ batch: { items: unknown[] } | null }>(
+      (resolve) => {
+        messageListener!({ type: "CODELUMA_GET_HW_BATCH" }, {}, (r) =>
+          resolve(r as { batch: { items: unknown[] } | null })
+        );
+      }
+    );
+    expect(read1.batch?.items).toHaveLength(1);
+    expect(read2.batch?.items).toHaveLength(1);
+  });
 });

@@ -1,5 +1,5 @@
 /**
- * Service Worker cho CodeLuma -> MindX LMS Bridge (Manifest V3 v1.4.2).
+ * Service Worker cho CodeLuma -> MindX LMS Bridge (Manifest V3 v1.4.3).
  *
  * Nguyên tắc an toàn & Zero-DB:
  * - Hàng đợi nhận xét buổi học và điểm chấm bài tập chỉ lưu tạm trong chrome.storage,
@@ -484,9 +484,44 @@ async function saveCatalogData(catalog) {
   return saved;
 }
 
+async function withServiceWorkerKeepAlive(taskFn) {
+  let active = true;
+  let timerId = null;
+
+  function scheduleHeartbeat() {
+    if (!active) return;
+    timerId = setTimeout(() => {
+      if (!active) return;
+      try {
+        if (chrome?.runtime?.getPlatformInfo) {
+          chrome.runtime.getPlatformInfo(() => {
+            void chrome.runtime?.lastError;
+          });
+        } else if (chrome?.storage?.local) {
+          void chrome.storage.local.get("_codeluma_ka").catch?.(() => {});
+        }
+      } catch {
+        // Bỏ qua
+      }
+      scheduleHeartbeat();
+    }, 10000);
+  }
+
+  scheduleHeartbeat();
+  try {
+    return await taskFn();
+  } finally {
+    active = false;
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+}
+
 async function ensureCodeLumaGradingWorkerTabInner({
   preferredOrigin = "",
   callerTabId = null,
+  requireDomWorker = false,
 } = {}) {
   const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
   const origin =
@@ -496,11 +531,13 @@ async function ensureCodeLumaGradingWorkerTabInner({
     (t) => t.id != null && String(t.url || "").startsWith(origin)
   );
 
-  // 1. Ưu tiên tab đang mở đúng /teacher/assignments và đã mount worker sẵn sàng
+  // 1. Ưu tiên tab đang mở đúng /teacher/assignments và đã sẵn sàng
   for (const tab of originTabs) {
     if (tab.id != null && isExactDailyAssignmentsUrl(tab.url)) {
       const st = await pingTabWorkerStatus(tab.id);
-      if (st.ready) return tab.id;
+      if (st.ready || (!requireDomWorker && st.bridgeAlive)) {
+        return tab.id;
+      }
     }
   }
 
@@ -554,7 +591,12 @@ async function ensureCodeLumaGradingWorkerTabInner({
     }
 
     lastPing = await pingTabWorkerStatus(tabId);
-    if (lastPing.ready) {
+    if (
+      lastPing.ready ||
+      (!requireDomWorker &&
+        lastPing.bridgeAlive &&
+        currentTab.status === "complete")
+    ) {
       return tabId;
     }
 
@@ -702,8 +744,17 @@ async function executeSingleHomeworkGrade(payload, callerTabId = null) {
   const workerTabId = await ensureCodeLumaGradingWorkerTab({
     preferredOrigin: origin,
     callerTabId,
+    requireDomWorker: false,
   });
-  const res = await sendGradeExecToWorkerTab(workerTabId, payload, false);
+  let res = await sendGradeExecToWorkerTab(workerTabId, payload, false);
+  if (res && res.fallbackNeeded) {
+    const domWorkerTabId = await ensureCodeLumaGradingWorkerTab({
+      preferredOrigin: origin,
+      callerTabId,
+      requireDomWorker: true,
+    });
+    res = await sendGradeExecToWorkerTab(domWorkerTabId, payload, true);
+  }
   if (res && res.catalog) {
     await saveCatalogData(res.catalog);
   }
@@ -722,13 +773,46 @@ async function openOrFocusCodeLumaPath(targetPath) {
   const originTabs = tabs.filter(
     (t) => t.id != null && String(t.url || "").startsWith(origin)
   );
-  if (originTabs.length > 0) {
+  const nonWorkerTabs = originTabs.filter(
+    (t) => !String(t.url || "").includes("lms_worker=1")
+  );
+  const pool = nonWorkerTabs.length > 0 ? nonWorkerTabs : originTabs;
+
+  if (pool.length > 0) {
+    const exactDailyTab = pool.find((t) => isExactDailyAssignmentsUrl(t.url));
+    const isHwBatchTarget = String(targetPath || "").startsWith(
+      "/teacher/assignments?lms_batch="
+    );
+
+    // Nếu đang mở sẵn đúng trang /teacher/assignments (không phải tab worker nền) và đã mount sẵn,
+    // chỉ cần focus + bắn sự kiện nạp batch ngay trong RAM (0ms, không reload trang -> không mất RAM).
+    if (
+      isHwBatchTarget &&
+      exactDailyTab &&
+      exactDailyTab.id != null &&
+      !String(exactDailyTab.url || "").includes("lms_worker=1")
+    ) {
+      const st = await pingTabWorkerStatus(exactDailyTab.id);
+      if (st.ready) {
+        await chrome.tabs.update(exactDailyTab.id, { active: true });
+        if (exactDailyTab.windowId != null) {
+          await chrome.windows.update(exactDailyTab.windowId, {
+            focused: true,
+          });
+        }
+        await sendMessageToTabAsync(exactDailyTab.id, {
+          type: "CODELUMA_NOTIFY_NEW_HW_BATCH",
+        });
+        return;
+      }
+    }
+
     const preferred =
-      originTabs.find((t) => isExactDailyAssignmentsUrl(t.url)) ||
-      originTabs.find((t) =>
+      exactDailyTab ||
+      pool.find((t) =>
         String(t.url || "").includes("/teacher/assignments")
       ) ||
-      originTabs[0];
+      pool[0];
     if (preferred.id != null) {
       await chrome.tabs.update(preferred.id, {
         active: true,
@@ -923,6 +1007,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // ---------- 4. Tải file bài nộp vào RAM & Chấm bài tập Mark Submission ----------
+  if (message.type === "CODELUMA_WARM_AI") {
+    (async () => {
+      try {
+        const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
+        const origin = await resolvePreferredCodeLumaOrigin(tabs);
+        await fetch(`${origin}/api/ai-warmup`, {
+          method: "GET",
+          cache: "no-store",
+        }).catch(() => {});
+      } catch {
+        // Bỏ qua lỗi mạng nền
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
   if (message.type === "CODELUMA_FETCH_URL_AS_B64") {
     if (!isTrustedLmsSender(sender)) {
       sendResponse({ ok: false, error: "Nguồn gọi không hợp lệ." });
@@ -952,9 +1053,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     (async () => {
       try {
-        const res = await executeSingleHomeworkGrade(
-          message.payload || {},
-          sender?.tab?.id ?? null
+        const res = await withServiceWorkerKeepAlive(() =>
+          executeSingleHomeworkGrade(
+            message.payload || {},
+            sender?.tab?.id ?? null
+          )
         );
         sendResponse(res);
       } catch (err) {
