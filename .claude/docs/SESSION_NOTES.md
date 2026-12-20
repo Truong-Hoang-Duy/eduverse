@@ -3,6 +3,18 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 🤖 Đổi Model OpenAI Mặc Định Từ `gpt-5.6-luna` Sang `gpt-6-luna` & Dựng Lại `.venv` Local macOS Cho `ai-service` (2026-12-20, bởi: Gemini — nhánh `fix/openai-gpt-6-luna`, đã merge `develop` → `main` deploy production, 0 migration DB, 0 dep mới)
+- **Nguyên nhân không chấm được điểm trên cả local lẫn production khi tài khoản bật `provider = "openai"`:**
+  1. **Trên local:** `ai-service/.venv/bin/python3` trỏ symlink hỏng vào bản `/Users/truonghoangduy/.pyenv/versions/3.12.6/bin/python3` đã bị gỡ khỏi máy nên terminal `ai-service: dev` chết ngay từ lúc chạy (`no such file or directory`); khi `web: dev` (`localhost:3000`) đang mở, Extension tự ưu tiên gọi `localhost:3000` → kẹt ở `localhost:8000` chưa bật. Đã dựng lại `ai-service/.venv` sạch trên Python `3.12.13` và khởi chạy lại `uvicorn --reload --port 8000`.
+  2. **Trên cả local & production (`ai-service`):** log thực tế bắt được `OpenAI API error: Error code: 403 - Project proj_qI8OSoBJ8poBruPVHBSv7RKa does not have access to model gpt-5.6-luna` → `POST /grade-submission 502 Bad Gateway`. Kiểm tra trực tiếp `client.models.list()` + `chat.completions.create(response_format={"type": "json_object"})` trên key OpenAI của user xác nhận Project `proj_qI8OSoBJ8poBruPVHBSv7RKa` hiện **chỉ mở quyền duy nhất model `gpt-6-luna`** (`200 OK`).
+- **Đã sửa (`ai-service/app/config.py`, `ai-service/app/openai_client.py`, `ai-service/tests/test_openai_errors.py`, `web/src/app/profile/api-key-form.tsx`, `web/src/lib/actions/api-key.ts`):**
+  1. Đổi `Settings.openai_model` mặc định từ `"gpt-5.6-luna"` sang **`"gpt-6-luna"`** và đồng bộ toàn bộ nhãn hiển thị trên trang Hồ sơ (`/profile`) + thông báo Server Action.
+  2. Bổ sung xử lý riêng mã lỗi OpenAI **`403`** (API key chưa được cấp quyền dùng model) và **`404`** (model không tồn tại / deprecated) trong `app/openai_client.py` trả thông báo tiếng Việt nêu đích danh tên model (kèm cụm `"API key OpenAI"` để `shouldStopBatchOnError` tự dừng sớm khi chạy hàng loạt), thay vì nuốt chung vào `502 Lỗi khi gọi AI, thử lại sau`.
+- **Kiểm thử:** `ai-service/` pytest **167/167 PASS**; `web/` `pnpm lint` 0 lỗi, `pnpm typecheck` 0 lỗi, `pnpm test` **655/655 PASS** (58 files); smoke-test trực tiếp `POST http://127.0.0.1:8000/grade-submission` với đề PDF thật + `gpt-6-luna` trả `200 OK`.
+
+Cập nhật bởi: Gemini
+
+---
 ## 🩹 Fix Mất File Tạm Trong RAM Khi Bấm "↗ Mở Trên CodeLuma" (`Trang vừa tải lại nên file tạm trong RAM đã được dọn...`) + Nhúng Trực Tiếp Gỡ Nghẽn Tab Nền Trong `<head>` Của Web (2026-12-20, bởi: Gemini — nhánh `fix/lms-batch-ram-hydration`, đã merge `develop` → `main` deploy production, 0 migration DB, 0 dep mới)
 - **Triệu chứng thực tế user báo (2 ảnh chụp `BH-C4K-PTB36-ONL-HB-Lesson 1-Nguyễn Đình Minh Tuệ-Practice task 1`, `baitapbuoi1.py`):** bấm `↗ Mở trên CodeLuma` chuyển sang `https://codeluma.vercel.app/teacher/assignments` nhưng nút `✨ Chấm AI` và `✨ Chấm tất cả (0)` bị khóa mờ kèm dòng đỏ `Trang vừa tải lại nên file tạm trong RAM đã được dọn — bạn vẫn có thể đẩy các bài đã chấm sang LMS, nhập điểm tay, hoặc gom lại từ LMS.`.
 - **Gốc lỗi (2 race condition kết hợp):**

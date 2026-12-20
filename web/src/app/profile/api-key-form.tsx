@@ -83,7 +83,7 @@ export function ApiKeyForm({ info }: { info: ApiKeyInfo }) {
         <CardTitle className="text-base">🔑 Provider AI của bạn</CardTitle>
         <CardDescription>
           Mặc định dùng Gemini — miễn phí, dùng key hệ thống nếu bạn chưa đặt
-          key riêng. Muốn đổi sang OpenAI (gpt-5.6-luna) thì PHẢI tự nhập API
+          key riêng. Muốn đổi sang OpenAI (gpt-6-luna) thì PHẢI tự nhập API
           key riêng của bạn — hệ thống không có key OpenAI dùng chung.
         </CardDescription>
       </CardHeader>
@@ -278,7 +278,7 @@ function OpenAiSection({
   return (
     <section className="space-y-3 rounded-lg border p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">OpenAI (gpt-5.6-luna)</h3>
+        <h3 className="text-sm font-semibold">OpenAI (gpt-6-luna)</h3>
         {active ? (
           <ActiveBadge />
         ) : (
