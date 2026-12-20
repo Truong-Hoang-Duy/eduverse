@@ -24,6 +24,13 @@ def test_classify_url_recognizes_slides_github_drive_demo_and_localhost() -> Non
         "Canva Website",
     )
     assert classify_url(
+        "https://corncard.github.io/sturdy-guacamole-cooffee/coffee_slides.html"
+    ) == ("web_slide", "Web Slide")
+    assert classify_url("https://www.figma.com/slides/abc123/Coffee-Report") == (
+        "slide",
+        "Figma Slides",
+    )
+    assert classify_url(
         "https://github.com/PHUCVO1502/Phan-Tich-Thi-Truong-Bat-Dong-San"
     ) == ("github_repo", "GitHub")
     assert classify_url("https://github.com/PHUCVO1502") == (
@@ -92,7 +99,52 @@ def test_audit_real_case_valid_github_and_demo_but_missing_slide() -> None:
     assert any("GitHub" in s for s in audit.strength_signals)
     assert any("Streamlit" in s for s in audit.strength_signals)
     assert any("6 hình ảnh" in s for s in audit.strength_signals)
-    assert any("Chưa có đường dẫn slide" in i for i in audit.issue_signals)
+    assert any(
+        "slide thuyết trình" in i and "gửi lại cho thầy" in i
+        for i in audit.issue_signals
+    )
+    assert not any("mục " in i or "trên hệ thống" in i for i in audit.issue_signals)
+
+
+def test_audit_creative_web_slide_on_github_pages_is_praised_not_criticized() -> None:
+    coffee_slides = (
+        "https://corncard.github.io/sturdy-guacamole-cooffee/coffee_slides.html"
+    )
+    audit = audit_project_submission(
+        project_name="Phân tích Doanh thu Chuỗi Cửa hàng Cà phê",
+        project_description="Khảo sát 149.116 giao dịch tại 3 chi nhánh ở New York.",
+        project_features=[
+            "Làm sạch dữ liệu giao dịch",
+            "Phân tích khung giờ cao điểm và nhóm sản phẩm chủ lực",
+        ],
+        project_repo_url="https://github.com/corncard/sturdy-guacamole-cooffee",
+        project_extra_notes=coffee_slides,
+        project_image_count=4,
+        session_number=12,
+    )
+
+    assert audit.slide_status == "present"
+    assert audit.slide_platform == "Web Slide"
+    assert audit.issue_signals == []
+    assert any(
+        "trang web trình chiếu trực tuyến" in s and "sáng tạo" in s
+        for s in audit.strength_signals
+    )
+
+    # Kể cả khi học viên dán coffee_slides.html vào ô demo_url và bỏ trống extra_notes
+    audit_in_demo = audit_project_submission(
+        project_name="Phân tích Doanh thu Chuỗi Cửa hàng Cà phê",
+        project_description="Khảo sát 149.116 giao dịch tại 3 chi nhánh ở New York.",
+        project_features=["Làm sạch dữ liệu giao dịch"],
+        project_demo_url=coffee_slides,
+        project_extra_notes=None,
+        project_image_count=2,
+        session_number=12,
+    )
+    assert audit_in_demo.slide_status == "present"
+    assert audit_in_demo.slide_platform == "Web Slide"
+    assert audit_in_demo.demo_status == "valid"
+    assert audit_in_demo.issue_signals == []
 
 
 def test_audit_real_case_canva_slide_with_drive_pasted_in_github_and_demo() -> None:
@@ -114,8 +166,12 @@ def test_audit_real_case_canva_slide_with_drive_pasted_in_github_and_demo() -> N
     assert audit.demo_status == "wrong_drive"
     assert audit.duplicate_repo_demo is True
     assert audit.has_live_web_demo is False
-    assert any("slide thuyết trình đầy đủ (Canva)" in s for s in audit.strength_signals)
-    assert any("Google Drive" in i and "Link GitHub" in i for i in audit.issue_signals)
+    assert any("slide thuyết trình trên Canva" in s for s in audit.strength_signals)
+    # Link GitHub và Link demo không bắt buộc -> dù bỏ trống hay dán link Drive vào cũng KHÔNG chê/nhắc trong issue_signals
+    assert audit.issue_signals == []
+    for msg in [*audit.strength_signals, *audit.issue_signals]:
+        for forbidden in ("mục Link", "mục slide", "ô link", "dán nhầm", "trên hệ thống"):
+            assert forbidden not in msg
 
 
 def test_audit_real_case_canva_slide_but_empty_features() -> None:
@@ -131,8 +187,11 @@ def test_audit_real_case_canva_slide_but_empty_features() -> None:
     assert audit.has_project is True
     assert audit.has_features is False
     assert audit.slide_status == "present"
-    assert any("slide thuyết trình đầy đủ (Canva)" in s for s in audit.strength_signals)
-    assert any("chưa điền danh sách các chức năng chính" in i for i in audit.issue_signals)
+    assert any("slide thuyết trình trên Canva" in s for s in audit.strength_signals)
+    assert any(
+        "tính năng chính" in i and "gửi lại cho thầy" in i
+        for i in audit.issue_signals
+    )
 
 
 def test_audit_misplaced_slide_in_repo_url_and_session_10_missing_slide() -> None:
@@ -146,7 +205,7 @@ def test_audit_misplaced_slide_in_repo_url_and_session_10_missing_slide() -> Non
     assert misplaced.slide_status == "misplaced"
     assert misplaced.slide_misplaced_in == "mục Link GitHub"
     assert any("slide thuyết trình" in s for s in misplaced.strength_signals)
-    assert any("dán nhầm đường dẫn slide" in i for i in misplaced.issue_signals)
+    assert not any("dán nhầm" in i or "mục Link" in i for i in misplaced.issue_signals)
 
     early = audit_project_submission(
         project_name="Dự đoán điểm thi",
@@ -155,7 +214,7 @@ def test_audit_misplaced_slide_in_repo_url_and_session_10_missing_slide() -> Non
         session_number=10,
     )
     assert early.slide_status == "missing"
-    assert not any("Chưa có đường dẫn slide" in i for i in early.issue_signals)
+    assert not any("slide thuyết trình" in i for i in early.issue_signals)
 
 
 def test_build_review_prompt_injects_spck_audit_and_blocks_old_homework_loop() -> None:
@@ -184,8 +243,9 @@ def test_build_review_prompt_injects_spck_audit_and_blocks_old_homework_loop() -
     assert "Những phần em đã thực hiện:" in prompt
     assert "Điểm cần lưu ý & cải thiện:" in prompt
     assert "Hướng thực hiện tiếp theo:" in prompt
-    assert "Đã chuẩn bị slide thuyết trình đầy đủ (Canva)" in prompt
-    assert "dán nhầm cùng một đường dẫn Google Drive" in prompt
+    assert "Đã chuẩn bị đầy đủ nội dung slide thuyết trình trên Canva" in prompt
+    assert "QUY TẮC CẤM NHẮC GIAO DIỆN / Ô NHẬP HỆ THỐNG" in prompt
+    assert "QUY TẮC BỎ QUA LINK GITHUB & LINK DEMO" in prompt
     assert "QUY TẮC CHỐNG LẶP BTVN CŨ" in prompt
     assert "không tự suy diễn em đang làm giao diện web nhập liệu" in prompt
 
@@ -212,6 +272,6 @@ def test_final_presentation_prompt_also_receives_slide_and_link_audit() -> None:
     )
 
     assert "SPCK PLAIN LANGUAGE" in prompt
-    assert "Đã tải và gắn đúng đường dẫn kho mã nguồn GitHub" in prompt
-    assert "Đã triển khai đường dẫn chạy thử sản phẩm trực tuyến (Streamlit)" in prompt
-    assert "Chưa có đường dẫn slide thuyết trình" in prompt
+    assert "Đã chủ động tổng hợp và gửi đầy đủ mã nguồn dự án trên GitHub" in prompt
+    assert "Đã đưa sản phẩm lên chạy thử trực tuyến (Streamlit)" in prompt
+    assert "Phần slide thuyết trình hiện em chưa hoàn thiện và chưa gửi lại cho thầy" in prompt

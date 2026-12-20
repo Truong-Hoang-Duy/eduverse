@@ -428,7 +428,19 @@ SPCK_PLAIN_LANGUAGE_RULE = (
     "  + Xếp hạng tầm quan trọng đặc trưng (permutation_importance) → 'tìm ra và xếp hạng các yếu tố tác động mạnh nhất đến kết quả (khu vực, diện tích, mức độ quan tâm...)'.\n"
     "  + Triển khai Streamlit / Vercel / GitHub Pages / Scratch / itch.io → 'đưa sản phẩm lên trang web dùng thử trực tuyến' hoặc 'hoàn thiện bản chạy thử của trò chơi/ứng dụng'.\n"
     "  + Trực quan hóa bằng nhiều biểu đồ → 'xây dựng hệ thống biểu đồ trực quan giúp so sánh xu hướng và quan sát dữ liệu dễ hiểu hơn'.\n"
-    "  + Chuẩn bị slide trên Canva / Google Slides → 'đã chuẩn bị slide thuyết trình đầy đủ trên Canva (hoặc Google Slides)'.\n"
+    "  + Chuẩn bị slide trên Canva / Google Slides / PowerPoint → 'đã chuẩn bị đầy đủ nội dung slide thuyết trình phục vụ buổi báo cáo'.\n"
+    "  + Tự thiết kế website trình chiếu trực tuyến thay cho slide truyền thống (VD trang HTML slides trên GitHub Pages / Vercel...) → ghi nhận và khen tinh thần sáng tạo 'chủ động tự xây dựng trang web trình chiếu trực tuyến để giới thiệu dự án thay cho cách làm slide quen thuộc, giúp phần trình bày trực quan và sinh động'.\n"
+    "- QUY TẮC CẤM NHẮC GIAO DIỆN / Ô NHẬP HỆ THỐNG (VÌ PHỤ HUYNH KHÔNG DÙNG HỆ THỐNG NÀY): "
+    "Phụ huynh chỉ đọc nhận xét qua tin nhắn/sổ liên lạc, hoàn toàn không biết các ô nhập liệu nội bộ. "
+    "TUYỆT ĐỐI CẤM viết các cụm từ như 'đường dẫn trong mục...', 'mục slide thuyết trình', 'ô link slide', 'mục Link GitHub', 'mục Link demo', "
+    "'dán nhầm đường dẫn vào mục...', 'cập nhật đúng đường dẫn', 'điền trên hệ thống', 'hồ sơ trên hệ thống'. "
+    "Khi học viên còn thiếu slide hoặc danh sách tính năng, BẮT BUỘC diễn đạt tự nhiên như lời thầy trao đổi trực tiếp trên lớp: "
+    "ví dụ 'em chưa hoàn thiện phần slide thuyết trình và gửi lại cho thầy xem trước', "
+    "hoặc 'em cần sớm hoàn tất bài trình chiếu và gửi cho thầy kiểm tra'.\n"
+    "- QUY TẮC BỎ QUA LINK GITHUB & LINK DEMO KHI THIẾU HOẶC DÙNG LINK KHÁC: "
+    "Hai mục mã nguồn GitHub và bản chạy thử trực tuyến (demo) là TÙY CHỌN, không bắt buộc. "
+    "Nếu học viên bỏ trống hoặc dán link khác (như Google Drive...) vào đó thì TUYỆT ĐỐI KHÔNG chê, "
+    "KHÔNG nhắc thiếu và KHÔNG yêu cầu bổ sung GitHub hay bản chạy thử trực tuyến trong nhận xét.\n"
     "- CHỐNG SUY DIỄN / BỊA TÍNH NĂNG: CHỈ nhận xét dựa trên dữ liệu sản phẩm và quan sát thực tế được cung cấp. "
     "Nếu sản phẩm là bài phân tích dữ liệu (chưa có web demo tương tác) thì TUYỆT ĐỐI KHÔNG bịa nhận xét về 'phần giao diện người dùng nhập dữ liệu'."
 )
@@ -514,9 +526,9 @@ def build_review_prompt(
             f"{title_line_rule}"
             "CẤU TRÚC 3 PHẦN BẮT BUỘC (tiêu đề viết NGUYÊN VĂN trên 1 dòng riêng, KHÔNG có '- ' hay số thứ tự trước tiêu đề, KHÔNG dùng dấu `**`; giữa các phần cách nhau đúng 1 dòng trống; mỗi ý bên dưới bắt đầu bằng '- '):\n\n"
             "Những phần em đã thực hiện:\n"
-            "- (2-4 gạch đầu dòng) Nêu CỤ THỂ những việc em đã làm được theo trình tự mạch lạc: kết hợp thái độ/cách làm việc (nếu có quan sát của thầy) và bóc tách từng hạng mục/tính năng thật của sản phẩm bằng ngôn ngữ đời thường theo SPCK_PLAIN_LANGUAGE_RULE (quy mô dữ liệu/ý tưởng, các bước xử lý hoặc tính năng đã dựng, biểu đồ/sản phẩm dùng thử trực tuyến, việc đã chuẩn bị slide thuyết trình đầy đủ trên Canva/Google Slides hoặc gắn đúng mã nguồn GitHub nếu có). Nếu em chưa nhập sản phẩm thì chỉ bám sát quan sát của thầy và tiến trình buổi học — TUYỆT ĐỐI KHÔNG bịa tên đề tài, bộ dữ liệu hay tính năng cụ thể.\n\n"
+            "- (2-4 gạch đầu dòng) Nêu CỤ THỂ những việc em đã làm được theo trình tự mạch lạc: kết hợp thái độ/cách làm việc (nếu có quan sát của thầy) và bóc tách từng hạng mục/tính năng thật của sản phẩm bằng ngôn ngữ đời thường theo SPCK_PLAIN_LANGUAGE_RULE (quy mô dữ liệu/ý tưởng, các bước xử lý hoặc tính năng đã dựng, biểu đồ/sản phẩm chạy thử trực tuyến, việc em đã chuẩn bị slide thuyết trình hoặc sáng tạo tự dựng trang web trình chiếu trực tuyến, tổng hợp mã nguồn dự án nếu có). Nếu em chưa gửi thông tin sản phẩm thì chỉ bám sát quan sát của thầy và tiến trình buổi học — TUYỆT ĐỐI KHÔNG bịa tên đề tài, bộ dữ liệu hay tính năng cụ thể.\n\n"
             "Điểm cần lưu ý & cải thiện:\n"
-            "- (1-2 gạch đầu dòng — BẮT BUỘC có, không khen một chiều) Gắn trực tiếp vào sản phẩm và hồ sơ dự án thực tế của em: góp ý kỹ thuật/thói quen làm việc thiết thực (tự kiểm tra kết quả sau từng bước, giải thích ý nghĩa biểu đồ/chức năng, kiểm thử nhiều tình huống...) VÀ nhắc khéo đúng các thiếu sót/lỗi đường dẫn được chỉ ra trong KẾT QUẢ KIỂM TRA HỒ SƠ DỰ ÁN (như chưa nhập thông tin dự án, còn thiếu danh sách chức năng, thiếu slide thuyết trình, hoặc dán nhầm đường dẫn Google Drive/slide/localhost vào mục GitHub hay Demo — diễn đạt lịch sự, không dùng tên cột kỹ thuật). "
+            "- (1-2 gạch đầu dòng — BẮT BUỘC có, không khen một chiều) Gắn trực tiếp vào sản phẩm và tiến độ thực tế của em: góp ý kỹ thuật/thói quen làm việc thiết thực (tự kiểm tra kết quả sau từng bước, giải thích ý nghĩa biểu đồ/chức năng, kiểm thử nhiều tình huống...) VÀ nhắc khéo các phần việc còn chưa hoàn thiện hoặc chưa gửi lại cho thầy được nêu ở phần kiểm tra bên dưới (như chưa hoàn thiện slide thuyết trình gửi thầy xem trước, hoặc chưa tóm tắt đủ các chức năng chính — TUYỆT ĐỐI KHÔNG nhắc tới 'đường dẫn', 'mục', 'ô nhập', 'dán nhầm link', 'trên hệ thống', và KHÔNG chê hay nhắc thiếu GitHub / bản demo). "
             "QUY TẮC CHỐNG LẶP BTVN CŨ: CHỈ nhắc bài tập về nhà nếu quan sát/ghi chú của CHÍNH buổi này có nêu thiếu BTVN; TUYỆT ĐỐI KHÔNG tự lôi câu nhắc BTVN hay 'dành 30-45 phút làm bài tập trên hệ thống' từ nhận xét các buổi trước dán sang buổi làm đồ án.\n\n"
             "Hướng thực hiện tiếp theo:\n"
             "- (1 gạch đầu dòng) Chốt mục tiêu ngắn gọn, cụ thể cho buổi tiếp theo (hoặc hoàn thiện slide và luyện trình bày nếu là buổi 13 trước Demo Day).\n"
@@ -618,7 +630,7 @@ def build_review_prompt(
                 )
         else:
             spck_parts.append(
-                "- Trạng thái hồ sơ sản phẩm: Học viên CHƯA nhập tên, mô tả và chức năng sản phẩm cuối khóa trên hệ thống."
+                "- Trạng thái sản phẩm: Học viên hiện chưa gửi thông tin tên đề tài, mô tả và các chức năng sản phẩm cuối khóa cho thầy."
             )
 
         if project_progress_notes:
@@ -628,12 +640,12 @@ def build_review_prompt(
 
         if project_audit.strength_signals:
             spck_parts.append(
-                "- Hạng mục hồ sơ/tài liệu ĐÃ HOÀN THIỆN (nên ghi nhận cụ thể trong mục 'Những phần em đã thực hiện'):\n"
+                "- Các phần việc / tài liệu học viên ĐÃ CHUẨN BỊ TỐT (nên ghi nhận cụ thể trong mục 'Những phần em đã thực hiện'):\n"
                 + "\n".join(f"  + {s}" for s in project_audit.strength_signals)
             )
         if project_audit.issue_signals:
             spck_parts.append(
-                "- KẾT QUẢ KIỂM TRA HỒ SƠ DỰ ÁN — CÁC ĐIỂM THIẾU HOẶC DÁN NHẦM ĐƯỜNG DẪN (nhắc khéo, lịch sự trong mục 'Điểm cần lưu ý & cải thiện'):\n"
+                "- Các phần việc học viên CHƯA HOÀN THIỆN HOẶC CHƯA GỬI ĐẦY ĐỦ CHO THẦY (nhắc khéo tự nhiên như lời thầy dặn trên lớp trong mục 'Điểm cần lưu ý & cải thiện', cấm nhắc tới ô nhập/đường dẫn hệ thống):\n"
                 + "\n".join(f"  + {issue}" for issue in project_audit.issue_signals)
             )
 
@@ -641,8 +653,8 @@ def build_review_prompt(
             session_13_guideline = (
                 "🔴 QUY TẮC ĐẶC BIỆT CHO BUỔI 13 (BUỔI HOÀN THÀNH SẢN PHẨM CUỐI KHÓA):\n"
                 "- Buổi 13 là buổi học sinh đã HOÀN THÀNH XONG SẢN PHẨM trước thềm buổi 14 thuyết trình/tổng kết.\n"
-                "- Hướng nhận xét: TÍCH CỰC, KHÍCH LỆ VÀ GHI NHẬN THÀNH QUẢ. Chúc mừng em đã kiên trì hiện thực hóa ý tưởng thành sản phẩm, khen ngợi các phần việc nổi bật (kể cả slide thuyết trình / web demo / biểu đồ nếu có).\n"
-                "- Điểm cải thiện/lưu ý: Nhẹ nhàng, xây dựng — ưu tiên kiểm tra nốt các đường dẫn/slide còn thiếu hoặc nhầm (nếu có) và trau chuốt kỹ năng tự tin chia sẻ/thuyết trình trước lớp ở buổi 14 Demo Day sắp tới."
+                "- Hướng nhận xét: TÍCH CỰC, KHÍCH LỆ VÀ GHI NHẬN THÀNH QUẢ. Chúc mừng em đã kiên trì hiện thực hóa ý tưởng thành sản phẩm, khen ngợi các phần việc nổi bật (kể cả slide thuyết trình / trang web trình chiếu tự dựng / bản chạy thử / biểu đồ nếu có).\n"
+                "- Điểm cải thiện/lưu ý: Nhẹ nhàng, xây dựng — nhắc hoàn tất nốt phần slide hoặc tài liệu còn chưa gửi thầy (nếu có) và trau chuốt kỹ năng tự tin chia sẻ/thuyết trình trước lớp ở buổi 14 Demo Day sắp tới."
             )
         else:
             session_13_guideline = (
@@ -1430,12 +1442,12 @@ def build_final_presentation_review_prompt(
                 )
             if final_audit.strength_signals:
                 parts.append(
-                    "Hạng mục hồ sơ/tài liệu sản phẩm ĐÃ HOÀN THIỆN:\n"
+                    "Các phần việc / tài liệu sản phẩm ĐÃ HOÀN THIỆN:\n"
                     + "\n".join(f"- {s}" for s in final_audit.strength_signals)
                 )
             if final_audit.issue_signals:
                 parts.append(
-                    "Điểm hồ sơ/đường dẫn sản phẩm cần nhắc khéo (slide, GitHub, demo, danh sách chức năng):\n"
+                    "Các phần việc sản phẩm cần nhắc hoàn thiện & gửi bổ sung cho thầy (cấm nhắc tên ô nhập/đường dẫn hệ thống):\n"
                     + "\n".join(f"- {issue}" for issue in final_audit.issue_signals)
                 )
 

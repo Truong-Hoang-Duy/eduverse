@@ -29,6 +29,14 @@ describe("classifySpckUrl", () => {
       platform: "Canva Website",
     });
     expect(
+      classifySpckUrl(
+        "https://corncard.github.io/sturdy-guacamole-cooffee/coffee_slides.html"
+      )
+    ).toEqual({
+      kind: "web_slide",
+      platform: "Web Slide",
+    });
+    expect(
       classifySpckUrl("https://github.com/PHUCVO1502/Phan-Tich-Nha")
     ).toEqual({
       kind: "github_repo",
@@ -103,7 +111,7 @@ describe("auditSpckProject", () => {
     ]);
   });
 
-  it("phát hiện dán nhầm Drive vào GitHub/Demo nhưng vẫn ghi nhận có slide Canva", () => {
+  it("không báo cảnh báo khi học viên dán link Drive vào ô GitHub/Demo tùy chọn mà vẫn ghi nhận Slide Canva", () => {
     const drive = "https://drive.google.com/drive/folders/1Z77Q4oKd";
     const res = auditSpckProject(
       {
@@ -124,7 +132,7 @@ describe("auditSpckProject", () => {
     expect(res.duplicateRepoDemo).toBe(true);
     expect(res.badges.map((b) => b.label)).toEqual([
       "🎞️ Slide Canva",
-      "⚠️ GitHub dán nhầm Drive",
+      "📁 Drive",
       "🖼️ 1 ảnh",
     ]);
   });
@@ -146,6 +154,30 @@ describe("auditSpckProject", () => {
     expect(res.slideStatus).toBe("present");
     expect(res.badges.map((b) => b.label)).toContain("⚠️ Thiếu chức năng");
     expect(res.badges.map((b) => b.label)).toContain("🎞️ Slide Canva");
+  });
+
+  it("ghi nhận🌐 Web Slide khi học viên sáng tạo tự dựng trang web trình chiếu (coffee_slides.html)", () => {
+    const res = auditSpckProject(
+      {
+        id: "p-coffee",
+        name: "Phân tích Doanh thu Chuỗi Cửa hàng Cà phê",
+        description: "Khảo sát 149.116 giao dịch tại 3 chi nhánh ở New York.",
+        features: ["Làm sạch dữ liệu", "Phân tích khung giờ cao điểm"],
+        repo_url: "https://github.com/corncard/sturdy-guacamole-cooffee",
+        extra_notes:
+          "https://corncard.github.io/sturdy-guacamole-cooffee/coffee_slides.html",
+        image_urls: ["https://i.ibb.co/1.png"],
+      },
+      12
+    );
+
+    expect(res.slideStatus).toBe("present");
+    expect(res.slidePlatform).toBe("Web Slide");
+    expect(res.badges.map((b) => b.label)).toEqual([
+      "🌐 Web Slide",
+      "💻 GitHub",
+      "🖼️ 1 ảnh",
+    ]);
   });
 
   it("không nhắc thiếu slide sớm ở buổi 10", () => {
