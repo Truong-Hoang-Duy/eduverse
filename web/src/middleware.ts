@@ -58,7 +58,20 @@ export async function middleware(request: NextRequest) {
     path === "/checkpoint" ||
     path.startsWith("/checkpoints/") ||
     path.startsWith("/checkpoint/") ||
-    path.startsWith("/api/checkpoints/");
+    path.startsWith("/api/checkpoints/") ||
+    path.startsWith("/d/");
+
+  if (!user && path.startsWith("/api/lms/")) {
+    return NextResponse.json(
+      {
+        ok: false,
+        authError: "unauthenticated",
+        error:
+          "Bạn chưa đăng nhập CodeLuma — hãy đăng nhập tài khoản Giáo viên trên tab CodeLuma rồi bấm chấm lại.",
+      },
+      { status: 401 }
+    );
+  }
 
   if (
     !user &&

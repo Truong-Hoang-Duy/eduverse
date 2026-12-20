@@ -1,17 +1,29 @@
-// Đọc dữ liệu đề bài Checkpoints công khai dành cho học viên — không cần đăng nhập.
-// Chỉ server — trang học viên xem đề là Server Component, dùng createAdminClient.
+// Đọc dữ liệu đề bài Checkpoints & link rút gọn `/d/<slug>` dành cho học viên — không cần đăng nhập.
+// Chỉ server — trang học viên xem đề là Server Component / Route Handler, dùng createAdminClient.
 import "server-only";
 
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 import {
+  buildPublicCheckpointShortPath,
+  buildShortSpecSlug,
   cleanInstructionsForDisplay,
   extractAttachmentPaths,
   getDisplayFileName,
   isCheckpointAssignment,
+  parseCourseSessionAlias,
 } from "@/lib/assignment-utils";
 import { docxToText } from "@/lib/docx-text";
 import { looksEncrypted } from "@/lib/file-check";
+import { ipynbToText } from "@/lib/ipynb-text";
 import { SPEC_BUCKET } from "@/lib/spec-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+/** Giới hạn 4MB cho stream trực tiếp từ Vercel Serverless (trần hạ tầng Vercel là 4.5MB). */
+const DIRECT_STREAM_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Bảng chữ cái không chứa ký tự dễ nhìn nhầm (bỏ 0, o, 1, l, i) để học viên gõ tay không sai. */
+const HUMAN_SAFE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
 export interface AssignmentSpecFile {
   path: string;
@@ -20,6 +32,7 @@ export interface AssignmentSpecFile {
   kind: "text" | "image" | "pdf" | "download";
   content?: string;
   url?: string;
+  shortPath?: string;
 }
 
 export interface PublicCheckpointPayload {
@@ -28,6 +41,7 @@ export interface PublicCheckpointPayload {
   sessionNumber: number;
   courseCode: string;
   courseName: string;
+  shortPath: string;
   instructions: string;
   files: AssignmentSpecFile[];
 }
@@ -39,6 +53,7 @@ const TEXT_EXTENSIONS = [
   "json",
   "csv",
   "sql",
+  "ipynb",
   "js",
   "jsx",
   "ts",
@@ -55,20 +70,133 @@ const TEXT_EXTENSIONS = [
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function getSpecShareSecret(): string {
+  return (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.AI_SERVICE_API_KEY ||
+    "codeluma-spec-share-v1"
+  );
+}
+
+/**
+ * Tạo chữ ký ngắn 6 ký tự (không chứa 0/o/1/l/i) cho đề bài thường (không phải Checkpoint)
+ * khi giáo viên chủ động bấm "Copy link gửi học sinh", vừa ngắn dễ gõ vừa chặn đoán mò buổi khác.
+ */
+export function createSpecShareToken(assignmentId: string): string {
+  const digest = createHmac("sha256", getSpecShareSecret())
+    .update(`spec-share:${assignmentId}`)
+    .digest();
+  let token = "";
+  for (let i = 0; i < 6; i++) {
+    token += HUMAN_SAFE_ALPHABET[digest[i] % HUMAN_SAFE_ALPHABET.length];
+  }
+  return token;
+}
+
+export function verifySpecShareToken(
+  assignmentId: string,
+  candidateToken: string
+): boolean {
+  const clean = String(candidateToken ?? "")
+    .trim()
+    .toLowerCase();
+  if (clean.length !== 6) return false;
+  const expected = createSpecShareToken(assignmentId);
+  const a = Buffer.from(clean, "utf-8");
+  const b = Buffer.from(expected, "utf-8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Sinh đường dẫn rút gọn `/d/...` cho bất kỳ đề bài hoặc tệp đính kèm nào:
+ * - Đề Checkpoint công khai: `/d/ptb5` (hoặc `/d/ptb5/1` cho tệp đính kèm thứ 1)
+ * - Đề bài thường có chữ ký: `/d/ptb1.k8m2x9` (hoặc `/d/ptb1.k8m2x9/1`)
+ */
+export function buildSignedSpecShortPath(input: {
+  assignmentId: string;
+  courseCode?: string | null;
+  sessionNumber?: number | null;
+  isCheckpoint: boolean;
+  fileIndex?: number;
+}): string {
+  if (input.isCheckpoint) {
+    return buildPublicCheckpointShortPath(
+      input.courseCode,
+      input.sessionNumber,
+      input.assignmentId,
+      input.fileIndex
+    );
+  }
+  const baseSlug =
+    buildShortSpecSlug(input.courseCode, input.sessionNumber) ||
+    input.assignmentId;
+  const token = createSpecShareToken(input.assignmentId);
+  const signedSlug = `${baseSlug}.${token}`;
+  return typeof input.fileIndex === "number" &&
+    Number.isInteger(input.fileIndex) &&
+    input.fileIndex >= 0
+    ? `/d/${signedSlug}/${input.fileIndex}`
+    : `/d/${signedSlug}`;
+}
+
+function getSafeContentTypeAndInlineMode(ext: string): {
+  contentType: string;
+  inlineSafe: boolean;
+} {
+  switch (ext) {
+    case "pdf":
+      return { contentType: "application/pdf", inlineSafe: true };
+    case "png":
+      return { contentType: "image/png", inlineSafe: true };
+    case "jpg":
+    case "jpeg":
+      return { contentType: "image/jpeg", inlineSafe: true };
+    case "gif":
+      return { contentType: "image/gif", inlineSafe: true };
+    case "webp":
+      return { contentType: "image/webp", inlineSafe: true };
+    case "csv":
+      return { contentType: "text/csv; charset=utf-8", inlineSafe: true };
+    case "json":
+      return {
+        contentType: "application/json; charset=utf-8",
+        inlineSafe: true,
+      };
+    case "txt":
+    case "md":
+    case "markdown":
+    case "py":
+    case "sql":
+    case "js":
+    case "jsx":
+    case "ts":
+    case "tsx":
+    case "java":
+    case "c":
+    case "cpp":
+    case "cs":
+    case "css":
+      return { contentType: "text/plain; charset=utf-8", inlineSafe: true };
+    // Tuyệt đối KHÔNG mở inline HTML/SVG/XML trên cùng origin để chặn Stored XSS
+    case "html":
+    case "htm":
+    case "svg":
+    case "xml":
+    case "ipynb":
+    case "docx":
+    default:
+      return { contentType: "application/octet-stream", inlineSafe: false };
+  }
+}
 
 async function loadFileContent(
   admin: ReturnType<typeof createAdminClient>,
   path: string,
-  isMain: boolean
+  isMain: boolean,
+  shortFilePath: string
 ): Promise<AssignmentSpecFile | null> {
   const fileName = getDisplayFileName(path);
   const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-
-  // Tạo signed URL có thời hạn 1 năm (31536000s) cho học viên xem/tải lâu dài
-  const { data: signed } = await admin.storage
-    .from(SPEC_BUCKET)
-    .createSignedUrl(path, 31536000);
-  const downloadUrl = signed?.signedUrl;
 
   const needsContent = TEXT_EXTENSIONS.includes(ext) || ext === "docx";
   if (needsContent) {
@@ -88,17 +216,21 @@ async function loadFileContent(
               isMain,
               kind: "text",
               content: text,
-              url: downloadUrl,
+              url: shortFilePath,
+              shortPath: shortFilePath,
             };
           }
         } else {
+          const decoded = new TextDecoder().decode(bytes);
+          const content = ext === "ipynb" ? ipynbToText(decoded) : decoded;
           return {
             path,
             fileName,
             isMain,
             kind: "text",
-            content: new TextDecoder().decode(bytes),
-            url: downloadUrl,
+            content,
+            url: shortFilePath,
+            shortPath: shortFilePath,
           };
         }
       }
@@ -114,18 +246,13 @@ async function loadFileContent(
     fileName,
     isMain,
     kind,
-    url: downloadUrl,
+    url: shortFilePath,
+    shortPath: shortFilePath,
   };
 }
 
-
 /**
- * Đọc dữ liệu đề bài Checkpoint công khai dành cho học viên (không cần đăng nhập).
- * Bắt buộc tiêu đề đề bài phải chứa từ khóa 'checkpoint' hoặc 'checkpoints'.
- * Mọi trường hợp khác (ID sai, đề không phải checkpoint, đề không tồn tại) đều trả về null.
- */
-/**
- * Tìm đề bài theo UUID hoặc các định dạng alias thân thiện (csa-5, csa, 5...).
+ * Tìm đề bài theo UUID hoặc các định dạng alias thân thiện (`ptb5`, `ptb10`, `csa-5`, `c4k-5`, `csa`, `5`...).
  */
 export async function findAssignmentRecord(
   admin: ReturnType<typeof createAdminClient>,
@@ -151,17 +278,13 @@ export async function findAssignmentRecord(
     return querySingle(clean);
   }
 
-  // 2. Alias dạng [Mã khóa]-[Số buổi]: csa-5, csa_5, csa-buoi-5, csa5, csb-9, csb-checkpoint-5...
-  const courseSessionMatch = clean.match(
-    /^([a-zA-Z0-9]+)[-_]?(?:checkpoint|checkpoints|cp|buoi|session)?[-_]?(\d+)$/i
-  );
-  if (courseSessionMatch) {
-    const code = courseSessionMatch[1];
-    const session = Number(courseSessionMatch[2]);
+  // 2. Alias dạng [Mã khóa][Số buổi]: ptb5, ptb10, csa14, c4k-5, csa-buoi-5...
+  const parsedAlias = parseCourseSessionAlias(clean);
+  if (parsedAlias) {
     const { data: courses } = await admin
       .from("courses")
       .select("id")
-      .ilike("code", code);
+      .ilike("code", parsedAlias.courseCode);
 
     if (courses && courses.length > 0) {
       const courseIds = courses.map((c) => c.id);
@@ -171,10 +294,9 @@ export async function findAssignmentRecord(
           "id, course_id, session_number, title, spec_file_path, instructions, courses(id, code, name)"
         )
         .in("course_id", courseIds)
-        .eq("session_number", session);
+        .eq("session_number", parsedAlias.sessionNumber);
 
       if (assignments && assignments.length > 0) {
-        // Ưu tiên đề có chữ checkpoint nếu buổi này có nhiều loại đề
         const found =
           assignments.find((a) => isCheckpointAssignment(a.title)) ??
           assignments[0];
@@ -201,11 +323,13 @@ export async function findAssignmentRecord(
         isCheckpointAssignment(a.title)
       );
       if (checkpoints.length > 0) {
-        // Ưu tiên lớp CSA nếu tìm thấy, hoặc đề checkpoint đầu tiên
         const found =
           checkpoints.find(
             (a) =>
-              (Array.isArray(a.courses) ? a.courses[0] : a.courses)?.code?.toUpperCase() === "CSA"
+              (Array.isArray(a.courses)
+                ? a.courses[0]
+                : a.courses
+              )?.code?.toUpperCase() === "CSA"
           ) ?? checkpoints[0];
         return found;
       }
@@ -255,59 +379,224 @@ export async function loadCheckpointTitle(
 /**
  * Đọc dữ liệu đề bài Checkpoint công khai dành cho học viên (không cần đăng nhập).
  * Bắt buộc tiêu đề đề bài phải chứa từ khóa 'checkpoint' hoặc 'checkpoints'.
- * Mọi trường hợp khác (ID sai, đề không phải checkpoint, đề không tồn tại) đều trả về null.
  */
 export async function loadPublicCheckpoint(
   identifier: string
 ): Promise<PublicCheckpointPayload | null> {
   if (!identifier) return null;
 
-
-
   const admin = createAdminClient();
   const data = await findAssignmentRecord(admin, identifier);
 
-  if (!data) {
+  if (!data || !isCheckpointAssignment(data.title)) {
     return null;
   }
 
+  const course = Array.isArray(data.courses) ? data.courses[0] : data.courses;
+  const courseCode = course?.code ?? "";
+  const shortPath = buildPublicCheckpointShortPath(
+    courseCode,
+    data.session_number,
+    data.id
+  );
 
+  const attachmentPaths = extractAttachmentPaths(
+    data.instructions,
+    (data as { attachment_file_paths?: string[] | null }).attachment_file_paths
+  );
 
-    // BẮT BUỘC: Chỉ các đề bài có chữ Checkpoint/Checkpoints mới được xem công khai
-    if (!isCheckpointAssignment(data.title)) {
-      return null;
-    }
+  const pathsToLoad: Array<{
+    path: string;
+    isMain: boolean;
+    fileIndex: number;
+  }> = [
+    ...(data.spec_file_path
+      ? [{ path: data.spec_file_path, isMain: true, fileIndex: 0 }]
+      : []),
+    ...attachmentPaths.map((p, idx) => ({
+      path: p,
+      isMain: false,
+      fileIndex: idx + 1,
+    })),
+  ];
 
-    const course = Array.isArray(data.courses)
-      ? data.courses[0]
-      : data.courses;
-
-    const attachmentPaths = extractAttachmentPaths(
-      data.instructions,
-      (data as { attachment_file_paths?: string[] | null }).attachment_file_paths
+  const files: AssignmentSpecFile[] = [];
+  for (const item of pathsToLoad) {
+    const fileShortPath = buildPublicCheckpointShortPath(
+      courseCode,
+      data.session_number,
+      data.id,
+      item.fileIndex
     );
-
-    const pathsToLoad = [
-      ...(data.spec_file_path
-        ? [{ path: data.spec_file_path, isMain: true }]
-        : []),
-      ...attachmentPaths.map((p) => ({ path: p, isMain: false })),
-    ];
-
-    const files: AssignmentSpecFile[] = [];
-    for (const item of pathsToLoad) {
-      const f = await loadFileContent(admin, item.path, item.isMain);
-      if (f) files.push(f);
-    }
-
-    return {
-      id: data.id,
-      title: data.title,
-      sessionNumber: data.session_number,
-      courseCode: course?.code ?? "",
-      courseName: course?.name ?? "",
-      instructions: cleanInstructionsForDisplay(data.instructions),
-      files,
-    };
+    const f = await loadFileContent(
+      admin,
+      item.path,
+      item.isMain,
+      fileShortPath
+    );
+    if (f) files.push(f);
   }
+
+  return {
+    id: data.id,
+    title: data.title,
+    sessionNumber: data.session_number,
+    courseCode,
+    courseName: course?.name ?? "",
+    shortPath,
+    instructions: cleanInstructionsForDisplay(data.instructions),
+    files,
+  };
+}
+
+export type ShortSpecResolution =
+  | { kind: "not_found" }
+  | { kind: "encrypted"; fileName: string }
+  | { kind: "redirect"; targetPathOrUrl: string }
+  | {
+      kind: "stream";
+      bytes: Uint8Array;
+      contentType: string;
+      fileName: string;
+      disposition: "inline" | "attachment";
+      isPublicCheckpoint: boolean;
+    };
+
+/**
+ * Giải mã đường dẫn ngắn `/d/[...slug]` (VD `/d/ptb5`, `/d/ptb5/1`, `/d/ptb1.k8m2x9`):
+ * - Nếu đề là Checkpoint 1 file PDF/ảnh duy nhất -> trả trực tiếp bytes PDF/ảnh (`inline`) để giữ nguyên URL ngắn trên thanh địa chỉ Chrome.
+ * - Nếu đề Checkpoint có nhiều tệp đính kèm (CSV/code...) hoặc đề dạng Markdown/Word/CSV -> chuyển sang giao diện `/checkpoints/<slug>` để học viên xem/tải đủ mọi tệp.
+ * - Nếu truy cập đích danh chỉ số tệp (`/d/ptb5/0`, `/d/ptb5/1`) -> trả trực tiếp tệp đó.
+ */
+export async function resolveShortSpecRequest(
+  slugSegments: string[],
+  options: { forceDownload?: boolean; viewWeb?: boolean } = {}
+): Promise<ShortSpecResolution> {
+  if (!Array.isArray(slugSegments) || slugSegments.length === 0 || slugSegments.length > 2) {
+    return { kind: "not_found" };
+  }
+
+  const rawKey = decodeURIComponent(slugSegments[0] ?? "").trim();
+  if (!rawKey) return { kind: "not_found" };
+
+  let identifier = rawKey;
+  let shareToken = "";
+  const dotIdx = rawKey.lastIndexOf(".");
+  if (dotIdx > 0) {
+    const maybeToken = rawKey.slice(dotIdx + 1).trim();
+    if (/^[a-z0-9]{6}$/i.test(maybeToken)) {
+      identifier = rawKey.slice(0, dotIdx);
+      shareToken = maybeToken;
+    }
+  }
+
+  let requestedFileIndex: number | null = null;
+  if (slugSegments.length === 2) {
+    const rawIdx = String(slugSegments[1] ?? "").trim();
+    if (!/^\d{1,2}$/.test(rawIdx)) {
+      return { kind: "not_found" };
+    }
+    requestedFileIndex = Number(rawIdx);
+  }
+
+  const admin = createAdminClient();
+  const data = await findAssignmentRecord(admin, identifier);
+  if (!data) {
+    return { kind: "not_found" };
+  }
+
+  const isCheckpoint = isCheckpointAssignment(data.title);
+  const hasValidToken = shareToken
+    ? verifySpecShareToken(data.id, shareToken)
+    : false;
+
+  if (!isCheckpoint && !hasValidToken) {
+    return { kind: "not_found" };
+  }
+
+  const course = Array.isArray(data.courses) ? data.courses[0] : data.courses;
+  const shortSlug =
+    buildShortSpecSlug(course?.code ?? "", data.session_number) || data.id;
+
+  const mainPath = data.spec_file_path;
+  const attachmentPaths = extractAttachmentPaths(
+    data.instructions,
+    (data as { attachment_file_paths?: string[] | null }).attachment_file_paths
+  );
+
+  // Khi truy cập `/d/ptb5` (không chỉ định index tệp):
+  if (requestedFileIndex === null) {
+    const mainExt =
+      getDisplayFileName(mainPath ?? "")
+        .split(".")
+        .pop()
+        ?.toLowerCase() ?? "";
+    const isDirectBinarySingleFile =
+      Boolean(mainPath) &&
+      attachmentPaths.length === 0 &&
+      /^(pdf|png|jpe?g|gif|webp)$/i.test(mainExt);
+
+    if (
+      isCheckpoint &&
+      !options.forceDownload &&
+      (options.viewWeb || !isDirectBinarySingleFile)
+    ) {
+      return {
+        kind: "redirect",
+        targetPathOrUrl: `/checkpoints/${shortSlug}${options.viewWeb ? "?view=web" : ""}`,
+      };
+    }
+  }
+
+  const targetPath =
+    requestedFileIndex === null || requestedFileIndex === 0
+      ? mainPath
+      : attachmentPaths[requestedFileIndex - 1] ?? null;
+
+  if (!targetPath) {
+    return { kind: "not_found" };
+  }
+
+  const fileName = getDisplayFileName(targetPath) || "de-bai";
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  const { contentType, inlineSafe } = getSafeContentTypeAndInlineMode(ext);
+
+  const { data: blob, error } = await admin.storage
+    .from(SPEC_BUCKET)
+    .download(targetPath);
+
+  if (error || !blob) {
+    return { kind: "not_found" };
+  }
+
+  // Dự phòng an toàn cho file > 4MB (tránh vượt trần response 4.5MB của Vercel Serverless)
+  if (blob.size > DIRECT_STREAM_MAX_BYTES) {
+    const { data: signed } = await admin.storage
+      .from(SPEC_BUCKET)
+      .createSignedUrl(
+        targetPath,
+        3600,
+        options.forceDownload ? { download: fileName } : undefined
+      );
+    if (!signed?.signedUrl) {
+      return { kind: "not_found" };
+    }
+    return { kind: "redirect", targetPathOrUrl: signed.signedUrl };
+  }
+
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (looksEncrypted(bytes)) {
+    return { kind: "encrypted", fileName };
+  }
+
+  return {
+    kind: "stream",
+    bytes,
+    contentType,
+    fileName,
+    disposition: options.forceDownload || !inlineSafe ? "attachment" : "inline",
+    isPublicCheckpoint: isCheckpoint,
+  };
+}
+
 

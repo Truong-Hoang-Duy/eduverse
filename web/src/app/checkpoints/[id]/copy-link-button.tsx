@@ -5,11 +5,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function CopyLinkButton() {
+export function CopyLinkButton({ shortPath }: { shortPath?: string }) {
   const [copied, setCopied] = useState(false);
 
   function handleCopy() {
-    navigator.clipboard.writeText(window.location.href);
+    const url = shortPath
+      ? `${window.location.origin}${shortPath}`
+      : window.location.href;
+    navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   }

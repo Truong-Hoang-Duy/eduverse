@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  buildPublicCheckpointShortPath,
   getNextSessionNumber,
   isCheckpointAssignment,
 } from "@/lib/assignment-utils";
@@ -35,19 +36,28 @@ export interface SavedAssignment {
 
 function CopyCheckpointButton({
   assignmentId,
+  courseCode,
+  sessionNumber,
   title,
 }: {
   assignmentId: string;
+  courseCode: string;
+  sessionNumber: number;
   title: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const shortPath = buildPublicCheckpointShortPath(
+    courseCode,
+    sessionNumber,
+    assignmentId
+  );
 
   function handleCopy(e: React.MouseEvent) {
     e.stopPropagation();
-    const url = `${window.location.origin}/checkpoints/${assignmentId}`;
+    const url = `${window.location.origin}${shortPath}`;
     navigator.clipboard.writeText(url);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => setCopied(false), 2200);
   }
 
   return (
@@ -57,17 +67,17 @@ function CopyCheckpointButton({
       aria-label={`Copy link đề checkpoint ${title}`}
       title={
         copied
-          ? "Đã copy link học viên!"
-          : "Copy link xem đề cho học viên (không cần đăng nhập)"
+          ? `Đã copy link ngắn: ${shortPath}`
+          : `Copy link ngắn gửi học viên (${shortPath} — không cần đăng nhập)`
       }
       className={cn(
         "shrink-0 rounded-md p-1.5 transition-colors cursor-pointer",
         copied
-          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+          ? "bg-emerald-100 px-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
           : "text-muted-foreground hover:bg-accent hover:text-primary"
       )}
     >
-      {copied ? "✓" : "🔗"}
+      {copied ? `✓ ${shortPath}` : "🔗"}
     </button>
   );
 }
@@ -222,10 +232,12 @@ export function SavedAssignments({
                       </div>
                       {/* Trên điện thoại không có hover — nút luôn hiện, chỉ
                           mờ đi cho đỡ rối trên máy rộng. */}
-                      <div className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                      <div className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-65 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                         {isCheckpoint && (
                           <CopyCheckpointButton
                             assignmentId={a.id}
+                            courseCode={course.code}
+                            sessionNumber={a.sessionNumber}
                             title={a.title}
                           />
                         )}

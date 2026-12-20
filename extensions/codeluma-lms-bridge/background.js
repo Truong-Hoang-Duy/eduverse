@@ -1,5 +1,5 @@
 /**
- * Service Worker cho CodeLuma -> MindX LMS Bridge (Manifest V3 v1.4.0).
+ * Service Worker cho CodeLuma -> MindX LMS Bridge (Manifest V3 v1.4.2).
  *
  * Nguyên tắc an toàn & Zero-DB:
  * - Hàng đợi nhận xét buổi học và điểm chấm bài tập chỉ lưu tạm trong chrome.storage,
@@ -18,6 +18,8 @@ const HW_BATCH_KEY = "codeluma_lms_hw_incoming_batch";
 /** Trần dung lượng cho 1 file bài nộp tải vào RAM (6.5 MB — khớp ngưỡng 6 MB của CodeLuma). */
 const MAX_SUBMISSION_FILE_BYTES = Math.round(6.5 * 1024 * 1024);
 
+const PRODUCTION_CODELUMA_ORIGIN = "https://codeluma.vercel.app";
+
 const CODELUMA_URL_PATTERNS = [
   "http://localhost:3000/*",
   "http://127.0.0.1:3000/*",
@@ -26,6 +28,9 @@ const CODELUMA_URL_PATTERNS = [
 
 /** Bộ đệm RAM tức thời cho gói batch bài nộp (xóa ngay khi tab CodeLuma đọc xong). */
 let inMemoryHwBatch = null;
+
+/** Khóa đơn luồng tránh mở trùng hoặc reload chồng chéo tab worker nền. */
+let inFlightWorkerTabPromise = null;
 
 function normalizeKey(name) {
   return String(name || "")
@@ -355,78 +360,169 @@ async function fetchUrlIntoBase64(rawUrl, redirectDepth = 0) {
 
 // ---------- Điều phối tab CodeLuma để chấm ngầm 1-Click ----------
 
-function isExactDailyAssignmentsUrl(rawUrl) {
+function isLocalhostUrl(rawUrl) {
+  return /^http:\/\/(?:localhost|127\.0\.0\.1):/i.test(String(rawUrl || ""));
+}
+
+function getUrlPathname(rawUrl) {
   try {
-    const parsed = new URL(String(rawUrl || ""));
-    return parsed.pathname.replace(/\/+$/, "") === "/teacher/assignments";
+    return new URL(String(rawUrl || "")).pathname || "";
   } catch {
-    return false;
+    return "";
   }
 }
 
-function pingGradingWorkerTab(tabId) {
+function isExactDailyAssignmentsUrl(rawUrl) {
+  return getUrlPathname(rawUrl).replace(/\/+$/, "") === "/teacher/assignments";
+}
+
+function isAuthLoginPathname(pathname) {
+  return pathname.startsWith("/login") || pathname.startsWith("/signup");
+}
+
+function isStudentPathname(pathname) {
+  return pathname === "/student" || pathname.startsWith("/student/");
+}
+
+function pingTabWorkerStatus(tabId) {
   return new Promise((resolve) => {
     try {
       chrome.tabs.sendMessage(
         tabId,
         { type: "CODELUMA_PING_WORKER" },
         (res) => {
-          if (chrome.runtime.lastError) {
-            resolve(false);
+          if (chrome.runtime.lastError || !res) {
+            resolve({
+              bridgeAlive: false,
+              ready: false,
+              pathname: "",
+              version: "",
+            });
             return;
           }
-          resolve(Boolean(res && res.ready));
+          resolve({
+            bridgeAlive: Boolean(res.bridgeAlive || res.ok),
+            ready: Boolean(res.ready),
+            pathname: String(res.pathname || ""),
+            version: String(res.version || ""),
+          });
         }
       );
     } catch {
-      resolve(false);
+      resolve({
+        bridgeAlive: false,
+        ready: false,
+        pathname: "",
+        version: "",
+      });
     }
   });
 }
 
-async function ensureCodeLumaGradingWorkerTab() {
+async function isLocalDevOriginReachable(origin) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const resp = await fetch(`${origin}/icon.svg`, {
+      method: "HEAD",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    return resp.status > 0;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ưu tiên localhost:3000 CHỈ KHI dev server thực sự đang chạy (tránh tab localhost chết
+ * làm kẹt luồng chấm trên production https://codeluma.vercel.app).
+ */
+async function resolvePreferredCodeLumaOrigin(tabs) {
+  const localTabs = tabs.filter((t) => isLocalhostUrl(t.url));
+  if (localTabs.length === 0) {
+    return PRODUCTION_CODELUMA_ORIGIN;
+  }
+
+  for (const tab of localTabs) {
+    if (tab.id != null) {
+      const st = await pingTabWorkerStatus(tab.id);
+      if (st.bridgeAlive) {
+        try {
+          return new URL(tab.url).origin;
+        } catch {
+          // Tiếp tục kiểm tra
+        }
+      }
+    }
+  }
+
+  let candidateLocalOrigin = "http://localhost:3000";
+  try {
+    candidateLocalOrigin = new URL(localTabs[0].url).origin;
+  } catch {
+    candidateLocalOrigin = "http://localhost:3000";
+  }
+
+  const reachable = await isLocalDevOriginReachable(candidateLocalOrigin);
+  return reachable ? candidateLocalOrigin : PRODUCTION_CODELUMA_ORIGIN;
+}
+
+async function saveCatalogData(catalog) {
+  const courses = Array.isArray(catalog?.courses) ? catalog.courses : [];
+  const assignments = Array.isArray(catalog?.assignments)
+    ? catalog.assignments
+    : [];
+  const saved = {
+    courses,
+    assignments,
+    syncedAt: new Date().toISOString(),
+  };
+  await chrome.storage.local.set({ [CATALOG_KEY]: saved });
+  return saved;
+}
+
+async function ensureCodeLumaGradingWorkerTabInner({
+  preferredOrigin = "",
+  callerTabId = null,
+} = {}) {
   const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
+  const origin =
+    preferredOrigin || (await resolvePreferredCodeLumaOrigin(tabs));
 
-  // Sắp xếp ưu tiên tab localhost (khi đang chạy dev) lên trước production
-  const sortedTabs = [...tabs].sort((a, b) => {
-    const aLocal = /^http:\/\/(?:localhost|127\.0\.0\.1):/i.test(a.url || "") ? 0 : 1;
-    const bLocal = /^http:\/\/(?:localhost|127\.0\.0\.1):/i.test(b.url || "") ? 0 : 1;
-    return aLocal - bLocal;
-  });
-
-  // 1. Ưu tiên tab đang mở đúng /teacher/assignments (không nhận nhầm /project hay /help) và đã mount worker
-  for (const tab of sortedTabs) {
-    if (tab.id != null && isExactDailyAssignmentsUrl(tab.url)) {
-      const ready = await pingGradingWorkerTab(tab.id);
-      if (ready) return tab.id;
-    }
-  }
-
-  // 2. Xác định origin ưu tiên (ưu tiên localhost nếu đang mở, ngược lại dùng production)
-  let origin = "https://codeluma.vercel.app";
-  if (sortedTabs.length > 0 && sortedTabs[0].url) {
-    try {
-      origin = new URL(sortedTabs[0].url).origin;
-    } catch {
-      origin = "https://codeluma.vercel.app";
-    }
-  }
-
-  let workerTab = sortedTabs.find(
-    (t) =>
-      t.id != null &&
-      String(t.url || "").startsWith(origin) &&
-      isExactDailyAssignmentsUrl(t.url)
+  const originTabs = tabs.filter(
+    (t) => t.id != null && String(t.url || "").startsWith(origin)
   );
 
+  // 1. Ưu tiên tab đang mở đúng /teacher/assignments và đã mount worker sẵn sàng
+  for (const tab of originTabs) {
+    if (tab.id != null && isExactDailyAssignmentsUrl(tab.url)) {
+      const st = await pingTabWorkerStatus(tab.id);
+      if (st.ready) return tab.id;
+    }
+  }
+
+  // 2. Tái sử dụng tab /teacher/assignments không chứa gói batch RAM, hoặc mở tab worker ngầm mới
+  let workerTab = originTabs.find(
+    (t) =>
+      t.id != null &&
+      isExactDailyAssignmentsUrl(t.url) &&
+      !String(t.url || "").includes("lms_batch=")
+  );
+
+  let didReload = false;
   if (!workerTab) {
     workerTab = await chrome.tabs.create({
       url: `${origin}/teacher/assignments?lms_worker=1`,
       active: false,
     });
+    didReload = true;
   } else if (workerTab.id != null && workerTab.status !== "loading") {
     // Tab /teacher/assignments mở từ trước khi Reload Extension hoặc bị Chrome Memory Saver ngủ đông -> reload để gắn lại content script
     await chrome.tabs.reload(workerTab.id).catch(() => {});
+    didReload = true;
   }
 
   if (!workerTab || workerTab.id == null) {
@@ -434,34 +530,110 @@ async function ensureCodeLumaGradingWorkerTab() {
   }
 
   const tabId = workerTab.id;
-  for (let attempt = 0; attempt < 36; attempt++) {
+  let lastPing = { bridgeAlive: false, ready: false, pathname: "" };
+
+  for (let attempt = 0; attempt < 55; attempt++) {
     await sleep(350);
     const currentTab = await chrome.tabs.get(tabId).catch(() => null);
     if (!currentTab) {
       throw new Error("Tab CodeLuma đã bị đóng trong lúc đang chấm.");
     }
-    if (String(currentTab.url || "").includes("/login")) {
-      await chrome.tabs.update(tabId, { active: true });
+
+    const currentPath = getUrlPathname(currentTab.url);
+    if (isAuthLoginPathname(currentPath)) {
+      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
       throw new Error(
-        "Bạn chưa đăng nhập CodeLuma — hãy đăng nhập trên tab CodeLuma vừa mở rồi bấm chấm lại."
+        "Bạn chưa đăng nhập CodeLuma — hãy đăng nhập tài khoản Giáo viên trên tab CodeLuma vừa mở rồi bấm chấm lại."
       );
     }
-    const ready = await pingGradingWorkerTab(tabId);
-    if (ready) return tabId;
+    if (isStudentPathname(currentPath)) {
+      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      throw new Error(
+        "Tab CodeLuma đang đăng nhập bằng tài khoản Học viên — hãy đổi sang tài khoản Giáo viên trên tab CodeLuma vừa mở rồi bấm chấm lại."
+      );
+    }
+
+    lastPing = await pingTabWorkerStatus(tabId);
+    if (lastPing.ready) {
+      return tabId;
+    }
+
+    if (!didReload && attempt >= 14 && currentTab.status === "complete") {
+      didReload = true;
+      await chrome.tabs.reload(tabId).catch(() => {});
+    }
+  }
+
+  // Dự phòng cuối: nếu trình duyệt có chính sách tiết kiệm pin cực đoan khóa cả timer tab ẩn,
+  // đánh thức nhanh tab worker để chạy rAF hydration rồi trả tiêu điểm ngay về tab LMS.
+  if (lastPing.bridgeAlive && !lastPing.ready) {
+    await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+    for (let wakeAttempt = 0; wakeAttempt < 10; wakeAttempt++) {
+      await sleep(220);
+      lastPing = await pingTabWorkerStatus(tabId);
+      if (lastPing.ready) {
+        if (callerTabId != null) {
+          await chrome.tabs.update(callerTabId, { active: true }).catch(() => {});
+        }
+        return tabId;
+      }
+    }
+    if (callerTabId != null) {
+      await chrome.tabs.update(callerTabId, { active: true }).catch(() => {});
+    }
+  }
+
+  if (!lastPing.bridgeAlive) {
+    throw new Error(
+      `Không kết nối được tiện ích với tab CodeLuma (${origin}) — hãy kiểm tra mạng hoặc tải lại (F5) trang CodeLuma rồi bấm chấm lại.`
+    );
   }
 
   throw new Error(
-    `Tab CodeLuma (${origin}) chưa cập nhật bản v1.4.0 — nếu đang test local hãy chạy pnpm dev ở localhost:3000, hoặc deploy nhánh mới lên Vercel.`
+    `Trang Chấm bài CodeLuma (${origin}) phản hồi chậm hơn dự kiến — hãy mở hoặc F5 lại tab CodeLuma rồi bấm Chấm lại AI.`
   );
 }
 
-function sendGradeExecToWorkerTab(tabId, payload) {
+async function ensureCodeLumaGradingWorkerTab(options = {}) {
+  if (inFlightWorkerTabPromise) {
+    return inFlightWorkerTabPromise;
+  }
+  inFlightWorkerTabPromise = ensureCodeLumaGradingWorkerTabInner(options).finally(
+    () => {
+      inFlightWorkerTabPromise = null;
+    }
+  );
+  return inFlightWorkerTabPromise;
+}
+
+function sendMessageToTabAsync(tabId, message) {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.sendMessage(tabId, message, (response) => {
+        const errMsg = chrome.runtime.lastError?.message;
+        if (errMsg) {
+          resolve({ ok: false, transportError: errMsg });
+          return;
+        }
+        resolve(response || { ok: false, transportError: "Empty response" });
+      });
+    } catch (err) {
+      resolve({
+        ok: false,
+        transportError: err instanceof Error ? err.message : "Send failed",
+      });
+    }
+  });
+}
+
+function sendGradeExecToWorkerTab(tabId, payload, forceDomWorker = false) {
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(
       tabId,
       {
         type: "CODELUMA_EXEC_GRADE",
         payload,
+        forceDomWorker,
       },
       (response) => {
         const errMsg = chrome.runtime.lastError?.message;
@@ -479,22 +651,85 @@ function sendGradeExecToWorkerTab(tabId, payload) {
   });
 }
 
+/**
+ * Thực thi chấm lẻ 1-Click:
+ * 1) Ưu tiên tận dụng ngay bất kỳ tab CodeLuma nào đang mở sẵn (qua API cùng origin
+ *    `/api/lms/grade-homework` hoặc DOM worker nếu đang ở `/teacher/assignments`) -> 0 mở tab thừa.
+ * 2) Nếu chưa có tab sẵn sàng (hoặc web đang chạy bản trước khi có `/api/lms/grade-homework`),
+ *    tự động khởi tạo / đánh thức tab worker `/teacher/assignments?lms_worker=1`.
+ */
+async function executeSingleHomeworkGrade(payload, callerTabId = null) {
+  const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
+  const origin = await resolvePreferredCodeLumaOrigin(tabs);
+
+  const candidateTabs = tabs
+    .filter((t) => {
+      if (t.id == null || !String(t.url || "").startsWith(origin)) return false;
+      const p = getUrlPathname(t.url);
+      return !isAuthLoginPathname(p) && !isStudentPathname(p);
+    })
+    .sort((a, b) => {
+      const aExact = isExactDailyAssignmentsUrl(a.url) ? 0 : 1;
+      const bExact = isExactDailyAssignmentsUrl(b.url) ? 0 : 1;
+      return aExact - bExact;
+    });
+
+  for (const tab of candidateTabs) {
+    if (tab.id == null) continue;
+    const st = await pingTabWorkerStatus(tab.id);
+    if (!st.bridgeAlive) continue;
+
+    try {
+      const fastRes = await sendGradeExecToWorkerTab(tab.id, payload, false);
+      if (fastRes && !fastRes.fallbackNeeded) {
+        if (fastRes.catalog) {
+          await saveCatalogData(fastRes.catalog);
+        }
+        if (
+          fastRes.authError === "unauthenticated" ||
+          fastRes.authError === "forbidden_role"
+        ) {
+          await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+        }
+        return fastRes;
+      }
+    } catch {
+      // Thử tiếp qua luồng worker chuẩn bên dưới
+    }
+    break;
+  }
+
+  const workerTabId = await ensureCodeLumaGradingWorkerTab({
+    preferredOrigin: origin,
+    callerTabId,
+  });
+  const res = await sendGradeExecToWorkerTab(workerTabId, payload, false);
+  if (res && res.catalog) {
+    await saveCatalogData(res.catalog);
+  }
+  if (
+    res &&
+    (res.authError === "unauthenticated" || res.authError === "forbidden_role")
+  ) {
+    await chrome.tabs.update(workerTabId, { active: true }).catch(() => {});
+  }
+  return res;
+}
+
 async function openOrFocusCodeLumaPath(targetPath) {
   const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
-  const sortedTabs = [...tabs].sort((a, b) => {
-    const aLocal = /^http:\/\/(?:localhost|127\.0\.0\.1):/i.test(a.url || "") ? 0 : 1;
-    const bLocal = /^http:\/\/(?:localhost|127\.0\.0\.1):/i.test(b.url || "") ? 0 : 1;
-    return aLocal - bLocal;
-  });
-  if (sortedTabs.length > 0) {
+  const origin = await resolvePreferredCodeLumaOrigin(tabs);
+  const originTabs = tabs.filter(
+    (t) => t.id != null && String(t.url || "").startsWith(origin)
+  );
+  if (originTabs.length > 0) {
     const preferred =
-      sortedTabs.find((t) => isExactDailyAssignmentsUrl(t.url)) ||
-      sortedTabs.find((t) => String(t.url || "").includes("/teacher/assignments")) ||
-      sortedTabs[0];
+      originTabs.find((t) => isExactDailyAssignmentsUrl(t.url)) ||
+      originTabs.find((t) =>
+        String(t.url || "").includes("/teacher/assignments")
+      ) ||
+      originTabs[0];
     if (preferred.id != null) {
-      const origin = new URL(
-        preferred.url || "https://codeluma.vercel.app"
-      ).origin;
       await chrome.tabs.update(preferred.id, {
         active: true,
         url: `${origin}${targetPath}`,
@@ -506,7 +741,7 @@ async function openOrFocusCodeLumaPath(targetPath) {
     }
   }
   await chrome.tabs.create({
-    url: `https://codeluma.vercel.app${targetPath}`,
+    url: `${origin}${targetPath}`,
   });
 }
 
@@ -637,18 +872,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // ---------- 3. Danh mục Khóa học & Đề bài (nhẹ ~2KB) ----------
   if (message.type === "CODELUMA_SYNC_CATALOG") {
     (async () => {
-      const courses = Array.isArray(message.catalog?.courses)
-        ? message.catalog.courses
-        : [];
-      const assignments = Array.isArray(message.catalog?.assignments)
-        ? message.catalog.assignments
-        : [];
-      const saved = {
-        courses,
-        assignments,
-        syncedAt: new Date().toISOString(),
-      };
-      await chrome.storage.local.set({ [CATALOG_KEY]: saved });
+      await saveCatalogData(message.catalog);
       sendResponse({ ok: true });
     })();
     return true;
@@ -659,14 +883,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       let res = await chrome.storage.local.get(CATALOG_KEY);
       let catalog = res[CATALOG_KEY] || null;
       if (
-        (!catalog || !Array.isArray(catalog.assignments) || catalog.assignments.length === 0) &&
+        (!catalog ||
+          !Array.isArray(catalog.assignments) ||
+          catalog.assignments.length === 0) &&
         message.autoWarm
       ) {
         try {
-          await ensureCodeLumaGradingWorkerTab();
-          await sleep(400);
-          res = await chrome.storage.local.get(CATALOG_KEY);
-          catalog = res[CATALOG_KEY] || null;
+          const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
+          const origin = await resolvePreferredCodeLumaOrigin(tabs);
+          let synced = false;
+          for (const tab of tabs) {
+            if (tab.id != null && String(tab.url || "").startsWith(origin)) {
+              const directCat = await sendMessageToTabAsync(tab.id, {
+                type: "CODELUMA_FETCH_CATALOG_DIRECT",
+              });
+              if (directCat && directCat.ok && directCat.catalog) {
+                catalog = await saveCatalogData(directCat.catalog);
+                synced = true;
+                break;
+              }
+            }
+          }
+          if (!synced) {
+            await ensureCodeLumaGradingWorkerTab({
+              preferredOrigin: origin,
+              callerTabId: sender?.tab?.id ?? null,
+            });
+            await sleep(400);
+            res = await chrome.storage.local.get(CATALOG_KEY);
+            catalog = res[CATALOG_KEY] || null;
+          }
         } catch {
           // Không chặn hiển thị thanh công cụ nếu chưa mở CodeLuma
         }
@@ -706,8 +952,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     (async () => {
       try {
-        const tabId = await ensureCodeLumaGradingWorkerTab();
-        const res = await sendGradeExecToWorkerTab(tabId, message.payload || {});
+        const res = await executeSingleHomeworkGrade(
+          message.payload || {},
+          sender?.tab?.id ?? null
+        );
         sendResponse(res);
       } catch (err) {
         sendResponse({

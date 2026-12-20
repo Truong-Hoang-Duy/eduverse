@@ -111,7 +111,7 @@ export function PublicCheckpointView({
           </div>
 
           <div className="flex items-center gap-2">
-            <CopyLinkButton />
+            <CopyLinkButton shortPath={checkpoint.shortPath} />
           </div>
         </div>
       </header>

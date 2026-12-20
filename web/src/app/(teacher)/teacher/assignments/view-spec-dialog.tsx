@@ -89,6 +89,7 @@ export function ViewSpecDialog({
 
   const [spec, setSpec] = useState<AssignmentSpec | null>(null);
   const [files, setFiles] = useState<AssignmentSpecFile[]>([]);
+  const [assignmentShortPath, setAssignmentShortPath] = useState("");
   const [error, setError] = useState("");
   const [pending, startLoad] = useTransition();
 
@@ -118,6 +119,7 @@ export function ViewSpecDialog({
       } else {
         setSpec(res.spec ?? null);
         setFiles(res.files ?? []);
+        setAssignmentShortPath(res.assignmentShortPath ?? "");
       }
     });
   }
@@ -129,6 +131,7 @@ export function ViewSpecDialog({
     setSelectedAttachmentIdx(0);
     setSpec(null);
     setFiles([]);
+    setAssignmentShortPath("");
     setError("");
     setShowAddForm(false);
     setShowReplaceMainForm(false);
@@ -201,13 +204,18 @@ export function ViewSpecDialog({
     });
   }
 
-  // Copy link file đề trực tiếp (signed URL) để gửi học viên
+  // Copy link ngắn gọn nhất (`/d/ptb5`...) để học viên dễ nhìn & gõ tay lên Chrome
   function handleCopyFileLink() {
-    const targetUrl =
+    const shortTarget =
+      activeTab === "main"
+        ? assignmentShortPath || mainFile?.shortPath
+        : activeAttachment?.shortPath;
+    const rawFallback =
       activeTab === "main" ? mainFile?.url : activeAttachment?.url;
-    const url =
-      targetUrl || `${window.location.origin}/checkpoints/${assignmentId}`;
-    navigator.clipboard.writeText(url);
+    const resolved = shortTarget
+      ? `${window.location.origin}${shortTarget}`
+      : rawFallback || `${window.location.origin}/checkpoints/${assignmentId}`;
+    navigator.clipboard.writeText(resolved);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   }
@@ -278,8 +286,15 @@ export function ViewSpecDialog({
               {/* Action trên header */}
               <div className="flex flex-wrap items-center gap-1.5">
                 {(() => {
+                  const shortTarget =
+                    activeTab === "main"
+                      ? assignmentShortPath || mainFile?.shortPath
+                      : activeAttachment?.shortPath;
                   const targetUrl =
-                    activeTab === "main" ? mainFile?.url : activeAttachment?.url;
+                    shortTarget ||
+                    (activeTab === "main"
+                      ? mainFile?.url
+                      : activeAttachment?.url);
 
                   return (
                     <>
@@ -294,10 +309,20 @@ export function ViewSpecDialog({
                               : "text-primary hover:bg-primary/10"
                           )}
                           onClick={handleCopyFileLink}
-                          title="Copy link file đề trực tiếp để gửi học sinh"
+                          title={
+                            shortTarget
+                              ? `Copy link ngắn gửi học sinh (${shortTarget})`
+                              : "Copy link file đề trực tiếp để gửi học sinh"
+                          }
                         >
                           <span>{copiedLink ? "✓" : "🔗"}</span>
-                          <span>{copiedLink ? "Đã chép link!" : "Copy link gửi học sinh"}</span>
+                          <span>
+                            {copiedLink
+                              ? shortTarget
+                                ? `Đã chép: ${shortTarget}`
+                                : "Đã chép link!"
+                              : "Copy link gửi học sinh"}
+                          </span>
                         </Button>
                       )}
 
@@ -307,13 +332,15 @@ export function ViewSpecDialog({
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground hover:bg-accent"
-                          title="Mở thẳng tới trang file này để gửi học sinh"
+                          title="Mở link rút gọn này trên tab mới"
                         >
                           <span>↗ Mở xem</span>
                         </a>
                       ) : isCheckpoint ? (
                         <a
-                          href={`/checkpoints/${assignmentId}`}
+                          href={
+                            assignmentShortPath || `/checkpoints/${assignmentId}`
+                          }
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -498,13 +525,13 @@ export function ViewSpecDialog({
                               </Button>
                             )}
 
-                          {mainFile.url && (
+                          {(mainFile.shortPath || mainFile.url) && (
                             <a
-                              href={mainFile.url}
+                              href={mainFile.shortPath || mainFile.url}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground hover:bg-accent"
-                              title="Mở xem file PDF trên tab mới"
+                              title="Mở xem bằng link ngắn trên tab mới"
                             >
                               <span>↗ Mở xem</span>
                             </a>
@@ -735,13 +762,17 @@ export function ViewSpecDialog({
                                 </Button>
                               )}
 
-                            {activeAttachment.url && (
+                            {(activeAttachment.shortPath ||
+                              activeAttachment.url) && (
                               <a
-                                href={activeAttachment.url}
+                                href={
+                                  activeAttachment.shortPath ||
+                                  activeAttachment.url
+                                }
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground hover:bg-accent"
-                                title="Mở xem nguyên file trên tab mới"
+                                title="Mở xem bằng link ngắn trên tab mới"
                               >
                                 <span>↗ Mở xem</span>
                               </a>

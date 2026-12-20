@@ -9,7 +9,9 @@ import {
   encodeInstructionsWithAttachments,
   extractAttachmentPaths,
   getDisplayFileName,
+  isCheckpointAssignment,
 } from "@/lib/assignment-utils";
+import { buildSignedSpecShortPath } from "@/lib/checkpoint-data";
 import { docxToText } from "@/lib/docx-text";
 import { looksEncrypted } from "@/lib/file-check";
 import { ipynbToText } from "@/lib/ipynb-text";
@@ -695,11 +697,23 @@ export interface AssignmentSpecFile {
   kind: "text" | "image" | "pdf" | "download";
   content?: string;
   url?: string;
+  shortPath?: string;
 }
 
 export type AssignmentSpec =
-  | { kind: "text"; fileName: string; content: string; url?: string }
-  | { kind: "image" | "pdf" | "download"; fileName: string; url: string };
+  | {
+      kind: "text";
+      fileName: string;
+      content: string;
+      url?: string;
+      shortPath?: string;
+    }
+  | {
+      kind: "image" | "pdf" | "download";
+      fileName: string;
+      url: string;
+      shortPath?: string;
+    };
 
 async function loadSpecFile(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -792,6 +806,7 @@ export async function getAssignmentSpec(
 ): Promise<{
   spec?: AssignmentSpec;
   files?: AssignmentSpecFile[];
+  assignmentShortPath?: string;
   error?: string;
 }> {
   const supabase = await createClient();
@@ -804,21 +819,28 @@ export async function getAssignmentSpec(
 
   // RLS (assignments_teacher_all): GV của khóa khác không thấy dòng nào.
   let assignment: {
+    session_number: number;
+    title: string;
     spec_file_path: string | null;
     instructions: string | null;
     attachment_file_paths?: string[] | null;
+    courses?: { code?: string | null } | Array<{ code?: string | null }> | null;
   } | null = null;
 
   const { data, error } = await supabase
     .from("assignments")
-    .select("spec_file_path, instructions, attachment_file_paths")
+    .select(
+      "session_number, title, spec_file_path, instructions, attachment_file_paths, courses(code)"
+    )
     .eq("id", assignmentId)
     .single();
 
   if (error || !data) {
     const { data: fallback, error: fallbackError } = await supabase
       .from("assignments")
-      .select("spec_file_path, instructions")
+      .select(
+        "session_number, title, spec_file_path, instructions, courses(code)"
+      )
       .eq("id", assignmentId)
       .single();
     if (fallbackError || !fallback) {
@@ -836,16 +858,48 @@ export async function getAssignmentSpec(
     return { error: "Đề bài này chưa có file đính kèm." };
   }
 
+  const courseRow = Array.isArray(assignment.courses)
+    ? assignment.courses[0]
+    : assignment.courses;
+  const courseCode = courseRow?.code ?? "";
+  const isCheckpoint = isCheckpointAssignment(assignment.title);
+  const assignmentShortPath = buildSignedSpecShortPath({
+    assignmentId,
+    courseCode,
+    sessionNumber: assignment.session_number,
+    isCheckpoint,
+  });
+
   const attachmentPaths = extractAttachmentPaths(
     assignment.instructions,
     assignment.attachment_file_paths
   );
 
   const pathsToLoad = [
-    { path: assignment.spec_file_path, isMain: true },
-    ...attachmentPaths.map((p) => ({
+    {
+      path: assignment.spec_file_path,
+      isMain: true,
+      shortPath:
+        attachmentPaths.length === 0
+          ? assignmentShortPath
+          : buildSignedSpecShortPath({
+              assignmentId,
+              courseCode,
+              sessionNumber: assignment.session_number,
+              isCheckpoint,
+              fileIndex: 0,
+            }),
+    },
+    ...attachmentPaths.map((p, idx) => ({
       path: p,
       isMain: false,
+      shortPath: buildSignedSpecShortPath({
+        assignmentId,
+        courseCode,
+        sessionNumber: assignment.session_number,
+        isCheckpoint,
+        fileIndex: idx + 1,
+      }),
     })),
   ];
 
@@ -856,7 +910,10 @@ export async function getAssignmentSpec(
       return { error: res.error };
     }
     if (res.file) {
-      files.push(res.file);
+      files.push({
+        ...res.file,
+        shortPath: item.shortPath,
+      });
     }
   }
 
@@ -872,14 +929,16 @@ export async function getAssignmentSpec(
           fileName: mainFile.fileName,
           content: mainFile.content ?? "",
           url: mainFile.url,
+          shortPath: mainFile.shortPath,
         }
       : {
           kind: mainFile.kind,
           fileName: mainFile.fileName,
           url: mainFile.url ?? "",
+          shortPath: mainFile.shortPath,
         };
 
-  return { spec, files };
+  return { spec, files, assignmentShortPath };
 }
 
 // ---------- Chấm bài — KHÔNG lưu gì, chỉ trả kết quả để copy ----------
