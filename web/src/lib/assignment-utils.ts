@@ -132,3 +132,86 @@ export function isCheckpointAssignment(
   if (!title || typeof title !== "string") return false;
   return /(?:checkpoint|check\s+point)/i.test(title);
 }
+
+/**
+ * Tạo mã định danh đề bài ngắn nhất có thể để học viên nhìn và gõ tay lên Chrome:
+ * - Mã khóa toàn chữ cái (VD: PTB, CSA, JSB) + Buổi 5 -> "ptb5", "csa10", "jsb1" (không cần dấu gạch nối).
+ * - Mã khóa có chứa chữ số (VD: C4K) + Buổi 5 -> "c4k-5" (tách rõ phần số của mã khóa và số buổi).
+ */
+export function buildShortSpecSlug(
+  courseCode: string | null | undefined,
+  sessionNumber: number | null | undefined
+): string {
+  const code = String(courseCode ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+  const session = Number(sessionNumber);
+  if (!code || !Number.isInteger(session) || session <= 0) {
+    return "";
+  }
+  return /^[a-z]+$/.test(code) ? `${code}${session}` : `${code}-${session}`;
+}
+
+/**
+ * Tạo đường dẫn rút gọn `/d/<slug>` cho đề bài Checkpoint công khai (không cần token).
+ * - `fileIndex` không truyền: đường dẫn gốc `/d/ptb5`
+ * - `fileIndex = 0`: file đề chính `/d/ptb5/0`
+ * - `fileIndex >= 1`: tệp đính kèm thứ N `/d/ptb5/1`
+ */
+export function buildPublicCheckpointShortPath(
+  courseCode: string | null | undefined,
+  sessionNumber: number | null | undefined,
+  fallbackAssignmentId?: string,
+  fileIndex?: number
+): string {
+  const slug =
+    buildShortSpecSlug(courseCode, sessionNumber) ||
+    String(fallbackAssignmentId ?? "").trim();
+  if (!slug) return "/checkpoints";
+  return typeof fileIndex === "number" && Number.isInteger(fileIndex) && fileIndex >= 0
+    ? `/d/${slug}/${fileIndex}`
+    : `/d/${slug}`;
+}
+
+/**
+ * Phân tích bí danh `[Mã khóa][Số buổi]` (hỗ trợ cả `ptb5`, `ptb10`, `csa14`, `c4k-5`, `csa-buoi-5`, `ptb_checkpoint_9`).
+ */
+export function parseCourseSessionAlias(
+  rawAlias: string | null | undefined
+): { courseCode: string; sessionNumber: number } | null {
+  const clean = String(rawAlias ?? "").trim();
+  if (!clean) return null;
+
+  // 1. Có dấu phân tách `-` hoặc `_` (hỗ trợ cả mã khóa chứa chữ số như `c4k-5`, `c4k-10`, `ptb-buoi-10`)
+  const separated = clean.match(
+    /^([a-zA-Z0-9]+)[-_]+(?:(?:checkpoint|checkpoints|cp|buoi|session)[-_]*)?(\d{1,2})$/i
+  );
+  if (separated) {
+    const sessionNumber = Number(separated[2]);
+    if (sessionNumber > 0) {
+      return {
+        courseCode: separated[1].toLowerCase(),
+        sessionNumber,
+      };
+    }
+  }
+
+  // 2. Viết liền không dấu gạch (VD: `ptb5`, `ptb10`, `csa14`, `csabuoi5`)
+  const compact = clean.match(/^([a-zA-Z]+?)(\d{1,2})$/);
+  if (compact) {
+    const rawCode = compact[1].replace(
+      /(?:checkpoint|checkpoints|cp|buoi|session)$/i,
+      ""
+    );
+    const sessionNumber = Number(compact[2]);
+    if (rawCode && sessionNumber > 0) {
+      return {
+        courseCode: rawCode.toLowerCase(),
+        sessionNumber,
+      };
+    }
+  }
+
+  return null;
+}
