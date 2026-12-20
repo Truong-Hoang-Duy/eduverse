@@ -16,6 +16,7 @@ export interface SpckProjectSnapshot {
 
 export type SpckUrlKind =
   | "slide"
+  | "web_slide"
   | "github_repo"
   | "git_repo"
   | "github_incomplete"
@@ -96,7 +97,22 @@ const SLIDE_HOSTS = [
   "slidesgo.com",
   "powerpoint.office.com",
   "sway.office.com",
+  "tome.app",
+  "genially.com",
+  "view.genial.ly",
+  "visme.co",
+  "ahaslides.com",
+  "mentimeter.com",
+  "speakerdeck.com",
+  "slideshare.net",
+  "decktopus.com",
+  "ludus.one",
+  "marp.app",
+  "sli.dev",
 ];
+
+const WEB_SLIDE_HINT_RE =
+  /(?:^|[/\-_.\s])(?:slides?|presentations?|decks?|pitch|slidev|reveal|marp|baocao|bao[-_]?cao|thuyet[-_]?trinh|demo[-_]?day)(?:$|[/\-_.\s\d])/i;
 
 const FEATURE_HEADER_RE =
   /^(?:#{1,6}\s*)?(?:\*\*)?\s*(?:các\s+)?(?:chức\s+năng|tính\s+năng)(?:\s+chính)?(?:\s+của\s+(?:dự\s+án|sản\s+phẩm))?\s*:?\s*(?:\*\*)?$/i;
@@ -157,6 +173,9 @@ export function classifySpckUrl(rawUrl: string | null | undefined): {
 
   // 1. Slide thuyết trình
   if (hostMatches(host, "canva.site")) {
+    if (WEB_SLIDE_HINT_RE.test(`${host}${path}`)) {
+      return { kind: "web_slide", platform: "Web Slide" };
+    }
     return { kind: "live_demo", platform: "Canva Website" };
   }
   if (hostMatches(host, "canva.com") || hostMatches(host, "canva.link")) {
@@ -167,6 +186,13 @@ export function classifySpckUrl(rawUrl: string | null | undefined): {
     path.toLowerCase().startsWith("/presentation")
   ) {
     return { kind: "slide", platform: "Google Slides" };
+  }
+  if (
+    hostMatches(host, "figma.com") &&
+    (path.toLowerCase().startsWith("/slides") ||
+      path.toLowerCase().startsWith("/deck"))
+  ) {
+    return { kind: "slide", platform: "Figma Slides" };
   }
   if (SLIDE_HOSTS.some((d) => hostMatches(host, d))) {
     return {
@@ -213,7 +239,16 @@ export function classifySpckUrl(rawUrl: string | null | undefined): {
     return { kind: "google_drive", platform: "Google Docs/Sheets" };
   }
 
-  // 4. Live demo
+  // 4. Web Slide tự thiết kế & Live demo
+  if (hostMatches(host, "scratch.mit.edu")) {
+    return { kind: "live_demo", platform: "Scratch" };
+  }
+  if (hostMatches(host, "itch.io")) {
+    return { kind: "live_demo", platform: "itch.io" };
+  }
+  if (WEB_SLIDE_HINT_RE.test(`${host}${path}`)) {
+    return { kind: "web_slide", platform: "Web Slide" };
+  }
   if (hostMatches(host, "streamlit.app")) {
     return { kind: "live_demo", platform: "Streamlit" };
   }
@@ -225,12 +260,6 @@ export function classifySpckUrl(rawUrl: string | null | undefined): {
   }
   if (hostMatches(host, "github.io")) {
     return { kind: "live_demo", platform: "GitHub Pages" };
-  }
-  if (hostMatches(host, "scratch.mit.edu")) {
-    return { kind: "live_demo", platform: "Scratch" };
-  }
-  if (hostMatches(host, "itch.io")) {
-    return { kind: "live_demo", platform: "itch.io" };
   }
 
   return { kind: "live_demo", platform: null };
@@ -268,25 +297,59 @@ export function auditSpckProject(
   const repoCheck = repoRaw ? classifySpckUrl(repoRaw) : null;
   const demoCheck = demoRaw ? classifySpckUrl(demoRaw) : null;
   const notesUrls = extractUrls(notesRaw);
-  const notesChecks = notesUrls.map((u) => classifySpckUrl(u));
+  const notesChecks = notesUrls.map((u) => ({
+    url: u,
+    ...classifySpckUrl(u),
+  }));
 
   const duplicateRepoDemo = Boolean(
     repoRaw && demoRaw && normalizeUrl(repoRaw) === normalizeUrl(demoRaw)
   );
 
-  // Slide
+  // Slide (chấp nhận cả slide truyền thống lẫn website thuyết trình tự dựng)
   let slideStatus: SpckAuditSummary["slideStatus"] = "missing";
   let slidePlatform: string | null = null;
-  const notesSlide = notesChecks.find((c) => c.kind === "slide");
-  if (notesSlide) {
+  let acceptedSlideUrl = "";
+
+  const notesWebSlide = notesChecks.find((c) => c.kind === "web_slide");
+  const notesTradSlide = notesChecks.find((c) => c.kind === "slide");
+  const notesHostedDeck = notesChecks.find(
+    (c) =>
+      c.kind === "live_demo" &&
+      c.platform !== "Scratch" &&
+      c.platform !== "itch.io" &&
+      c.platform !== "Streamlit" &&
+      (!demoRaw || normalizeUrl(c.url) !== normalizeUrl(demoRaw))
+  );
+
+  if (notesWebSlide) {
     slideStatus = "present";
-    slidePlatform = notesSlide.platform ?? "Canva";
+    slidePlatform = "Web Slide";
+    acceptedSlideUrl = notesWebSlide.url;
+  } else if (notesTradSlide) {
+    slideStatus = "present";
+    slidePlatform = notesTradSlide.platform ?? "Canva";
+    acceptedSlideUrl = notesTradSlide.url;
+  } else if (notesHostedDeck) {
+    slideStatus = "present";
+    slidePlatform =
+      notesHostedDeck.platform === "Canva Website" ? "Canva" : "Web Slide";
+    acceptedSlideUrl = notesHostedDeck.url;
+  } else if (demoCheck?.kind === "web_slide") {
+    slideStatus = "present";
+    slidePlatform = "Web Slide";
+    acceptedSlideUrl = demoRaw;
   } else if (demoCheck?.kind === "slide") {
     slideStatus = "misplaced";
     slidePlatform = demoCheck.platform ?? "Canva";
-  } else if (repoCheck?.kind === "slide") {
+    acceptedSlideUrl = demoRaw;
+  } else if (repoCheck?.kind === "slide" || repoCheck?.kind === "web_slide") {
     slideStatus = "misplaced";
-    slidePlatform = repoCheck.platform ?? "Canva";
+    slidePlatform =
+      repoCheck.kind === "web_slide"
+        ? "Web Slide"
+        : (repoCheck.platform ?? "Canva");
+    acceptedSlideUrl = repoRaw;
   } else if (notesUrls.length > 0) {
     slideStatus = "wrong_link";
   }
@@ -298,7 +361,7 @@ export function auditSpckProject(
       repoStatus = "valid";
     } else if (repoCheck.kind === "google_drive") {
       repoStatus = "wrong_drive";
-    } else if (repoCheck.kind === "slide") {
+    } else if (repoCheck.kind === "slide" || repoCheck.kind === "web_slide") {
       repoStatus = "wrong_slide";
     } else if (repoCheck.kind === "localhost") {
       repoStatus = "wrong_localhost";
@@ -314,7 +377,7 @@ export function auditSpckProject(
   // Demo
   let demoStatus: SpckAuditSummary["demoStatus"] = "missing";
   if (demoCheck) {
-    if (demoCheck.kind === "live_demo") {
+    if (demoCheck.kind === "live_demo" || demoCheck.kind === "web_slide") {
       demoStatus = "valid";
     } else if (demoCheck.kind === "google_drive") {
       demoStatus = "wrong_drive";
@@ -350,10 +413,13 @@ export function auditSpckProject(
     }
 
     if (slideStatus === "present") {
+      const isWebSlide = slidePlatform === "Web Slide";
       badges.push({
-        label: `🎞️ Slide ${slidePlatform ?? "Canva"}`,
+        label: isWebSlide ? "🌐 Web Slide" : `🎞️ Slide ${slidePlatform ?? "Canva"}`,
         tone: "ok",
-        title: "Đã đính kèm đường dẫn slide thuyết trình",
+        title: isWebSlide
+          ? "Học viên tự thiết kế trang web trình chiếu trực tuyến"
+          : "Đã đính kèm đường dẫn slide thuyết trình",
       });
     } else if (slideStatus === "misplaced") {
       badges.push({
@@ -377,40 +443,24 @@ export function auditSpckProject(
 
     if (repoStatus === "valid") {
       badges.push({ label: "💻 GitHub", tone: "ok" });
-    } else if (repoStatus !== "missing") {
-      const repoWarnLabel =
-        repoStatus === "wrong_drive"
-          ? "⚠️ GitHub dán nhầm Drive"
-          : repoStatus === "wrong_incomplete"
-            ? "⚠️ GitHub thiếu tên repo"
-            : repoStatus === "wrong_localhost"
-              ? "⚠️ GitHub dán localhost"
-              : "⚠️ Link GitHub sai";
-      badges.push({
-        label: repoWarnLabel,
-        tone: "warn",
-        title: repoRaw,
-      });
     }
 
-    if (demoStatus === "valid") {
+    if (
+      demoStatus === "valid" &&
+      (!acceptedSlideUrl ||
+        normalizeUrl(demoRaw) !== normalizeUrl(acceptedSlideUrl))
+    ) {
       badges.push({
         label: `🌐 Demo${demoCheck?.platform ? ` (${demoCheck.platform})` : ""}`,
         tone: "ok",
       });
-    } else if (demoStatus !== "missing" && !(duplicateRepoDemo && repoStatus === "wrong_drive")) {
-      const demoWarnLabel =
-        demoStatus === "wrong_drive"
-          ? "⚠️ Demo dán nhầm Drive"
-          : demoStatus === "wrong_repo"
-            ? "⚠️ Demo dán nhầm GitHub"
-            : demoStatus === "wrong_localhost"
-              ? "⚠️ Demo dán localhost"
-              : "⚠️ Link demo sai";
+    }
+
+    if (repoStatus === "wrong_drive" || demoStatus === "wrong_drive") {
       badges.push({
-        label: demoWarnLabel,
-        tone: "warn",
-        title: demoRaw,
+        label: "📁 Drive",
+        tone: "muted",
+        title: "Học viên đính kèm đường dẫn Google Drive",
       });
     }
 
