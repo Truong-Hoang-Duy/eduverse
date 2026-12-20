@@ -1,4 +1,4 @@
-# CodeLuma → MindX LMS Bridge (Chrome Extension v1.4.2)
+# CodeLuma → MindX LMS Bridge (Chrome Extension v1.4.3)
 
 Tiện ích mở rộng nội bộ giúp giáo viên kết nối 2 chiều giữa **CodeLuma** và giao diện **MindX LMS** (0 lưu DB phụ, tự động xóa sạch dữ liệu tạm sau khi điền xong):
 

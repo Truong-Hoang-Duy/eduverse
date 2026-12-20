@@ -7,7 +7,7 @@
  */
 
 (function initCodeLumaBridge() {
-  const BRIDGE_VERSION = "1.4.2";
+  const BRIDGE_VERSION = "1.4.3";
 
   // Đánh dấu cho web CodeLuma biết Extension đã được cài sẵn
   document.documentElement.dataset.codelumaLmsBridge = BRIDGE_VERSION;
@@ -169,6 +169,16 @@
         pathname: window.location.pathname || "",
         version: BRIDGE_VERSION,
       });
+      return false;
+    }
+
+    if (message.type === "CODELUMA_NOTIFY_NEW_HW_BATCH") {
+      window.dispatchEvent(
+        new CustomEvent("codeluma-lms-hw-batch-available", {
+          detail: { batchId: message.batchId || "" },
+        })
+      );
+      sendResponse({ ok: true });
       return false;
     }
 
