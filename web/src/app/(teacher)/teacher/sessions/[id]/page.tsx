@@ -13,6 +13,7 @@ import { requireProfile } from "@/lib/get-profile";
 import { createClient } from "@/lib/supabase/server";
 
 import type { PriorReviewHistoryItem } from "@/lib/actions/reviews";
+import { splitStudentNoteAndGradingSummaryFallback } from "@/lib/review-drafts";
 import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
 
 import { ReviewList } from "./review-list";
@@ -66,6 +67,7 @@ interface PriorReviewRow {
   is_absent: boolean;
   is_makeup_done?: boolean;
   student_note?: string | null;
+  grading_summary?: string | null;
   sessions: {
     id: string;
     session_number: number;
@@ -182,7 +184,7 @@ export default async function SessionDetailPage({
     supabase
       .from("student_reviews")
       .select(
-        "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done, student_note"
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done, student_note, grading_summary"
       )
       .eq("session_id", session.id),
     // Nhận xét các buổi khác (cùng lớp) — phục vụ: (1) AI tránh lặp lời văn,
@@ -192,8 +194,8 @@ export default async function SessionDetailPage({
       .from("student_reviews")
       .select(
         hasFinalColumn
-          ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
-          : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
+          ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, grading_summary, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
+          : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, grading_summary, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
       )
       .eq("sessions.class_id", session.class_id)
       .neq("sessions.id", session.id),
@@ -207,9 +209,40 @@ export default async function SessionDetailPage({
 
   let reviewsData = reviewsRes.data as ReviewRow[] | null;
   let priorReviewsData = priorReviewsRes.data as unknown as PriorReviewRow[] | null;
+  let reviewsErr = reviewsRes.error;
+  let priorErr = priorReviewsRes.error;
+
   if (
-    reviewsRes.error?.message?.includes("student_note") ||
-    priorReviewsRes.error?.message?.includes("student_note")
+    reviewsErr?.message?.includes("grading_summary") ||
+    priorErr?.message?.includes("grading_summary")
+  ) {
+    // Graceful fallback nếu DB live chưa kịp áp migration thêm cột grading_summary
+    const [retryReviews, retryPrior] = await Promise.all([
+      supabase
+        .from("student_reviews")
+        .select(
+          "student_id, strengths, improvements, ai_generated_comment, is_absent, is_makeup_done, student_note"
+        )
+        .eq("session_id", session.id),
+      supabase
+        .from("student_reviews")
+        .select(
+          hasFinalColumn
+            ? "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period, is_final_presentation)"
+            : "student_id, ai_generated_comment, strengths, improvements, is_absent, is_makeup_done, student_note, sessions!inner(id, session_number, title, content, class_id, review_context, is_periodic_test, is_project_period)"
+        )
+        .eq("sessions.class_id", session.class_id)
+        .neq("sessions.id", session.id),
+    ]);
+    reviewsData = (retryReviews.data ?? []) as ReviewRow[];
+    priorReviewsData = (retryPrior.data ?? []) as unknown as PriorReviewRow[];
+    reviewsErr = retryReviews.error;
+    priorErr = retryPrior.error;
+  }
+
+  if (
+    reviewsErr?.message?.includes("student_note") ||
+    priorErr?.message?.includes("student_note")
   ) {
     // Graceful fallback nếu DB live chưa kịp áp migration thêm cột student_note
     const [fallbackReviews, fallbackPrior] = await Promise.all([
@@ -233,6 +266,29 @@ export default async function SessionDetailPage({
     priorReviewsData =
       (fallbackPrior.data ?? []) as unknown as PriorReviewRow[];
   }
+
+  reviewsData = (reviewsData ?? []).map((r) => {
+    const split = splitStudentNoteAndGradingSummaryFallback(
+      r.student_note,
+      r.grading_summary
+    );
+    return {
+      ...r,
+      student_note: split.studentNote || null,
+      grading_summary: split.gradingSummary || null,
+    };
+  });
+  priorReviewsData = (priorReviewsData ?? []).map((r) => {
+    const split = splitStudentNoteAndGradingSummaryFallback(
+      r.student_note,
+      r.grading_summary
+    );
+    return {
+      ...r,
+      student_note: split.studentNote || null,
+      grading_summary: split.gradingSummary || null,
+    };
+  });
 
   let enrollmentRows = enrollments;
   if (!enrollments) {
@@ -334,6 +390,7 @@ export default async function SessionDetailPage({
       row.strengths.length === 0 &&
       row.improvements.length === 0 &&
       !row.student_note?.trim() &&
+      !row.grading_summary?.trim() &&
       !row.ai_generated_comment
     ) {
       continue;

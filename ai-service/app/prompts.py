@@ -441,8 +441,9 @@ SPCK_PLAIN_LANGUAGE_RULE = (
     "Hai mục mã nguồn GitHub và bản chạy thử trực tuyến (demo) là TÙY CHỌN, không bắt buộc. "
     "Nếu học viên bỏ trống hoặc dán link khác (như Google Drive...) vào đó thì TUYỆT ĐỐI KHÔNG chê, "
     "KHÔNG nhắc thiếu và KHÔNG yêu cầu bổ sung GitHub hay bản chạy thử trực tuyến trong nhận xét.\n"
-    "- CHỐNG SUY DIỄN / BỊA TÍNH NĂNG: CHỈ nhận xét dựa trên dữ liệu sản phẩm và quan sát thực tế được cung cấp. "
-    "Nếu sản phẩm là bài phân tích dữ liệu (chưa có web demo tương tác) thì TUYỆT ĐỐI KHÔNG bịa nhận xét về 'phần giao diện người dùng nhập dữ liệu'."
+    "- CHỐNG SUY DIỄN / BỊA TÍNH NĂNG: CHỈ nhận xét dựa trên dữ liệu sản phẩm, mô tả bài làm và ghi chú thực tế giáo viên cung cấp. "
+    "Nếu cả hồ sơ sản phẩm lẫn ghi chú của giáo viên đều cho thấy bài chỉ phân tích dữ liệu (không có web/ứng dụng demo tương tác) thì TUYỆT ĐỐI KHÔNG tự bịa nhận xét về 'phần giao diện người dùng nhập dữ liệu'; "
+    "ngược lại, nếu giáo viên có ghi nhận học viên đã xây dựng website hoặc ứng dụng demo thì BẮT BUỘC đưa điểm nổi bật đó vào nhận xét."
 )
 
 
@@ -1461,13 +1462,24 @@ def build_final_presentation_review_prompt(
         parts.append(f"{note_intro} {presentation_notes}")
 
     if grading_summary and grading_summary.strip():
-        parts.append(
-            "MÔ TẢ CHI TIẾT BÀI LÀM TỪ CÔNG CỤ CHẤM BÀI AI (CHẤM BÀI):\n"
-            f"{grading_summary.strip()}\n"
-            "🔴 HƯỚNG DẪN CHUYỂN HÓA BÀI LÀM: Hãy khai thác ĐẦY ĐỦ các ý làm tốt và các điểm nhỏ cần lưu ý ở trên để nhận xét có chiều sâu, nhiều ý riêng cho ĐÚNG học viên này — "
-            "nhưng BẮT BUỘC chuyển hóa toàn bộ sang ngôn ngữ tự nhiên, dễ hiểu với phụ huynh theo EXAM_ABSTRACTION_RULE "
-            "(TUYỆT ĐỐI KHÔNG chép nguyên tên biến, tên cột, tên tệp .csv, tên thư viện/hàm hay chỉ số kỹ thuật quá chi tiết)."
-        )
+        if is_exam:
+            parts.append(
+                "MÔ TẢ CHI TIẾT BÀI LÀM TỪ CÔNG CỤ CHẤM BÀI AI (CHẤM BÀI):\n"
+                f"{grading_summary.strip()}\n"
+                "🔴 HƯỚNG DẪN CHUYỂN HÓA BÀI LÀM: Hãy khai thác ĐẦY ĐỦ các ý làm tốt và các điểm nhỏ cần lưu ý ở trên để nhận xét có chiều sâu, nhiều ý riêng cho ĐÚNG học viên này — "
+                "nhưng BẮT BUỘC chuyển hóa toàn bộ sang ngôn ngữ tự nhiên, dễ hiểu với phụ huynh theo EXAM_ABSTRACTION_RULE "
+                "(TUYỆT ĐỐI KHÔNG chép nguyên tên biến, tên cột, tên tệp .csv, tên thư viện/hàm hay chỉ số kỹ thuật quá chi tiết)."
+            )
+        else:
+            parts.append(
+                "MÔ TẢ BÀI LÀM / GHI CHÚ SẢN PHẨM & BẢN DEMO DO GIÁO VIÊN TRỰC TIẾP BỔ SUNG (ƯU TIÊN KHAI THÁC):\n"
+                f"{grading_summary.strip()}\n"
+                "🔴 HƯỚNG DẪN KHAI THÁC GHI CHÚ SẢN PHẨM & BÀI LÀM: Đây là ghi chú thực tế giáo viên bổ sung khi xem sản phẩm và phần trình diễn của học viên "
+                "(kể cả những phần học viên đã làm được như website/ứng dụng demo trực tiếp cùng các tiêu chí đầu vào thực tế nhưng chưa điền trong hồ sơ dự án). "
+                "BẮT BUỘC phản ánh rõ các điểm nổi bật này vào mục 'Sản phẩm cuối khóa và buổi thuyết trình' bằng ngôn ngữ tự nhiên, gần gũi với phụ huynh "
+                "(ví dụ: ghi nhận rõ việc em xây dựng được trang web/ứng dụng demo định giá hoặc tra cứu dựa trên các nhóm thông tin thực tế của sản phẩm; "
+                "chuyển hóa các thuật ngữ mã nguồn, tên hàm hay chỉ số kỹ thuật khô cứng theo SPCK_PLAIN_LANGUAGE_RULE & EXAM_ABSTRACTION_RULE, nhưng KHÔNG ĐƯỢC làm mất thông tin về bản website/ứng dụng demo và chức năng thực tế giáo viên đã ghi nhận)."
+            )
 
     occasion = "buổi kiểm tra" if is_exam else "buổi thuyết trình"
     if current_strengths:

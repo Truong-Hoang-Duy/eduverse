@@ -50,6 +50,7 @@ import {
 } from "@/lib/actions/settings";
 import { buildLmsStudentPayload, pushToLmsBridge } from "@/lib/lms-bridge";
 import {
+  gradingSummaryStorageKey as getGradingSummaryStorageKey,
   observationsStorageKey as getObservationsStorageKey,
   spckNotesStorageKey as getSpckNotesStorageKey,
   studentNoteStorageKey as getStudentNoteStorageKey,
@@ -243,14 +244,27 @@ export function ReviewEditor({
     sessionId,
     studentId
   );
-  const gradingSummaryStorageKey = `eduverse_grading_summary_${sessionId}_${studentId}`;
+  const gradingSummaryStorageKey = getGradingSummaryStorageKey(
+    sessionId,
+    studentId
+  );
 
   const dbStudentNote = (existing?.student_note ?? "").trim();
+  const dbGradingSummary = (existing?.grading_summary ?? "").trim();
   const dbStrengthsKey = (existing?.strengths ?? []).join("\u0000");
   const dbImprovementsKey = (existing?.improvements ?? []).join("\u0000");
   const dbSpckNotes = useMemo(
     () =>
       restoreInitialSpckNotes(
+        dbStrengthsKey ? dbStrengthsKey.split("\u0000") : [],
+        dbImprovementsKey ? dbImprovementsKey.split("\u0000") : [],
+        null
+      ),
+    [dbStrengthsKey, dbImprovementsKey]
+  );
+  const dbObservations = useMemo(
+    () =>
+      restoreInitialObservations(
         dbStrengthsKey ? dbStrengthsKey.split("\u0000") : [],
         dbImprovementsKey ? dbImprovementsKey.split("\u0000") : [],
         null
@@ -270,9 +284,9 @@ export function ReviewEditor({
   const [selectedObservations, setSelectedObservations] = useState<string[]>(() =>
     restoreInitialObservations(existing?.strengths, existing?.improvements, null)
   );
-  // Mô tả bài làm / kết quả từ mục Chấm bài AI (dán vào khi chấm buổi 5, 9, 14) —
-  // lưu tạm vào localStorage để GV chuyển qua lại giữa các học viên không bị mất nháp.
-  const [gradingSummary, setGradingSummary] = useState("");
+  // Mô tả bài làm / kết quả từ mục Chấm bài AI hoặc ghi chú sản phẩm (Buổi 5, 9, 14) —
+  // lưu bền vững vào DB khi bấm "Lưu nhận xét", đồng thời giữ nháp ở localStorage.
+  const [gradingSummary, setGradingSummary] = useState(dbGradingSummary);
   const [rubricModalOpen, setRubricModalOpen] = useState(false);
   const [finalEvaluation, setFinalEvaluation] =
     useState<FinalPresentationEvaluation | null>(null);
@@ -453,14 +467,33 @@ export function ReviewEditor({
   }, [sessionId, studentId, isProjectPeriod]);
 
   useEffect(() => {
-    if (hasFinalEvaluation) {
+    if (!hasFinalEvaluation) return;
+    if (dbGradingSummary) {
+      setGradingSummary(dbGradingSummary);
       try {
-        if (hasDbObservations) {
+        localStorage.setItem(gradingSummaryStorageKey, dbGradingSummary);
+      } catch {}
+    } else {
+      try {
+        const savedSummary = localStorage.getItem(gradingSummaryStorageKey);
+        if (savedSummary) {
+          setGradingSummary(savedSummary);
+        }
+      } catch {}
+    }
+  }, [hasFinalEvaluation, dbGradingSummary, gradingSummaryStorageKey]);
+
+  useEffect(() => {
+    if (hasFinalEvaluation) {
+      if (hasDbObservations) {
+        try {
           localStorage.setItem(
             observationsStorageKey,
-            JSON.stringify(dbSpckNotes)
+            JSON.stringify(dbObservations)
           );
-        } else {
+        } catch {}
+      } else {
+        try {
           const draftObs = localStorage.getItem(observationsStorageKey);
           const restoredDraft = restoreInitialObservations(
             undefined,
@@ -470,11 +503,10 @@ export function ReviewEditor({
           if (restoredDraft.length > 0) {
             setSelectedObservations(restoredDraft);
           }
-        }
-        const savedSummary = localStorage.getItem(gradingSummaryStorageKey);
-        if (savedSummary) {
-          setGradingSummary(savedSummary);
-        }
+        } catch {}
+      }
+
+      try {
         const cached = localStorage.getItem(
           `eduverse_rubric_${sessionId}_${studentId}`
         );
@@ -511,12 +543,11 @@ export function ReviewEditor({
   }, [
     hasFinalEvaluation,
     hasDbObservations,
-    dbSpckNotes,
+    dbObservations,
     sessionId,
     studentId,
     initialComment,
     observationsStorageKey,
-    gradingSummaryStorageKey,
   ]);
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -2100,9 +2131,7 @@ export function ReviewEditor({
                           onClick={() => {
                             setGradingSummary("");
                             try {
-                              localStorage.removeItem(
-                                `eduverse_grading_summary_${sessionId}_${studentId}`
-                              );
+                              localStorage.removeItem(gradingSummaryStorageKey);
                             } catch {}
                           }}
                           className="text-[11px] text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
@@ -2113,15 +2142,18 @@ export function ReviewEditor({
                     </div>
                     <Textarea
                       id={`grading-summary-${studentId}`}
+                      name="grading_summary"
                       rows={4}
                       value={gradingSummary}
                       onChange={(e) => {
-                        setGradingSummary(e.target.value);
+                        const next = e.target.value;
+                        setGradingSummary(next);
                         try {
-                          localStorage.setItem(
-                            `eduverse_grading_summary_${sessionId}_${studentId}`,
-                            e.target.value
-                          );
+                          if (next.trim()) {
+                            localStorage.setItem(gradingSummaryStorageKey, next);
+                          } else {
+                            localStorage.removeItem(gradingSummaryStorageKey);
+                          }
                         } catch {}
                       }}
                       placeholder={

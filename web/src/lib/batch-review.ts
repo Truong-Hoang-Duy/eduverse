@@ -17,6 +17,7 @@ export interface SavedReviewSlice {
   ai_generated_comment: string | null;
   is_absent: boolean;
   student_note?: string | null;
+  grading_summary?: string | null;
 }
 
 export interface BatchStudentInputs {
@@ -26,6 +27,8 @@ export interface BatchStudentInputs {
   saveImprovements: string[];
   /** Ghi chú riêng sau khi ưu tiên nháp mới nhất (nếu có). */
   studentNote: string;
+  /** Mô tả bài làm / kết quả Chấm bài AI hoặc ghi chú sản phẩm sau khi gộp nháp + DB. */
+  gradingSummary: string;
   /** Mảng quan sát gửi vào `projectProgressNotes` khi `isProjectPeriod`. */
   projectProgressNotes: string[];
   /** Chuỗi quan sát gộp gửi vào `presentationNotes` khi `hasFinalEvaluation`. */
@@ -57,6 +60,9 @@ export function resolveBatchStudentInputs(params: {
   const savedImprovements = saved?.improvements ?? [];
   const studentNote =
     (draft?.studentNote ?? "").trim() || (saved?.student_note ?? "").trim();
+  const gradingSummary =
+    (draft?.gradingSummary ?? "").trim() ||
+    (saved?.grading_summary ?? "").trim();
 
   if (hasFinalEvaluation) {
     const mergedObs = mergeUniqueCaseInsensitive(
@@ -73,6 +79,7 @@ export function resolveBatchStudentInputs(params: {
       saveStrengths: split.strengths,
       saveImprovements: split.improvements,
       studentNote,
+      gradingSummary,
       projectProgressNotes: [],
       presentationNotes,
     };
@@ -89,6 +96,7 @@ export function resolveBatchStudentInputs(params: {
       saveStrengths: split.strengths,
       saveImprovements: split.improvements,
       studentNote,
+      gradingSummary: "",
       projectProgressNotes: mergedSpck,
       presentationNotes: "",
     };
@@ -98,6 +106,7 @@ export function resolveBatchStudentInputs(params: {
     saveStrengths: savedStrengths,
     saveImprovements: savedImprovements,
     studentNote,
+    gradingSummary: "",
     projectProgressNotes: [],
     presentationNotes: "",
   };
@@ -109,6 +118,7 @@ export function buildReviewSaveFormData(params: {
   strengths: string[];
   improvements: string[];
   studentNote: string;
+  gradingSummary?: string;
   aiComment: string;
   extraHiddenFields?: Record<string, string>;
 }): FormData {
@@ -118,6 +128,9 @@ export function buildReviewSaveFormData(params: {
   fd.set("is_absent", "false");
   fd.set("is_makeup_done", "false");
   fd.set("student_note", params.studentNote);
+  if (params.gradingSummary !== undefined) {
+    fd.set("grading_summary", params.gradingSummary);
+  }
   fd.set("ai_comment", params.aiComment);
   for (const s of params.strengths) {
     fd.append("strengths", s);

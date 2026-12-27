@@ -78,6 +78,7 @@ describe("substitute-classes domain helpers", () => {
           improvements: ["Cần cẩn thận"],
           ai_generated_comment: "Em học tốt",
           student_note: "  Em tự thêm âm thanh  ",
+          grading_summary: "  Có website demo về định giá cho thẻ pokemon.  ",
           is_absent: false,
         },
         s2: {
@@ -85,6 +86,7 @@ describe("substitute-classes domain helpers", () => {
           improvements: [],
           ai_generated_comment: "Should clear",
           student_note: "Should clear",
+          grading_summary: "Should clear",
           is_absent: true,
         },
       })
@@ -94,6 +96,7 @@ describe("substitute-classes domain helpers", () => {
         improvements: ["Cần cẩn thận"],
         ai_generated_comment: "Em học tốt",
         student_note: "Em tự thêm âm thanh",
+        grading_summary: "Có website demo về định giá cho thẻ pokemon.",
         is_absent: false,
       },
       s2: {

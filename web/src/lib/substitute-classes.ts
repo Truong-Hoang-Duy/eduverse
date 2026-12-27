@@ -36,6 +36,8 @@ export interface SubstituteReviewEntry {
   is_makeup_done?: boolean;
   /** Ghi chú riêng của GV về em trong buổi học (khi ô tích chưa có). */
   student_note?: string | null;
+  /** Mô tả bài làm / kết quả Chấm bài AI hoặc ghi chú sản phẩm (Buổi 5, 9, 14). */
+  grading_summary?: string | null;
 }
 
 export interface SubstituteSession {
@@ -197,6 +199,10 @@ export function sanitizeSubstituteReviews(
       typeof rec.student_note === "string" && rec.student_note.trim()
         ? rec.student_note.trim()
         : null;
+    const gradingSummary =
+      typeof rec.grading_summary === "string" && rec.grading_summary.trim()
+        ? rec.grading_summary.trim()
+        : null;
     const isAbsent = Boolean(rec.is_absent);
 
     result[studentId] = {
@@ -207,6 +213,9 @@ export function sanitizeSubstituteReviews(
       // Chỉ ghi khi true — giữ nguyên dạng JSON cũ cho các buổi không học bù.
       ...(isAbsent && rec.is_makeup_done === true ? { is_makeup_done: true } : {}),
       ...(!isAbsent && studentNote ? { student_note: studentNote } : {}),
+      ...(!isAbsent && gradingSummary
+        ? { grading_summary: gradingSummary }
+        : {}),
     };
   }
 
