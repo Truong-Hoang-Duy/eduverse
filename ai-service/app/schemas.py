@@ -215,6 +215,7 @@ class FinalPresentationReviewRequest(AiRequest):
     session_title: str | None = None
     session_content: str | None = None
     session_context: str | None = None
+    teacher_clarifications: list[str] = Field(default_factory=list, max_length=25)
 
 
 class MindxLetterEvaluation(BaseModel):

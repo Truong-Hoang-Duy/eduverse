@@ -69,12 +69,13 @@ Hai field tùy chọn (thêm 2026-11-29):
   câu; câu (2) đổi trọng tâm theo `session_format`; quy tắc số đông
   ("các em" chỉ khi ≥ ~½ lớp, ít hơn → "nhiều em"/"một số em").
 
-### Chuyên cần trong `/generate-final-presentation-review` (checkpoint / cuối khóa)
+### Chuyên cần & Câu hỏi làm rõ trong `/generate-final-presentation-review` (checkpoint / cuối khóa)
 `prior_reviews[].is_makeup_done` (thêm 2026-11-29): vắng nhưng đã học bù.
 `summarize_attendance()` ở `routes/reviews.py` tách 2 loại vắng; dòng lịch sử
 buổi đó ghi `[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]` thay vì `[VẮNG HỌC]`. Prompt viết
 "em có xin phép nghỉ học và đã đi học bù đầy đủ", tiêu chí `thai_do_tai_lop`
 không trừ như vắng thường (score 4-5).
+`teacher_clarifications: string[]` (thêm 2026-12-27): danh sách chỉ dẫn sư phạm từ thẻ hỏi nhanh kiểu Claude trước khi tạo đánh giá (0ms phía client, chỉ hỏi trên các chiều kỹ năng/nề nếp chưa có tham số truyền vào hoặc có tham số mâu thuẫn trong 7 nhóm bao phủ đủ 9 tiêu chí ĐNL; không hỏi sâu chi tiết mã nguồn/bài làm) — được đưa vào prompt với mức ưu tiên cao nhất để không đoán sai `kien_thuc_tu_hoc`, `thai_do_ve_nha`... Route đồng thời ép chuẩn hóa `score` (1..5) ↔ `level` (`1–2: TB`, `3–4: Khá`, `5: Giỏi`).
 
 ### POST /generate-student-summary — nhận xét TỔNG HỢP 1 học viên
 Input: `{student_name, class_code, course_name, total_sessions?: int, parent_friendly?: bool, reviews: [{session_number, session_title, strengths[], improvements[], comment?, is_absent?, is_makeup_done?}]}`

@@ -1082,6 +1082,7 @@ export interface GenerateFinalPresentationReviewInput {
   sessionTitle?: string;
   sessionContent?: string;
   sessionContext?: string;
+  teacherClarifications?: string[];
 }
 
 /** Gọi AI tổng kết toàn khóa học và đánh giá buổi thuyết trình hoặc bài kiểm tra định kỳ / cuối khóa. */
@@ -1129,6 +1130,7 @@ export async function generateFinalPresentationReview(
         session_title: input.sessionTitle || null,
         session_content: input.sessionContent || null,
         session_context: input.sessionContext || null,
+        teacher_clarifications: input.teacherClarifications ?? [],
       }
     );
     return { evaluation: data };
@@ -1142,3 +1144,4 @@ export async function generateFinalPresentationReview(
     };
   }
 }
+
