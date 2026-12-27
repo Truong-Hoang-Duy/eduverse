@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   collectSessionReviewDrafts,
+  encodeStudentNoteWithGradingSummaryFallback,
+  gradingSummaryStorageKey,
   mergeStudentNotes,
   observationsStorageKey,
   parseReviewDraftsMap,
   spckNotesStorageKey,
+  splitStudentNoteAndGradingSummaryFallback,
   studentNoteStorageKey,
 } from "./review-drafts";
 
@@ -41,6 +44,8 @@ describe("review-drafts", () => {
       [observationsStorageKey(sessionA, student2)]: JSON.stringify([
         "Thái độ làm bài nghiêm túc, tập trung tốt",
       ]),
+      [gradingSummaryStorageKey(sessionA, student2)]:
+        "  Có website demo về định giá cho thẻ pokemon.  ",
       [studentNoteStorageKey(sessionA, student2)]: "   ",
       [spckNotesStorageKey(sessionB, student1)]: JSON.stringify([
         "Quan sát buổi khác",
@@ -59,6 +64,7 @@ describe("review-drafts", () => {
       },
       [student2]: {
         observations: ["Thái độ làm bài nghiêm túc, tập trung tốt"],
+        gradingSummary: "Có website demo về định giá cho thẻ pokemon.",
       },
     });
   });
@@ -111,5 +117,49 @@ describe("review-drafts", () => {
     expect(
       mergeStudentNotes("Em tự vẽ nhân vật rất đẹp", "Em tự vẽ nhân vật")
     ).toBe("Em tự vẽ nhân vật rất đẹp");
+  });
+
+  it("đóng gói & giải mã fallback 0-downtime cho grading_summary trong student_note", () => {
+    const summary =
+      "Có website demo về định giá cho thẻ pokemon (tên pokemon, bộ phát hành, độ hiếm, phiên bản, ngôn ngữ, hệ, điểm thẩm định PSA Grade, năm phát hành, chỉ số HP).";
+    const encodedBoth = encodeStudentNoteWithGradingSummaryFallback(
+      "Thỉnh thoảng hơi vấp",
+      summary
+    );
+    expect(splitStudentNoteAndGradingSummaryFallback(encodedBoth, null)).toEqual({
+      studentNote: "Thỉnh thoảng hơi vấp",
+      gradingSummary: summary,
+    });
+
+    // Chỉ có grading_summary (không có student_note)
+    const encodedOnlySummary = encodeStudentNoteWithGradingSummaryFallback(
+      "",
+      summary
+    );
+    expect(
+      splitStudentNoteAndGradingSummaryFallback(encodedOnlySummary, null)
+    ).toEqual({
+      studentNote: "",
+      gradingSummary: summary,
+    });
+
+    // Khi giáo viên xóa trắng grading_summary rồi bấm Lưu -> gỡ sạch marker fallback
+    const cleared = encodeStudentNoteWithGradingSummaryFallback(
+      encodedBoth,
+      "   "
+    );
+    expect(cleared).toBe("Thỉnh thoảng hơi vấp");
+    expect(splitStudentNoteAndGradingSummaryFallback(cleared, null)).toEqual({
+      studentNote: "Thỉnh thoảng hơi vấp",
+      gradingSummary: "",
+    });
+
+    // Khi cột riêng `grading_summary` đã có dữ liệu -> ưu tiên cột riêng và vẫn tách sạch `student_note`
+    expect(
+      splitStudentNoteAndGradingSummaryFallback(encodedBoth, "Bản mới trên cột riêng")
+    ).toEqual({
+      studentNote: "Thỉnh thoảng hơi vấp",
+      gradingSummary: "Bản mới trên cột riêng",
+    });
   });
 });

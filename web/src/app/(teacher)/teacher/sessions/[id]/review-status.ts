@@ -12,6 +12,8 @@ export interface ExistingReview {
   is_makeup_done?: boolean;
   /** Ghi chú riêng của GV về em trong buổi học (khi ô tích chưa có). */
   student_note?: string | null;
+  /** Mô tả bài làm / kết quả Chấm bài AI hoặc ghi chú sản phẩm (Buổi 5, 9, 14). */
+  grading_summary?: string | null;
 }
 
 /** Điểm mạnh/cải thiện của CHÍNH một em ở một buổi trước — nguồn copy "buổi
@@ -61,6 +63,7 @@ export function reviewSignature(existing: ExistingReview | null): string {
     existing.is_absent ? "1" : "0",
     existing.is_makeup_done ? "1" : "0",
     existing.student_note ?? "",
+    existing.grading_summary ?? "",
     existing.ai_generated_comment ?? "",
   ].join("~");
 }

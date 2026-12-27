@@ -491,6 +491,35 @@ def test_all_nine_dnl_criteria_adapt_scope_between_exam_and_presentation() -> No
     assert "hoàn thành tốt sản phẩm cuối khóa và buổi thuyết trình" in presentation_prompt
 
 
+def test_final_presentation_demo_day_preserves_teacher_product_demo_note() -> None:
+    demo_note = (
+        "Có website demo về định giá cho thẻ pokemon (tên pokemon, bộ phát hành, "
+        "độ hiếm, phiên bản, ngôn ngữ, hệ, điểm thẩm định PSA Grade, năm phát hành, chỉ số HP)."
+    )
+    prompt = build_final_presentation_review_prompt(
+        student_name="Nguyễn Hoàng Nhân",
+        class_code="CSA06",
+        course_name="Computer Science Advance",
+        academic_level="Giỏi",
+        project_name="Dự đoán giá thẻ Pokémon (Pokemon Card Price Predictor)",
+        project_description="Dự án phân tích và làm sạch bộ dữ liệu thẻ Pokémon",
+        project_features=["Dự đoán giá bán thẻ", "Tra cứu thẻ thật trong data có sẵn"],
+        presentation_notes="Thuyết trình khá tự tin. Demo mượt mà, ổn định.",
+        grading_summary=demo_note,
+        prior_reviews_text="THỐNG KÊ CHUYÊN CẦN: Đi học đầy đủ 12/12 buổi",
+        current_strengths=[],
+        current_improvements=[],
+        is_exam=False,
+        is_periodic_exam=False,
+        session_number=14,
+    )
+
+    assert "MÔ TẢ BÀI LÀM / GHI CHÚ SẢN PHẨM & BẢN DEMO DO GIÁO VIÊN TRỰC TIẾP BỔ SUNG" in prompt
+    assert demo_note in prompt
+    assert "KHÔNG ĐƯỢC làm mất thông tin về bản website/ứng dụng demo" in prompt
+
+
+
 
 
 

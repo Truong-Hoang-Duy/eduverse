@@ -40,7 +40,7 @@ describe("resolveBatchStudentInputs", () => {
     expect(res.studentNote).toBe("Đã hoàn thành slide Canva");
   });
 
-  it("gộp quan sát buổi kiểm tra / Buổi 14 kèm ghi chú riêng vào presentationNotes", () => {
+  it("gộp quan sát buổi kiểm tra / Buổi 14 kèm ghi chú riêng và giữ nguyên grading_summary", () => {
     const res = resolveBatchStudentInputs({
       saved: {
         strengths: ["Thuyết trình tự tin"],
@@ -48,6 +48,7 @@ describe("resolveBatchStudentInputs", () => {
         ai_generated_comment: null,
         is_absent: false,
         student_note: "Demo mượt mà",
+        grading_summary: "Có website demo về định giá cho thẻ pokemon.",
       },
       draft: {
         observations: ["Thuyết trình tự tin", "Trả lời câu hỏi tốt"],
@@ -58,6 +59,9 @@ describe("resolveBatchStudentInputs", () => {
 
     expect(res.presentationNotes).toBe(
       "Thuyết trình tự tin. Cần nói chậm lại. Trả lời câu hỏi tốt. Demo mượt mà"
+    );
+    expect(res.gradingSummary).toBe(
+      "Có website demo về định giá cho thẻ pokemon."
     );
     expect(res.saveStrengths).toContain("Thuyết trình tự tin");
     expect(res.saveImprovements).toContain("Cần nói chậm lại");
@@ -91,6 +95,7 @@ describe("buildReviewSaveFormData", () => {
       strengths: ["Mạnh 1", "Mạnh 2"],
       improvements: ["Cải thiện 1"],
       studentNote: "Ghi chú riêng",
+      gradingSummary: "Có website demo định giá thẻ pokemon",
       aiComment: "Sản phẩm: Dự đoán giá nhà\n\nNhững phần em đã thực hiện:\n- Làm sạch dữ liệu.",
       extraHiddenFields: { substitute_class_id: "sub-99" },
     });
@@ -100,6 +105,7 @@ describe("buildReviewSaveFormData", () => {
     expect(fd.get("is_absent")).toBe("false");
     expect(fd.get("is_makeup_done")).toBe("false");
     expect(fd.get("student_note")).toBe("Ghi chú riêng");
+    expect(fd.get("grading_summary")).toBe("Có website demo định giá thẻ pokemon");
     expect(fd.get("ai_comment")).toContain("Sản phẩm: Dự đoán giá nhà");
     expect(fd.getAll("strengths")).toEqual(["Mạnh 1", "Mạnh 2"]);
     expect(fd.getAll("improvements")).toEqual(["Cải thiện 1"]);

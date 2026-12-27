@@ -10,8 +10,10 @@ import {
   splitObservationsByPolarity,
 } from "@/lib/presentation-evaluation";
 import {
+  encodeStudentNoteWithGradingSummaryFallback,
   mergeStudentNotes,
   type SessionReviewDraftsMap,
+  splitStudentNoteAndGradingSummaryFallback,
 } from "@/lib/review-drafts";
 import { isSubstituteSession } from "@/lib/session-substitute";
 import { splitSpckNotesByPolarity } from "@/lib/spck-evaluation";
@@ -25,6 +27,20 @@ function isMissingStudentNoteColumnError(
   const msg = (error.message ?? "").toLowerCase();
   return (
     msg.includes("student_note") &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache"))
+  );
+}
+
+function isMissingGradingSummaryColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("grading_summary") &&
     (error.code === "42703" ||
       error.code === "PGRST204" ||
       msg.includes("does not exist") ||
@@ -67,6 +83,9 @@ export async function saveReview(
   const studentNote = isAbsent
     ? ""
     : String(formData.get("student_note") ?? "").trim();
+  const gradingSummary = isAbsent
+    ? ""
+    : String(formData.get("grading_summary") ?? "").trim();
 
   const basePayload = {
     session_id: sessionId,
@@ -83,9 +102,25 @@ export async function saveReview(
     {
       ...basePayload,
       student_note: studentNote || null,
+      grading_summary: gradingSummary || null,
     },
     { onConflict: "session_id,student_id" }
   );
+  if (isMissingGradingSummaryColumnError(error)) {
+    // Fallback 0-downtime: đóng gói kèm grading_summary vào student_note nếu DB live
+    // chưa chạy migration 20261227000000_student_reviews_grading_summary.sql.
+    const retryWithFallback = await supabase.from("student_reviews").upsert(
+      {
+        ...basePayload,
+        student_note: encodeStudentNoteWithGradingSummaryFallback(
+          studentNote,
+          gradingSummary
+        ),
+      },
+      { onConflict: "session_id,student_id" }
+    );
+    error = retryWithFallback.error;
+  }
   if (isMissingStudentNoteColumnError(error)) {
     // Graceful fallback nếu DB live chưa kịp áp migration thêm cột student_note.
     const retry = await supabase
@@ -132,6 +167,7 @@ interface ApplyRow {
   ai_generated_comment: string | null;
   is_absent: boolean;
   student_note?: string | null;
+  grading_summary?: string | null;
 }
 
 export interface ApplyFromSessionResult {
@@ -231,13 +267,13 @@ export async function applyReviewsFromSession(input: {
     supabase
       .from("student_reviews")
       .select(
-        "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note"
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note, grading_summary"
       )
       .eq("session_id", input.sourceSessionId),
     supabase
       .from("student_reviews")
       .select(
-        "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note"
+        "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note, grading_summary"
       )
       .eq("session_id", input.sessionId),
     // Lời văn các buổi TRƯỚC để AI không lặp cách diễn đạt.
@@ -259,9 +295,36 @@ export async function applyReviewsFromSession(input: {
 
   let sourceRows = sourceRowsRes.data as ApplyRow[] | null;
   let currentRows = currentRowsRes.data as ApplyRow[] | null;
+  let sourceFetchErr = sourceRowsRes.error;
+  let currentFetchErr = currentRowsRes.error;
+
   if (
-    isMissingStudentNoteColumnError(sourceRowsRes.error) ||
-    isMissingStudentNoteColumnError(currentRowsRes.error)
+    isMissingGradingSummaryColumnError(sourceFetchErr) ||
+    isMissingGradingSummaryColumnError(currentFetchErr)
+  ) {
+    const [retrySource, retryCurrent] = await Promise.all([
+      supabase
+        .from("student_reviews")
+        .select(
+          "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note"
+        )
+        .eq("session_id", input.sourceSessionId),
+      supabase
+        .from("student_reviews")
+        .select(
+          "student_id, strengths, improvements, ai_generated_comment, is_absent, student_note"
+        )
+        .eq("session_id", input.sessionId),
+    ]);
+    sourceRows = (retrySource.data ?? []) as ApplyRow[];
+    currentRows = (retryCurrent.data ?? []) as ApplyRow[];
+    sourceFetchErr = retrySource.error;
+    currentFetchErr = retryCurrent.error;
+  }
+
+  if (
+    isMissingStudentNoteColumnError(sourceFetchErr) ||
+    isMissingStudentNoteColumnError(currentFetchErr)
   ) {
     const [fallbackSource, fallbackCurrent] = await Promise.all([
       supabase
@@ -280,6 +343,20 @@ export async function applyReviewsFromSession(input: {
     sourceRows = (fallbackSource.data ?? []) as ApplyRow[];
     currentRows = (fallbackCurrent.data ?? []) as ApplyRow[];
   }
+
+  const normalizeApplyRow = (row: ApplyRow): ApplyRow => {
+    const split = splitStudentNoteAndGradingSummaryFallback(
+      row.student_note,
+      row.grading_summary
+    );
+    return {
+      ...row,
+      student_note: split.studentNote || null,
+      grading_summary: split.gradingSummary || null,
+    };
+  };
+  sourceRows = (sourceRows ?? []).map(normalizeApplyRow);
+  currentRows = (currentRows ?? []).map(normalizeApplyRow);
 
   const students = ((enrollments ?? []) as unknown as {
     profiles: { id: string; full_name: string } | null;
@@ -336,6 +413,7 @@ export async function applyReviewsFromSession(input: {
     strengths: string[];
     improvements: string[];
     student_note: string | null;
+    grading_summary: string | null;
     is_absent: boolean;
     created_by: string;
   }[] = [];
@@ -407,6 +485,9 @@ export async function applyReviewsFromSession(input: {
     const currentStudentNote =
       (currentDraft?.studentNote ?? "").trim() ||
       (current?.student_note ?? "").trim();
+    const currentGradingSummary =
+      (currentDraft?.gradingSummary ?? "").trim() ||
+      (current?.grading_summary ?? "").trim();
 
     const strengths = mergeUnique(currentStrengths, sourceStrengths);
     const improvements = mergeUnique(currentImprovements, sourceImprovements);
@@ -431,6 +512,7 @@ export async function applyReviewsFromSession(input: {
       strengths,
       improvements,
       student_note: studentNote || null,
+      grading_summary: currentGradingSummary || null,
       is_absent: false,
       created_by: user.id,
     });
@@ -455,6 +537,24 @@ export async function applyReviewsFromSession(input: {
   let { error: upsertError } = await supabase
     .from("student_reviews")
     .upsert(toUpsert, { onConflict: "session_id,student_id" });
+  if (isMissingGradingSummaryColumnError(upsertError)) {
+    const fallbackWithNote = toUpsert.map((row) => ({
+      session_id: row.session_id,
+      student_id: row.student_id,
+      strengths: row.strengths,
+      improvements: row.improvements,
+      student_note: encodeStudentNoteWithGradingSummaryFallback(
+        row.student_note,
+        row.grading_summary
+      ),
+      is_absent: row.is_absent,
+      created_by: row.created_by,
+    }));
+    const retryNote = await supabase
+      .from("student_reviews")
+      .upsert(fallbackWithNote, { onConflict: "session_id,student_id" });
+    upsertError = retryNote.error;
+  }
   if (isMissingStudentNoteColumnError(upsertError)) {
     const fallbackRows = toUpsert.map((row) => ({
       session_id: row.session_id,

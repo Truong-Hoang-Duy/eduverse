@@ -227,7 +227,8 @@ export function ReviewList({
           : null;
       const cachedGrading =
         isPeriodicTest || isFinalPresentation
-          ? readCachedGradingSummaryFromStorage(sessionId, student.id)
+          ? readCachedGradingSummaryFromStorage(sessionId, student.id).trim() ||
+            (review?.grading_summary ?? "").trim()
           : "";
       const item = buildLmsStudentPayload({
         studentName: student.full_name,
@@ -329,10 +330,9 @@ export function ReviewList({
         let aiErrorMsg: string | undefined;
 
         if (hasFinalEvaluation) {
-          const gradingSummary = readCachedGradingSummaryFromStorage(
-            sessionId,
-            student.id
-          ).trim();
+          const gradingSummary =
+            inputs.gradingSummary ||
+            readCachedGradingSummaryFromStorage(sessionId, student.id).trim();
           const res = await generateFinalPresentationReview({
             studentName: student.full_name,
             classCode: classCode ?? "",
@@ -428,6 +428,7 @@ export function ReviewList({
           strengths: inputs.saveStrengths,
           improvements: inputs.saveImprovements,
           studentNote: inputs.studentNote,
+          gradingSummary: hasFinalEvaluation ? inputs.gradingSummary : undefined,
           aiComment: generatedComment,
           extraHiddenFields,
         });

@@ -7,6 +7,13 @@
 export const SPCK_NOTES_STORAGE_PREFIX = "eduverse_spck_notes_";
 export const OBSERVATIONS_STORAGE_PREFIX = "eduverse_observations_";
 export const STUDENT_NOTE_STORAGE_PREFIX = "eduverse_student_note_";
+export const GRADING_SUMMARY_STORAGE_PREFIX = "eduverse_grading_summary_";
+
+/**
+ * Dấu phân tách dự phòng 0-downtime trong `student_reviews.student_note` khi DB live
+ * chưa kịp chạy migration thêm cột `student_reviews.grading_summary`.
+ */
+export const GRADING_SUMMARY_FALLBACK_MARKER = "[__GRADING_SUMMARY__]";
 
 /** CustomEvent đồng bộ ngay state các ReviewEditor sau khi SessionForm áp buổi trước. */
 export const SYNC_REVIEW_DRAFTS_EVENT = "eduverse:sync-review-drafts";
@@ -21,6 +28,7 @@ export interface StudentReviewDraft {
   spckNotes?: string[];
   observations?: string[];
   studentNote?: string;
+  gradingSummary?: string;
 }
 
 export type SessionReviewDraftsMap = Record<string, StudentReviewDraft>;
@@ -28,6 +36,7 @@ export type SessionReviewDraftsMap = Record<string, StudentReviewDraft>;
 const MAX_DRAFT_ITEMS = 100;
 const MAX_ITEM_LENGTH = 500;
 const MAX_STUDENT_NOTE_LENGTH = 2000;
+const MAX_GRADING_SUMMARY_LENGTH = 8000;
 
 export function spckNotesStorageKey(
   sessionId: string,
@@ -48,6 +57,52 @@ export function studentNoteStorageKey(
   studentId: string
 ): string {
   return `${STUDENT_NOTE_STORAGE_PREFIX}${sessionId}_${studentId}`;
+}
+
+export function gradingSummaryStorageKey(
+  sessionId: string,
+  studentId: string
+): string {
+  return `${GRADING_SUMMARY_STORAGE_PREFIX}${sessionId}_${studentId}`;
+}
+
+/**
+ * Tách sạch `student_note` và `grading_summary` từ dữ liệu DB (ưu tiên cột riêng
+ * `grading_summary`, đồng thời giải mã an toàn nếu dòng cũ đang lưu fallback trong `student_note`).
+ */
+export function splitStudentNoteAndGradingSummaryFallback(
+  rawStudentNote: string | null | undefined,
+  rawGradingSummary?: string | null | undefined
+): { studentNote: string; gradingSummary: string } {
+  const raw = rawStudentNote ?? "";
+  const markerIdx = raw.indexOf(GRADING_SUMMARY_FALLBACK_MARKER);
+  const cleanNote = (markerIdx >= 0 ? raw.slice(0, markerIdx) : raw).trim();
+  const fallbackSummary =
+    markerIdx >= 0
+      ? raw.slice(markerIdx + GRADING_SUMMARY_FALLBACK_MARKER.length).trim()
+      : "";
+  const explicitSummary = (rawGradingSummary ?? "").trim();
+  return {
+    studentNote: cleanNote,
+    gradingSummary: explicitSummary || fallbackSummary,
+  };
+}
+
+/**
+ * Đóng gói dự phòng `student_note` + `grading_summary` vào cột `student_note`
+ * chỉ khi DB chưa chạy migration thêm cột `grading_summary`.
+ */
+export function encodeStudentNoteWithGradingSummaryFallback(
+  studentNote: string | null | undefined,
+  gradingSummary: string | null | undefined
+): string | null {
+  const cleanNote =
+    splitStudentNoteAndGradingSummaryFallback(studentNote).studentNote;
+  const cleanSummary = (gradingSummary ?? "").trim();
+  if (!cleanSummary) return cleanNote || null;
+  return cleanNote
+    ? `${cleanNote}\n${GRADING_SUMMARY_FALLBACK_MARKER}\n${cleanSummary}`
+    : `${GRADING_SUMMARY_FALLBACK_MARKER}\n${cleanSummary}`;
 }
 
 function sanitizeStringArray(raw: unknown): string[] {
@@ -89,6 +144,7 @@ export function collectSessionReviewDrafts(
   const spckPrefix = `${SPCK_NOTES_STORAGE_PREFIX}${sessionId}_`;
   const obsPrefix = `${OBSERVATIONS_STORAGE_PREFIX}${sessionId}_`;
   const notePrefix = `${STUDENT_NOTE_STORAGE_PREFIX}${sessionId}_`;
+  const summaryPrefix = `${GRADING_SUMMARY_STORAGE_PREFIX}${sessionId}_`;
 
   const result: SessionReviewDraftsMap = {};
 
@@ -127,6 +183,15 @@ export function collectSessionReviewDrafts(
       if (note) {
         ensureEntry(studentId).studentNote = note;
       }
+    } else if (key.startsWith(summaryPrefix)) {
+      const studentId = key.slice(summaryPrefix.length);
+      if (!studentId) continue;
+      const summary = (storage.getItem(key) ?? "")
+        .trim()
+        .slice(0, MAX_GRADING_SUMMARY_LENGTH);
+      if (summary) {
+        ensureEntry(studentId).gradingSummary = summary;
+      }
     }
   }
 
@@ -161,12 +226,22 @@ export function parseReviewDraftsMap(
         typeof rec.studentNote === "string"
           ? rec.studentNote.trim().slice(0, MAX_STUDENT_NOTE_LENGTH)
           : "";
+      const gradingSummary =
+        typeof rec.gradingSummary === "string"
+          ? rec.gradingSummary.trim().slice(0, MAX_GRADING_SUMMARY_LENGTH)
+          : "";
 
-      if (spckNotes.length > 0 || observations.length > 0 || studentNote) {
+      if (
+        spckNotes.length > 0 ||
+        observations.length > 0 ||
+        studentNote ||
+        gradingSummary
+      ) {
         out[studentId] = {
           ...(spckNotes.length > 0 ? { spckNotes } : {}),
           ...(observations.length > 0 ? { observations } : {}),
           ...(studentNote ? { studentNote } : {}),
+          ...(gradingSummary ? { gradingSummary } : {}),
         };
       }
     }
