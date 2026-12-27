@@ -1356,6 +1356,9 @@ export async function saveSubstituteStudentReview(
   const studentNote = isAbsent
     ? ""
     : String(formData.get("student_note") ?? "").trim();
+  const gradingSummary = isAbsent
+    ? ""
+    : String(formData.get("grading_summary") ?? "").trim();
 
   const entry: SubstituteReviewEntry = {
     strengths,
@@ -1364,6 +1367,7 @@ export async function saveSubstituteStudentReview(
     is_absent: isAbsent,
     ...(isMakeupDone ? { is_makeup_done: true } : {}),
     ...(studentNote ? { student_note: studentNote } : {}),
+    ...(gradingSummary ? { grading_summary: gradingSummary } : {}),
   };
   const nowIso = new Date().toISOString();
 

@@ -272,6 +272,8 @@ export function SubstituteDetailClient({
         ai_generated_comment: rev.ai_generated_comment,
         is_absent: rev.is_absent,
         is_makeup_done: rev.is_makeup_done,
+        student_note: rev.student_note,
+        grading_summary: rev.grading_summary,
       });
     }
     return map;

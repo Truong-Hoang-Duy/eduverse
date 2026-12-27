@@ -646,6 +646,7 @@ export type Database = {
           ai_generated_comment: string | null
           created_at: string
           created_by: string
+          grading_summary: string | null
           id: string
           improvements: string[]
           is_absent: boolean
@@ -659,6 +660,7 @@ export type Database = {
           ai_generated_comment?: string | null
           created_at?: string
           created_by: string
+          grading_summary?: string | null
           id?: string
           improvements?: string[]
           is_absent?: boolean
@@ -672,6 +674,7 @@ export type Database = {
           ai_generated_comment?: string | null
           created_at?: string
           created_by?: string
+          grading_summary?: string | null
           id?: string
           improvements?: string[]
           is_absent?: boolean

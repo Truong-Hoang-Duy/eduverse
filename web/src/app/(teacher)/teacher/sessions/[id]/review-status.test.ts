@@ -82,6 +82,12 @@ describe("reviewSignature", () => {
     expect(reviewSignature({ ...base, is_absent: true })).not.toBe(before);
     expect(reviewSignature({ ...base, ai_generated_comment: "Em tiến bộ." })).not.toBe(before);
     expect(reviewSignature({ ...base, student_note: "Em tự vẽ nhân vật" })).not.toBe(before);
+    expect(
+      reviewSignature({
+        ...base,
+        grading_summary: "Có website demo về định giá cho thẻ pokemon.",
+      })
+    ).not.toBe(before);
   });
 
   it("should tell an empty row apart from no row at all", () => {
