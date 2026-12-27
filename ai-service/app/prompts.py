@@ -1368,6 +1368,7 @@ def build_final_presentation_review_prompt(
     project_demo_url: str | None = None,
     project_extra_notes: str | None = None,
     project_image_count: int = 0,
+    teacher_clarifications: list[str] | None = None,
 ) -> str:
     """Xây dựng prompt tổng kết toàn khóa học (Buổi 14 / Demo Day hoặc Bài kiểm tra cuối khóa)
     hoặc đánh giá bài kiểm tra định kỳ (Buổi 5, 9...).
@@ -1489,6 +1490,18 @@ def build_final_presentation_review_prompt(
     if current_improvements:
         parts.append(f"Điểm cần cải thiện trong {occasion}: {', '.join(current_improvements)}")
 
+    clean_clarifications = [
+        c.strip() for c in (teacher_clarifications or []) if c and c.strip()
+    ]
+    if clean_clarifications:
+        parts.append(
+            "XÁC NHẬN TRỰC TIẾP CỦA GIÁO VIÊN TRƯỚC KHI TẠO ĐÁNH GIÁ (NGUỒN SỰ THẬT ƯU TIÊN CAO NHẤT CHO NHẬN XÉT, 9 TIÊU CHÍ ĐNL & THƯ MINDX):\n"
+            + "\n".join(f"- {line}" for line in clean_clarifications)
+            + "\n🔴 QUY TẮC BẮT BUỘC TUÂN THỦ XÁC NHẬN CỦA GIÁO VIÊN: Giáo viên vừa trực tiếp trả lời các câu hỏi làm rõ ở trên cho học viên này. "
+            "BẮT BUỘC chấm điểm ('score' 1-5, 'level') và viết lời nhận xét của từng tiêu chí ĐNL tương ứng KHỚP 100% với xác nhận của thầy; "
+            "TUYỆT ĐỐI KHÔNG viết ngược lại, KHÔNG tự suy diễn 'chưa có ghi nhận tự học' hay 'làm đầy đủ BTVN' trái với đáp án thầy đã chọn!"
+        )
+
     prior_title = (
         "LỊCH SỬ HỌC TẬP CỦA TẤT CẢ CÁC BUỔI TRƯỚC ĐÓ (BẮT BUỘC tổng hợp bức tranh xuyên suốt từ tất cả các buổi này, không chỉ nhìn riêng buổi hôm nay):\n"
         if is_periodic_exam
@@ -1594,9 +1607,10 @@ def build_final_presentation_review_prompt(
         "Cả 9 tiêu chí hiển thị trên cùng một phiếu đánh giá nên PHẢI đa dạng cách mở câu và chuyển ý giữa các tiêu chí: KHÔNG lặp đi lặp lại kiểu mở đầu 'Em có khả năng...' / 'Trong các buổi học...' / 'Qua bài kiểm tra...' hay kết câu 'Em nên...' ở nhiều tiêu chí liền nhau.\n"
         "   Danh sách 9 tiêu chí bắt buộc (BẮT BUỘC GIỮ ĐÚNG RANH GIỚI TỪNG KHỐI):\n"
         "   - kien_thuc_tai_lop: [ĐNL] Kiến thức học viên đã được học tại lớp — CHỈ đánh giá mức độ hiểu bài giảng trên lớp và khả năng áp dụng đúng khái niệm, cú pháp, quy trình đã học vào bài làm (không lẫn sang tự học hay chuyên cần). Gợi ý mở câu bằng cách em nắm bài/vận dụng kiến thức và góp ý cụ thể phần kiến thức/thói quen rà soát cần củng cố.\n"
-        "   - kien_thuc_tu_hoc: [ĐNL] Kiến thức học viên tự học — CHỈ đánh giá khả năng tự tìm hiểu, tra cứu tài liệu, mày mò khám phá thêm kiến thức/tính năng ngoài bài giảng trên lớp (không kéo sang chuyện sửa lỗi/debug lạc đề):\n"
-        "     + Nếu có ghi nhận em chủ động tự tìm hiểu kiến thức/tính năng mới ngoài bài giảng (score 4-5): khen sự tò mò, tinh thần tự tìm tòi và cách em áp dụng tự tin vào bài làm/sản phẩm, rồi gợi ý hướng mở rộng thêm.\n"
-        "     + Nếu em chủ yếu nắm chắc phần thầy dạy trên lớp và chưa có nhiều phần tự học mở rộng (score 3): nhận xét chân thực, nhẹ nhàng và liền mạch — nêu em hiện chủ yếu bám sát nội dung trên lớp, ghi nhận nét chủ động khi tự xem lại tài liệu/tra cứu lệnh để hoàn thành bài, rồi khuyên em thử làm thêm bài mở rộng hoặc đọc thêm tài liệu để phát triển khả năng tự học.\n"
+        "   - kien_thuc_tu_hoc: [ĐNL] Kiến thức học viên tự học — CHỈ đánh giá khả năng tự tìm hiểu, tra cứu tài liệu, mày mò khám phá thêm kiến thức/công cụ/tính năng ngoài bài giảng trên lớp (không kéo sang chuyện sửa lỗi/debug lạc đề):\n"
+        "     + Nếu giáo viên xác nhận hoặc trong hồ sơ/ghi chú có dấu hiệu em chủ động tự tìm hiểu, ứng dụng phần mở rộng ngoài khuôn mẫu cơ bản (ví dụ: tự xây dựng trang web thuyết trình thay cho slide truyền thống, tự dựng website/ứng dụng demo tương tác, tự thêm tính năng/công cụ mới...): BẮT BUỘC ghi nhận đây là minh chứng rõ nét của tinh thần tự học & khám phá (score 4-5, level 'Khá' hoặc 'Giỏi'), khen sự chủ động tìm tòi rồi gợi ý hướng mở rộng tiếp theo; TUYỆT ĐỐI CẤM viết câu tự mâu thuẫn kiểu 'chưa có nhiều ghi nhận tự mở rộng... Dù vậy em đã tự xây dựng trang web...'.\n"
+        "     + Nếu giáo viên xác nhận em biết chủ động xem lại tài liệu và tự tra cứu lệnh khi làm bài (score 4, level 'Khá'): ghi nhận ý thức tự tra cứu tài liệu để hoàn thiện bài chỉn chu và khích lệ thử sức thêm bài mở rộng ngoài khung chuẩn (KHÔNG chê thiếu đọc tài liệu).\n"
+        "     + Chỉ khi thực sự chưa có dấu hiệu mở rộng ngoài giờ và giáo viên xác nhận em chủ yếu bám sát bài trên lớp (score 3, level 'Khá'): nhận xét chân thực, nhẹ nhàng rằng em hiện chủ yếu vận dụng kiến thức thầy hướng dẫn trên lớp, đồng thời khuyên em tập tra cứu thêm tài liệu và thử làm tính năng mở rộng nhỏ.\n"
         f"   - ky_nang_giao_tiep: [ĐNL] Kỹ năng giao tiếp, hợp tác — CHỈ đánh giá {comm_scope}. Nếu ít dữ liệu tương tác (score 3-4), nhận xét tự nhiên việc em lắng nghe hướng dẫn tốt, hợp tác ôn hòa trên lớp và khuyến khích mạnh dạn đặt câu hỏi hoặc chia sẻ ý tưởng nhiều hơn.\n"
         f"   - ky_nang_may_tinh: [ĐNL] Kỹ năng sử dụng máy tính — CHỈ đánh giá {comp_skill_scope}. Gắn góp ý cụ thể với thói quen thao tác gọn gàng, kiểm tra tên tệp/đường dẫn hoặc trình bày mã nguồn sạch sẽ.\n"
         "   - ky_nang_giai_quyet_van_de: [ĐNL] Kỹ năng giải quyết vấn đề — CHỈ đánh giá cách em phát hiện lỗi, bình tĩnh tìm nguyên nhân, tự sửa lỗi (debug) và vượt qua phần yêu cầu khó. Gợi ý mở câu bằng phản ứng thực tế của em khi gặp lỗi/bài khó và góp ý rèn tính kiên nhẫn kiểm thử kỹ các trường hợp dễ sai.\n"

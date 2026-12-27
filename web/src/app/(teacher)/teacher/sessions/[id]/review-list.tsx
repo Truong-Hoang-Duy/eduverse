@@ -25,6 +25,11 @@ import {
   shouldStopBatchOnError,
 } from "@/lib/batch-review";
 import {
+  buildCoreClarificationQuestions,
+  formatClarificationsForAi,
+  readClarificationStateFromStorage,
+} from "@/lib/review-clarifications";
+import {
   collectSessionReviewDrafts,
   mergeFinalEvaluationNote,
 } from "@/lib/review-drafts";
@@ -339,6 +344,29 @@ export function ReviewList({
           const gradingSummary =
             inputs.gradingSummary ||
             readCachedGradingSummaryFromStorage(sessionId, student.id).trim();
+          const savedClarify = readClarificationStateFromStorage(
+            sessionId,
+            student.id
+          );
+          const priorForStudent =
+            allPriorReviewsByStudentId?.get(student.id) ?? [];
+          const teacherClarifications = savedClarify
+            ? formatClarificationsForAi({
+                coreQuestions: buildCoreClarificationQuestions({
+                  isFinalPresentation: Boolean(isFinalPresentation),
+                  sessionNumber,
+                  academicLevel: student.academic_level,
+                  selectedObservations: [
+                    ...inputs.saveStrengths,
+                    ...inputs.saveImprovements,
+                  ],
+                  gradingSummary,
+                  project: proj,
+                  priorReviews: priorForStudent,
+                }),
+                answers: savedClarify.answers,
+              })
+            : [];
           const res = await generateFinalPresentationReview({
             studentName: student.full_name,
             classCode: classCode ?? "",
@@ -365,7 +393,7 @@ export function ReviewList({
               : undefined,
             presentationNotes: inputs.presentationNotes || undefined,
             gradingSummary: gradingSummary || undefined,
-            priorReviews: allPriorReviewsByStudentId?.get(student.id) ?? [],
+            priorReviews: priorForStudent,
             currentStrengths: [],
             currentImprovements: [],
             isExam,
@@ -374,6 +402,7 @@ export function ReviewList({
             sessionTitle,
             sessionContent,
             sessionContext: effectiveContext,
+            teacherClarifications,
           });
           aiErrorMsg = res.error;
           if (res.evaluation?.comment) {

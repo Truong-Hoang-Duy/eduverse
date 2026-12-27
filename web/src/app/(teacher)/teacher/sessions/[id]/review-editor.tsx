@@ -50,6 +50,14 @@ import {
 } from "@/lib/actions/settings";
 import { buildLmsStudentPayload, pushToLmsBridge } from "@/lib/lms-bridge";
 import {
+  buildCoreClarificationQuestions,
+  formatClarificationsForAi,
+  getActiveClarificationQuestions,
+  readClarificationStateFromStorage,
+  type StudentClarificationState,
+  writeClarificationStateToStorage,
+} from "@/lib/review-clarifications";
+import {
   gradingSummaryStorageKey as getGradingSummaryStorageKey,
   mergeFinalEvaluationNote,
   observationsStorageKey as getObservationsStorageKey,
@@ -92,6 +100,7 @@ import { cn } from "@/lib/utils";
 
 import { LmsInstallDialog } from "./lms-install-dialog";
 import { PresentationEvaluationCard } from "./presentation-evaluation-card";
+import { ReviewClarificationDialog } from "./review-clarification-dialog";
 import { type ExistingReview, isReviewed } from "./review-status";
 
 export interface ReviewOptionItem {
@@ -522,6 +531,12 @@ export function ReviewEditor({
       }
 
       try {
+        setSavedClarifications(
+          readClarificationStateFromStorage(sessionId, studentId)
+        );
+      } catch {}
+
+      try {
         const cached = localStorage.getItem(
           `eduverse_rubric_${sessionId}_${studentId}`
         );
@@ -573,6 +588,46 @@ export function ReviewEditor({
   const [copied, setCopied] = useState(false);
   const [lmsSent, setLmsSent] = useState(false);
   const [lmsInstallOpen, setLmsInstallOpen] = useState(false);
+  const [clarifyDialogOpen, setClarifyDialogOpen] = useState(false);
+  const [savedClarifications, setSavedClarifications] =
+    useState<StudentClarificationState | null>(null);
+
+  const coreClarificationQuestions = useMemo(
+    () =>
+      hasFinalEvaluation
+        ? buildCoreClarificationQuestions({
+            isFinalPresentation: Boolean(isFinalPresentation),
+            sessionNumber,
+            academicLevel: effectiveAcademicLevel,
+            selectedObservations,
+            gradingSummary,
+            project,
+            priorReviews: allPriorReviews,
+          })
+        : [],
+    [
+      hasFinalEvaluation,
+      isFinalPresentation,
+      sessionNumber,
+      effectiveAcademicLevel,
+      selectedObservations,
+      gradingSummary,
+      project,
+      allPriorReviews,
+    ]
+  );
+
+  const activeClarificationQuestions = useMemo(
+    () => getActiveClarificationQuestions(coreClarificationQuestions),
+    [coreClarificationQuestions]
+  );
+
+  const activeSavedClarificationsCount = useMemo(() => {
+    if (!savedClarifications) return 0;
+    return activeClarificationQuestions.filter((q) =>
+      Boolean(savedClarifications.answers[q.id]?.optionId)
+    ).length;
+  }, [activeClarificationQuestions, savedClarifications]);
 
   async function handlePushStudentToLms() {
     const item = buildLmsStudentPayload({
@@ -887,69 +942,101 @@ export function ReviewEditor({
   }
 
 
-  function handleGenerate() {
+  function runFinalEvaluationGeneration(teacherClarifications: string[]) {
+    setClarifyDialogOpen(false);
     setAiError("");
     setCopied(false);
     startAi(async () => {
       try {
-        if (hasFinalEvaluation) {
-          const combinedNotes = selectedObservations.join(". ");
+        const combinedNotes = selectedObservations.join(". ");
 
-          const res = await generateFinalPresentationReview({
-            studentName,
-            classCode: classCode ?? "",
-            courseName: courseName ?? "",
-            academicLevel: academicLevelLabel(effectiveAcademicLevel) ?? undefined,
-            projectName: isFinalPresentation ? project?.name : undefined,
-            projectDescription: isFinalPresentation
-              ? (project?.description ?? undefined)
-              : undefined,
-            projectFeatures: isFinalPresentation
-              ? (project?.features ?? undefined)
-              : undefined,
-            projectRepoUrl: isFinalPresentation
-              ? (project?.repo_url ?? undefined)
-              : undefined,
-            projectDemoUrl: isFinalPresentation
-              ? (project?.demo_url ?? undefined)
-              : undefined,
-            projectExtraNotes: isFinalPresentation
-              ? (project?.extra_notes ?? undefined)
-              : undefined,
-            projectImageCount: isFinalPresentation
-              ? (project?.image_urls?.length ?? 0)
-              : undefined,
-            presentationNotes: combinedNotes || undefined,
-            gradingSummary: gradingSummary.trim() || undefined,
-            priorReviews: allPriorReviews ?? [],
-            currentStrengths: [],
-            currentImprovements: [],
-            isExam: !isFinalPresentation && Boolean(isPeriodicTest),
-            isPeriodicExam,
-            sessionNumber,
-            sessionTitle,
-            sessionContent,
-            sessionContext: withSubstituteTeachingContext(
-              sessionContext,
-              isSubstituteTeaching
-            ),
-          });
-          if (res.error) {
-            setAiError(res.error);
-          } else if (res.evaluation) {
-            setComment(res.evaluation.comment);
-            setFinalEvaluation(res.evaluation);
-            try {
-              localStorage.setItem(
-                `eduverse_rubric_${sessionId}_${studentId}`,
-                JSON.stringify(res.evaluation)
-              );
-            } catch {}
-            setRubricModalOpen(true);
-          }
-          return;
+        const res = await generateFinalPresentationReview({
+          studentName,
+          classCode: classCode ?? "",
+          courseName: courseName ?? "",
+          academicLevel: academicLevelLabel(effectiveAcademicLevel) ?? undefined,
+          projectName: isFinalPresentation ? project?.name : undefined,
+          projectDescription: isFinalPresentation
+            ? (project?.description ?? undefined)
+            : undefined,
+          projectFeatures: isFinalPresentation
+            ? (project?.features ?? undefined)
+            : undefined,
+          projectRepoUrl: isFinalPresentation
+            ? (project?.repo_url ?? undefined)
+            : undefined,
+          projectDemoUrl: isFinalPresentation
+            ? (project?.demo_url ?? undefined)
+            : undefined,
+          projectExtraNotes: isFinalPresentation
+            ? (project?.extra_notes ?? undefined)
+            : undefined,
+          projectImageCount: isFinalPresentation
+            ? (project?.image_urls?.length ?? 0)
+            : undefined,
+          presentationNotes: combinedNotes || undefined,
+          gradingSummary: gradingSummary.trim() || undefined,
+          priorReviews: allPriorReviews ?? [],
+          currentStrengths: [],
+          currentImprovements: [],
+          isExam: !isFinalPresentation && Boolean(isPeriodicTest),
+          isPeriodicExam,
+          sessionNumber,
+          sessionTitle,
+          sessionContent,
+          sessionContext: withSubstituteTeachingContext(
+            sessionContext,
+            isSubstituteTeaching
+          ),
+          teacherClarifications,
+        });
+        if (res.error) {
+          setAiError(res.error);
+        } else if (res.evaluation) {
+          setComment(res.evaluation.comment);
+          setFinalEvaluation(res.evaluation);
+          try {
+            localStorage.setItem(
+              `eduverse_rubric_${sessionId}_${studentId}`,
+              JSON.stringify(res.evaluation)
+            );
+          } catch {}
+          setRubricModalOpen(true);
         }
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Có lỗi khi kết nối với máy chủ AI.";
+        if (
+          msg.includes("504") ||
+          msg.includes("unexpected response") ||
+          msg.includes("Failed to fetch")
+        ) {
+          setAiError(
+            "Máy chủ AI phản hồi quá thời gian cho phép (timeout 504). Có thể dịch vụ AI trên Render đang khởi động lại từ giấc ngủ đông, vui lòng chờ 30 giây rồi bấm thử lại!"
+          );
+        } else {
+          setAiError(msg);
+        }
+      }
+    });
+  }
 
+  function handleGenerate() {
+    if (hasFinalEvaluation) {
+      if (activeClarificationQuestions.length === 0) {
+        runFinalEvaluationGeneration([]);
+        return;
+      }
+      setClarifyDialogOpen(true);
+      return;
+    }
+
+    setAiError("");
+    setCopied(false);
+    startAi(async () => {
+      try {
         const res = await generateAiReview({
           studentName,
           sessionTitle,
@@ -1008,6 +1095,12 @@ export function ReviewEditor({
     startAiLetter(async () => {
       try {
         const combinedNotes = selectedObservations.join(". ");
+        const savedDirectives = savedClarifications
+          ? formatClarificationsForAi({
+              coreQuestions: coreClarificationQuestions,
+              answers: savedClarifications.answers,
+            })
+          : [];
 
         const res = await generateFinalPresentationReview({
           studentName,
@@ -1047,6 +1140,7 @@ export function ReviewEditor({
             sessionContext,
             isSubstituteTeaching
           ),
+          teacherClarifications: savedDirectives,
         });
 
         if (res.error) {
@@ -2555,6 +2649,16 @@ export function ReviewEditor({
                   >
                     {copied ? "✓ Đã copy" : "📋 Copy"}
                   </Button>
+                  {hasFinalEvaluation && activeSavedClarificationsCount > 0 && (
+                    <Badge
+                      variant="secondary"
+                      onClick={() => setClarifyDialogOpen(true)}
+                      className="h-7 px-2 text-[11px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 cursor-pointer hover:bg-emerald-500/25"
+                      title="Đã lưu câu trả lời làm rõ cho em này — bấm để xem hoặc sửa lại trước khi tạo"
+                    >
+                      ✓ Đã làm rõ ({activeSavedClarificationsCount})
+                    </Badge>
+                  )}
                   <Button
                     type="button"
                     size="sm"
@@ -2792,6 +2896,24 @@ export function ReviewEditor({
         open={lmsInstallOpen}
         onOpenChange={setLmsInstallOpen}
       />
+      {hasFinalEvaluation && (
+        <ReviewClarificationDialog
+          open={clarifyDialogOpen}
+          onOpenChange={setClarifyDialogOpen}
+          studentName={studentName}
+          isFinalPresentation={Boolean(isFinalPresentation)}
+          projectName={project?.name}
+          coreQuestions={coreClarificationQuestions}
+          savedState={savedClarifications}
+          isGeneratingReview={aiPending}
+          onConfirmGenerate={(directives, nextState) => {
+            setSavedClarifications(nextState);
+            writeClarificationStateToStorage(sessionId, studentId, nextState);
+            runFinalEvaluationGeneration(directives);
+          }}
+          onSkipGenerate={() => runFinalEvaluationGeneration([])}
+        />
+      )}
     </details>
   );
 }

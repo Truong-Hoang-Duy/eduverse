@@ -351,26 +351,18 @@ export function PresentationEvaluationCard({
 
                         {/* Cột phải: Segmented 1..5 + Badge Level + Nút Copy đặt cạnh nhau */}
                         <div className="flex items-center gap-2 shrink-0">
-                          {/* Badge Level động duy nhất (không render thừa 3 cái) */}
+                          {/* Badge Level động chuẩn quy ước Denise LMS (1-2: TB, 3-4: Khá, 5: Giỏi) */}
                           <Badge
                             variant="secondary"
                             className={`text-[10px] font-semibold border-0 px-2 py-0.5 ${
-                              evalItem.score === 5
+                              evalItem.score >= 5
                                 ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                                : evalItem.score === 4
+                                : evalItem.score >= 3
                                 ? "bg-blue-500/20 text-blue-700 dark:text-blue-300"
-                                : evalItem.score === 3
-                                ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
-                                : "bg-rose-500/20 text-rose-700 dark:text-rose-300"
+                                : "bg-amber-500/20 text-amber-700 dark:text-amber-300"
                             }`}
                           >
-                            {evalItem.score >= 5
-                              ? "Giỏi"
-                              : evalItem.score === 4
-                              ? "Khá"
-                              : evalItem.score === 3
-                              ? "TB"
-                              : "Cần cố gắng"}
+                            {scoreToLevel(evalItem.score)}
                           </Badge>
 
                           {/* Segmented Pill chọn điểm 1..5 liền khối, không viền rườm rà */}
