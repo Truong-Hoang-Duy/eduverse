@@ -3,6 +3,20 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 🧩 Gộp Chung Ô "Mô Tả Bài Làm / Chấm Bài AI" & "Ghi Chú Riêng Về Em" Thành 1 Ô Duy Nhất Cho Buổi 5, 9, 14 (2026-12-27, bởi: Gemini — nhánh `refactor/merge-final-eval-notes`, đã merge `develop` → `main` deploy production, 0 migration DB mới, 0 dep mới)
+- **Yêu cầu thực tế từ user:** ở Buổi 14 (Thuyết trình Demo Day) cũng như Buổi 5, 9 (Bài kiểm tra), có 2 ô textarea nằm sát nhau (*"Mô tả bài làm / Kết quả từ mục Chấm bài AI..."* và *"Ghi chú riêng về em (khi ô tích chưa có)"*) cùng phục vụ gửi ngữ cảnh cho AI nên bị trùng vai trò và tốn diện tích; user đồng ý gộp thành **1 ô duy nhất** cho cả Buổi 5, 9 và 14 (như vậy suốt toàn bộ 14 buổi học, mỗi học viên luôn chỉ có đúng 1 ô ghi chú tự do).
+- **Đã triển khai (`review-drafts.ts`, `review-editor.tsx`, `batch-review.ts`, `review-list.tsx`, `ai-service/app/prompts.py`, cùng bộ unit test):**
+  1. **Gộp gọn giao diện & bảo toàn 100% dữ liệu cũ (`mergeFinalEvaluationNote` trong `review-drafts.ts` + `review-editor.tsx`):**
+     - Khi `hasFinalEvaluation === true` (Buổi 5, 9, 14): ẩn hẳn khung *"📝 Ghi chú riêng về em"* bên dưới, chỉ giữ **1 ô duy nhất** bên trong khung Đánh giá năng lực (`Mô tả bài làm / Ghi chú riêng về sản phẩm & phần thuyết trình của em` ở Buổi 14; `Mô tả bài làm / Kết quả từ mục Chấm bài AI & ghi chú riêng về em` ở Buổi 5, 9). Buổi thường và buổi SPCK (1–4, 6–8, 10–13) giữ nguyên 100% ô *"Ghi chú riêng về em"*.
+     - Tự động nối gộp không trùng lặp dữ liệu từ `student_note` cũ (cả trong DB lẫn nháp `localStorage`) vào ô `gradingSummary` cho những học viên đã lưu ở cả 2 ô trước đây (không mất chữ nào); khi bấm **`💾 Lưu nhận xét`** hoặc **`✨ Nhận xét lại tất cả`** sẽ hợp nhất gọn vào `grading_summary` và dọn sạch `student_note` dư; khi bấm **`✕ Xóa nội dung`** xóa sạch cả 2 khóa `localStorage`.
+  2. **Tương thích trọn vẹn với bóc điểm LMS & Prompt AI (`lms-bridge.test.ts`, `ai-service/app/prompts.py`):**
+     - Kiểm chứng `parseCheckpointScoresFromText` vẫn trích xuất chính xác `Practice score` (thang 5) và 10 câu Trắc nghiệm ngay cả khi giáo viên gõ chung ghi chú tự do (VD *"Chưa làm BTVN (0/4 bài), vào lớp muộn"*) trong cùng 1 ô với kết quả dán từ Chấm bài AI.
+     - Cập nhật `build_final_presentation_review_prompt` (cả nhánh `is_exam` Buổi 5/9 lẫn nhánh Demo Day Buổi 14) để AI đồng thời chuyển hóa kết quả bài làm/sản phẩm theo `EXAM_ABSTRACTION_RULE` / `SPCK_PLAIN_LANGUAGE_RULE` và phản ánh trung thực các ghi chú riêng về thái độ, BTVN (`HOMEWORK_PEDAGOGY_RULE`), web slide hay phong thái thuyết trình vào nhận xét + 9 tiêu chí ĐNL + Thư từ MindX.
+- **Kiểm thử:** `ai-service/` pytest **170/170 PASS**; `web/` `pnpm lint` 0 lỗi, `pnpm typecheck` 0 lỗi, `pnpm test` **661/661 PASS** (58 files).
+
+Cập nhật bởi: Gemini
+
+---
 ## 💾 Fix Mất Ô "Mô Tả Bài Làm / Ghi Chú Sản Phẩm" Sau Khi Bấm Lưu Nhận Xét & Khai Thác Đầy Đủ Ghi Chú Website Demo Ở Buổi 14 (2026-12-27, bởi: Gemini — nhánh `fix/persist-grading-summary`, đã merge `develop` → `main` deploy production, migration tùy chọn `20261227000000_student_reviews_grading_summary.sql` kèm fallback 0-downtime, 0 dep mới)
 - **Triệu chứng thực tế user báo (`Nguyễn Hoàng Nhân` — `Lớp CSA06`, `Buổi 14: Thuyết trình sản phẩm cuối khóa & Tổng kết`, đề tài `Dự đoán giá thẻ Pokémon`):** giáo viên nhập nội dung `"Có website demo về định giá cho thẻ pokemon (tên pokemon, bộ phát hành, độ hiếm, phiên bản, ngôn ngữ, hệ, điểm thẩm định PSA Grade, năm phát hành, chỉ số HP)."` vào ô **`📋 Mô tả bài làm / Kết quả từ mục Chấm bài AI hoặc ghi chú sản phẩm`** rồi bấm **`💾 Lưu nhận xét`**, nhưng sau khi lưu/mở lại thì nội dung trong ô này bị mất (và nhận xét AI trước đó cũng chưa nhắc tới website demo định giá thẻ của học viên do `projects.demo_url = null`).
 - **Gốc lỗi (3 nguyên nhân kết hợp):**

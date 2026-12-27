@@ -51,6 +51,7 @@ import {
 import { buildLmsStudentPayload, pushToLmsBridge } from "@/lib/lms-bridge";
 import {
   gradingSummaryStorageKey as getGradingSummaryStorageKey,
+  mergeFinalEvaluationNote,
   observationsStorageKey as getObservationsStorageKey,
   spckNotesStorageKey as getSpckNotesStorageKey,
   studentNoteStorageKey as getStudentNoteStorageKey,
@@ -249,8 +250,19 @@ export function ReviewEditor({
     studentId
   );
 
+  const hasFinalEvaluation =
+    Boolean(isFinalPresentation) || Boolean(isPeriodicTest);
+  const isExam = Boolean(isPeriodicTest && !isFinalPresentation);
+  const isPeriodicExam = Boolean(
+    isPeriodicTest && !isFinalSession && !isFinalPresentation
+  );
+  const hideDemoScore = isExam;
+
   const dbStudentNote = (existing?.student_note ?? "").trim();
   const dbGradingSummary = (existing?.grading_summary ?? "").trim();
+  const dbMergedFinalNote = hasFinalEvaluation
+    ? mergeFinalEvaluationNote(dbGradingSummary, dbStudentNote)
+    : dbGradingSummary;
   const dbStrengthsKey = (existing?.strengths ?? []).join("\u0000");
   const dbImprovementsKey = (existing?.improvements ?? []).join("\u0000");
   const dbSpckNotes = useMemo(
@@ -284,20 +296,12 @@ export function ReviewEditor({
   const [selectedObservations, setSelectedObservations] = useState<string[]>(() =>
     restoreInitialObservations(existing?.strengths, existing?.improvements, null)
   );
-  // Mô tả bài làm / kết quả từ mục Chấm bài AI hoặc ghi chú sản phẩm (Buổi 5, 9, 14) —
+  // Ô gộp duy nhất cho Buổi 5, 9, 14 (Mô tả bài làm / Chấm bài AI + ghi chú riêng về sản phẩm/học viên) —
   // lưu bền vững vào DB khi bấm "Lưu nhận xét", đồng thời giữ nháp ở localStorage.
-  const [gradingSummary, setGradingSummary] = useState(dbGradingSummary);
+  const [gradingSummary, setGradingSummary] = useState(dbMergedFinalNote);
   const [rubricModalOpen, setRubricModalOpen] = useState(false);
   const [finalEvaluation, setFinalEvaluation] =
     useState<FinalPresentationEvaluation | null>(null);
-
-  const hasFinalEvaluation =
-    Boolean(isFinalPresentation) || Boolean(isPeriodicTest);
-  const isExam = Boolean(isPeriodicTest && !isFinalPresentation);
-  const isPeriodicExam = Boolean(
-    isPeriodicTest && !isFinalSession && !isFinalPresentation
-  );
-  const hideDemoScore = isExam;
 
   const {
     strengths: observationStrengths,
@@ -413,6 +417,7 @@ export function ReviewEditor({
   );
 
   useEffect(() => {
+    if (hasFinalEvaluation) return;
     try {
       if (dbStudentNote) {
         setStudentNote(dbStudentNote);
@@ -424,7 +429,7 @@ export function ReviewEditor({
         }
       }
     } catch {}
-  }, [dbStudentNote, studentNoteStorageKey]);
+  }, [hasFinalEvaluation, dbStudentNote, studentNoteStorageKey]);
 
   useEffect(() => {
     if (!isProjectPeriod) return;
@@ -468,20 +473,30 @@ export function ReviewEditor({
 
   useEffect(() => {
     if (!hasFinalEvaluation) return;
-    if (dbGradingSummary) {
-      setGradingSummary(dbGradingSummary);
+    if (dbMergedFinalNote) {
+      setGradingSummary(dbMergedFinalNote);
       try {
-        localStorage.setItem(gradingSummaryStorageKey, dbGradingSummary);
+        localStorage.setItem(gradingSummaryStorageKey, dbMergedFinalNote);
       } catch {}
     } else {
       try {
         const savedSummary = localStorage.getItem(gradingSummaryStorageKey);
-        if (savedSummary) {
-          setGradingSummary(savedSummary);
+        const draftLegacyNote = localStorage.getItem(studentNoteStorageKey);
+        const mergedDraft = mergeFinalEvaluationNote(
+          savedSummary,
+          draftLegacyNote
+        );
+        if (mergedDraft) {
+          setGradingSummary(mergedDraft);
         }
       } catch {}
     }
-  }, [hasFinalEvaluation, dbGradingSummary, gradingSummaryStorageKey]);
+  }, [
+    hasFinalEvaluation,
+    dbMergedFinalNote,
+    gradingSummaryStorageKey,
+    studentNoteStorageKey,
+  ]);
 
   useEffect(() => {
     if (hasFinalEvaluation) {
@@ -878,10 +893,7 @@ export function ReviewEditor({
     startAi(async () => {
       try {
         if (hasFinalEvaluation) {
-          const combinedNotes = [
-            ...selectedObservations,
-            ...(studentNote.trim() ? [studentNote.trim()] : []),
-          ].join(". ");
+          const combinedNotes = selectedObservations.join(". ");
 
           const res = await generateFinalPresentationReview({
             studentName,
@@ -995,10 +1007,7 @@ export function ReviewEditor({
     setAiError("");
     startAiLetter(async () => {
       try {
-        const combinedNotes = [
-          ...selectedObservations,
-          ...(studentNote.trim() ? [studentNote.trim()] : []),
-        ].join(". ");
+        const combinedNotes = selectedObservations.join(". ");
 
         const res = await generateFinalPresentationReview({
           studentName,
@@ -2111,7 +2120,7 @@ export function ReviewEditor({
                   )}
                 </div>
 
-                  {/* Mô tả bài làm / Kết quả từ mục Chấm bài AI */}
+                  {/* Ô gộp duy nhất cho Buổi 5, 9, 14: Mô tả bài làm / Chấm bài AI + Ghi chú riêng về em */}
                   <div className="pt-1 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Label
@@ -2121,8 +2130,8 @@ export function ReviewEditor({
                         <span>📋</span>
                         <span>
                           {isFinalPresentation
-                            ? "Mô tả bài làm / Kết quả từ mục Chấm bài AI hoặc ghi chú sản phẩm (tùy chọn)"
-                            : "Mô tả bài làm / Kết quả từ mục Chấm bài AI (tùy chọn)"}
+                            ? "Mô tả bài làm / Ghi chú riêng về sản phẩm & phần thuyết trình của em (tùy chọn)"
+                            : "Mô tả bài làm / Kết quả từ mục Chấm bài AI & ghi chú riêng về em (tùy chọn)"}
                         </span>
                       </Label>
                       {gradingSummary.trim() && (
@@ -2130,13 +2139,15 @@ export function ReviewEditor({
                           type="button"
                           onClick={() => {
                             setGradingSummary("");
+                            setStudentNote("");
                             try {
                               localStorage.removeItem(gradingSummaryStorageKey);
+                              localStorage.removeItem(studentNoteStorageKey);
                             } catch {}
                           }}
                           className="text-[11px] text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
                         >
-                          ✕ Xóa nội dung dán
+                          ✕ Xóa nội dung
                         </button>
                       )}
                     </div>
@@ -2153,13 +2164,14 @@ export function ReviewEditor({
                             localStorage.setItem(gradingSummaryStorageKey, next);
                           } else {
                             localStorage.removeItem(gradingSummaryStorageKey);
+                            localStorage.removeItem(studentNoteStorageKey);
                           }
                         } catch {}
                       }}
                       placeholder={
                         isFinalPresentation
-                          ? "Dán nhận xét chi tiết sản phẩm/code từ mục Chấm bài AI (nếu có) — AI sẽ tự chuyển hóa thuật ngữ kỹ thuật thành gạch đầu dòng dễ hiểu cho phụ huynh..."
-                          : "Dán kết quả từ mục Chấm bài AI vào đây (VD: THỰC HÀNH - Đã xây dựng mô hình..., chia dữ liệu kiểm thử..., vẽ biểu đồ..., còn lỗi nhỏ...) — AI sẽ tự chuyển hóa thuật ngữ kỹ thuật thành nhận xét gạch đầu dòng dễ hiểu."
+                          ? "Ghi chú thêm về sản phẩm, bản demo hoặc phong thái thuyết trình của em (VD: Có website demo định giá thẻ, tự làm web thuyết trình thay vì slide truyền thống nhưng chữ còn nhỏ, đôi lúc nói hơi vấp...) — AI sẽ tự chuyển hóa thành nhận xét tự nhiên cho phụ huynh."
+                          : "Dán kết quả từ mục Chấm bài AI và/hoặc gõ ghi chú riêng về em (VD: THỰC HÀNH: 85/100..., Chưa làm BTVN 0/4 bài, hôm nay vào lớp muộn...) — AI sẽ tự chuyển hóa thuật ngữ kỹ thuật & phản ánh đúng vào nhận xét + 9 tiêu chí ĐNL."
                       }
                       className="text-xs leading-relaxed bg-background resize-y min-h-[84px]"
                     />
@@ -2167,8 +2179,8 @@ export function ReviewEditor({
                       <span>💡</span>
                       <span>
                         {(allPriorReviews?.length ?? 0) > 0
-                          ? `AI sẽ tự động tổng hợp tình hình học tập của tất cả ${allPriorReviews?.length} buổi trước kết hợp mô tả bài làm trên để viết nhận xét gạch đầu dòng giàu ý, tự nhiên và không dùng thuật ngữ code quá chi tiết.`
-                          : "Dán kết quả từ mục Chấm bài AI vào ô trên — AI sẽ kết hợp với lịch sử các buổi trước để viết nhận xét gạch đầu dòng giàu ý, tự nhiên và dễ hiểu với phụ huynh."}
+                          ? `Lưu kèm buổi học — AI sẽ tự tổng hợp tình hình học tập của cả ${allPriorReviews?.length} buổi trước kết hợp toàn bộ mô tả bài làm & ghi chú riêng ở trên để viết nhận xét tự nhiên, giàu ý cho phụ huynh.`
+                          : "Lưu kèm buổi học — dán kết quả từ Chấm bài AI hoặc gõ ghi chú riêng vào ô trên để AI kết hợp với lịch sử các buổi trước viết nhận xét tự nhiên cho phụ huynh."}
                       </span>
                     </p>
                   </div>
@@ -2449,56 +2461,58 @@ export function ReviewEditor({
               </>
             )}
 
-            {/* Ghi chú riêng cho từng em khi ô tích chưa có */}
-            <div className="space-y-1.5 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label
-                  htmlFor={`student-note-${studentId}`}
-                  className="text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>📝</span>
-                  <span>Ghi chú riêng về em (khi ô tích chưa có)</span>
-                </Label>
-                <div className="flex items-center gap-2.5">
-                  <span className="text-[11px] text-muted-foreground italic">
-                    Lưu kèm buổi học &amp; chỉ gửi cho AI hiểu bối cảnh khi tạo nhận xét
-                  </span>
-                  {studentNote.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStudentNote("");
-                        try {
-                          localStorage.removeItem(studentNoteStorageKey);
-                        } catch {}
-                      }}
-                      className="text-[11px] text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
-                    >
-                      ✕ Xóa
-                    </button>
-                  )}
+            {/* Ghi chú riêng cho từng em (chỉ hiển thị ở buổi thường & buổi SPCK — ở Buổi 5, 9, 14 đã gộp chung vào ô trên) */}
+            {!hasFinalEvaluation && (
+              <div className="space-y-1.5 rounded-lg border border-dashed border-muted-foreground/30 bg-muted/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label
+                    htmlFor={`student-note-${studentId}`}
+                    className="text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>📝</span>
+                    <span>Ghi chú riêng về em (khi ô tích chưa có)</span>
+                  </Label>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-[11px] text-muted-foreground italic">
+                      Lưu kèm buổi học &amp; chỉ gửi cho AI hiểu bối cảnh khi tạo nhận xét
+                    </span>
+                    {studentNote.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStudentNote("");
+                          try {
+                            localStorage.removeItem(studentNoteStorageKey);
+                          } catch {}
+                        }}
+                        className="text-[11px] text-muted-foreground hover:text-destructive cursor-pointer transition-colors"
+                      >
+                        ✕ Xóa
+                      </button>
+                    )}
+                  </div>
                 </div>
+                <Textarea
+                  id={`student-note-${studentId}`}
+                  name="student_note"
+                  rows={3}
+                  value={studentNote}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setStudentNote(next);
+                    try {
+                      if (next.trim()) {
+                        localStorage.setItem(studentNoteStorageKey, next);
+                      } else {
+                        localStorage.removeItem(studentNoteStorageKey);
+                      }
+                    } catch {}
+                  }}
+                  placeholder="VD: Em tự làm thêm giao diện đẹp, hôm nay hơi mệt nhưng vẫn cố gắng nghe giảng, em quên chuột nên thao tác chậm..."
+                  className="min-h-[76px] max-h-[220px] resize-y overflow-y-auto text-xs leading-relaxed bg-background"
+                />
               </div>
-              <Textarea
-                id={`student-note-${studentId}`}
-                name="student_note"
-                rows={3}
-                value={studentNote}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setStudentNote(next);
-                  try {
-                    if (next.trim()) {
-                      localStorage.setItem(studentNoteStorageKey, next);
-                    } else {
-                      localStorage.removeItem(studentNoteStorageKey);
-                    }
-                  } catch {}
-                }}
-                placeholder="VD: Em tự làm thêm giao diện đẹp, hôm nay hơi mệt nhưng vẫn cố gắng nghe giảng, em quên chuột nên thao tác chậm..."
-                className="min-h-[76px] max-h-[220px] resize-y overflow-y-auto text-xs leading-relaxed bg-background"
-              />
-            </div>
+            )}
 
             {/* --- NHẬN XÉT GỬI PHỤ HUYNH --- */}
             <div className="space-y-2.5">

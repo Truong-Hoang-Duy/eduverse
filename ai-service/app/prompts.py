@@ -1464,21 +1464,23 @@ def build_final_presentation_review_prompt(
     if grading_summary and grading_summary.strip():
         if is_exam:
             parts.append(
-                "MÔ TẢ CHI TIẾT BÀI LÀM TỪ CÔNG CỤ CHẤM BÀI AI (CHẤM BÀI):\n"
+                "MÔ TẢ CHI TIẾT BÀI LÀM TỪ CÔNG CỤ CHẤM BÀI AI & GHI CHÚ RIÊNG CỦA GIÁO VIÊN:\n"
                 f"{grading_summary.strip()}\n"
-                "🔴 HƯỚNG DẪN CHUYỂN HÓA BÀI LÀM: Hãy khai thác ĐẦY ĐỦ các ý làm tốt và các điểm nhỏ cần lưu ý ở trên để nhận xét có chiều sâu, nhiều ý riêng cho ĐÚNG học viên này — "
+                "🔴 HƯỚNG DẪN CHUYỂN HÓA BÀI LÀM & KHAI THÁC GHI CHÚ RIÊNG: "
+                "(1) Với phần kết quả chấm bài kỹ thuật (trắc nghiệm/thực hành/code), hãy khai thác ĐẦY ĐỦ các ý làm tốt và các điểm nhỏ cần lưu ý để nhận xét có chiều sâu, nhiều ý riêng cho ĐÚNG học viên này — "
                 "nhưng BẮT BUỘC chuyển hóa toàn bộ sang ngôn ngữ tự nhiên, dễ hiểu với phụ huynh theo EXAM_ABSTRACTION_RULE "
-                "(TUYỆT ĐỐI KHÔNG chép nguyên tên biến, tên cột, tên tệp .csv, tên thư viện/hàm hay chỉ số kỹ thuật quá chi tiết)."
+                "(TUYỆT ĐỐI KHÔNG chép nguyên tên biến, tên cột, tên tệp .csv, tên thư viện/hàm hay chỉ số kỹ thuật quá chi tiết). "
+                "(2) Nếu trong ô này giáo viên có ghi kèm nhận xét riêng về thái độ làm bài, chuyên cần, tình huống trên lớp hoặc bài tập về nhà (VD: 'chưa làm BTVN 0/4 bài', 'vào lớp muộn', 'quên chuột'...), "
+                "BẮT BUỘC phản ánh trung thực và đồng bộ vào phần quá trình học tập, các tiêu chí ĐNL liên quan (như thai_do_ve_nha, thai_do_tai_lop) và Thư từ MindX theo đúng HOMEWORK_PEDAGOGY_RULE."
             )
         else:
             parts.append(
-                "MÔ TẢ BÀI LÀM / GHI CHÚ SẢN PHẨM & BẢN DEMO DO GIÁO VIÊN TRỰC TIẾP BỔ SUNG (ƯU TIÊN KHAI THÁC):\n"
+                "MÔ TẢ BÀI LÀM / GHI CHÚ SẢN PHẨM, BẢN DEMO & PHẦN THUYẾT TRÌNH DO GIÁO VIÊN TRỰC TIẾP BỔ SUNG (ƯU TIÊN KHAI THÁC):\n"
                 f"{grading_summary.strip()}\n"
-                "🔴 HƯỚNG DẪN KHAI THÁC GHI CHÚ SẢN PHẨM & BÀI LÀM: Đây là ghi chú thực tế giáo viên bổ sung khi xem sản phẩm và phần trình diễn của học viên "
-                "(kể cả những phần học viên đã làm được như website/ứng dụng demo trực tiếp cùng các tiêu chí đầu vào thực tế nhưng chưa điền trong hồ sơ dự án). "
-                "BẮT BUỘC phản ánh rõ các điểm nổi bật này vào mục 'Sản phẩm cuối khóa và buổi thuyết trình' bằng ngôn ngữ tự nhiên, gần gũi với phụ huynh "
-                "(ví dụ: ghi nhận rõ việc em xây dựng được trang web/ứng dụng demo định giá hoặc tra cứu dựa trên các nhóm thông tin thực tế của sản phẩm; "
-                "chuyển hóa các thuật ngữ mã nguồn, tên hàm hay chỉ số kỹ thuật khô cứng theo SPCK_PLAIN_LANGUAGE_RULE & EXAM_ABSTRACTION_RULE, nhưng KHÔNG ĐƯỢC làm mất thông tin về bản website/ứng dụng demo và chức năng thực tế giáo viên đã ghi nhận)."
+                "🔴 HƯỚNG DẪN KHAI THÁC GHI CHÚ SẢN PHẨM & THUYẾT TRÌNH: Ô này gộp cả ghi chú thực tế về sản phẩm/bản demo lẫn quan sát riêng của giáo viên về phong thái thuyết trình, slide hoặc tình hình học tập/BTVN của học viên "
+                "(kể cả những phần học viên đã làm được như website/ứng dụng demo trực tiếp, tự thiết kế trang web để thuyết trình thay vì slide truyền thống nhưng chữ còn nhỏ, đặt câu hỏi nghiên cứu trọng tâm, hoặc khi trình bày đôi lúc còn hơi vấp...). "
+                "BẮT BUỘC phản ánh rõ cả điểm sáng lẫn điểm cần góp ý trong ghi chú này vào mục 'Sản phẩm cuối khóa và buổi thuyết trình' (cùng các tiêu chí ĐNL & Thư từ MindX tương ứng) bằng ngôn ngữ tự nhiên, gần gũi với phụ huynh; "
+                "chuyển hóa các thuật ngữ mã nguồn, tên hàm hay chỉ số kỹ thuật khô cứng theo SPCK_PLAIN_LANGUAGE_RULE & EXAM_ABSTRACTION_RULE, nhưng KHÔNG ĐƯỢC làm mất thông tin về bản website/ứng dụng demo, cách trình bày slide và biểu hiện thuyết trình giáo viên đã ghi nhận."
             )
 
     occasion = "buổi kiểm tra" if is_exam else "buổi thuyết trình"
