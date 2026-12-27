@@ -4,6 +4,7 @@ import {
   collectSessionReviewDrafts,
   encodeStudentNoteWithGradingSummaryFallback,
   gradingSummaryStorageKey,
+  mergeFinalEvaluationNote,
   mergeStudentNotes,
   observationsStorageKey,
   parseReviewDraftsMap,
@@ -161,5 +162,27 @@ describe("review-drafts", () => {
       studentNote: "Thỉnh thoảng hơi vấp",
       gradingSummary: "Bản mới trên cột riêng",
     });
+  });
+
+  it("mergeFinalEvaluationNote gộp không mất chữ và chống lặp khi gộp 2 ô cũ ở Buổi 5, 9, 14", () => {
+    expect(mergeFinalEvaluationNote("", "")).toBe("");
+    expect(mergeFinalEvaluationNote("THỰC HÀNH: 85/100", "")).toBe(
+      "THỰC HÀNH: 85/100"
+    );
+    expect(mergeFinalEvaluationNote("", "Thỉnh thoảng hơi vấp")).toBe(
+      "Thỉnh thoảng hơi vấp"
+    );
+    expect(
+      mergeFinalEvaluationNote(
+        "Có website demo về định giá cho thẻ pokemon.",
+        "Thỉnh thoảng hơi vấp"
+      )
+    ).toBe("Có website demo về định giá cho thẻ pokemon.\nThỉnh thoảng hơi vấp");
+    expect(
+      mergeFinalEvaluationNote(
+        "Có website demo.\nThỉnh thoảng hơi vấp",
+        "thỉnh thoảng hơi vấp"
+      )
+    ).toBe("Có website demo.\nThỉnh thoảng hơi vấp");
   });
 });
