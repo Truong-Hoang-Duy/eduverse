@@ -416,6 +416,7 @@ def generate_final_presentation_review(
         session_title=body.session_title,
         session_content=body.session_content,
         session_context=body.session_context,
+        teacher_clarifications=body.teacher_clarifications,
     )
 
 
@@ -521,8 +522,20 @@ def generate_final_presentation_review(
         dnl = data.get("dnl_evaluations")
         if isinstance(dnl, dict):
             for item in dnl.values():
-                if isinstance(item, dict) and isinstance(item.get("comment"), str):
-                    item["comment"] = polish_review_phrasing(item["comment"])
+                if isinstance(item, dict):
+                    raw_score = item.get("score", 4)
+                    try:
+                        clamped_score = max(1, min(5, int(round(float(raw_score)))))
+                    except (TypeError, ValueError):
+                        clamped_score = 4
+                    item["score"] = clamped_score
+                    item["level"] = (
+                        "Giỏi"
+                        if clamped_score >= 5
+                        else ("Khá" if clamped_score >= 3 else "TB")
+                    )
+                    if isinstance(item.get("comment"), str):
+                        item["comment"] = polish_review_phrasing(item["comment"])
         letter = data.get("mindx_letter")
         if isinstance(letter, dict):
             for key in ("learned_from_mindx", "suggestions_from_mindx", "future_direction"):

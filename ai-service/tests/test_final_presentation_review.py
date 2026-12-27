@@ -523,6 +523,88 @@ def test_final_presentation_demo_day_preserves_teacher_product_demo_note() -> No
     assert "KHÔNG ĐƯỢC làm mất thông tin về bản website/ứng dụng demo" in prompt
 
 
+def test_teacher_clarifications_and_dnl_level_normalization(monkeypatch) -> None:
+    from app.routes import reviews as reviews_route
+
+    prompt = build_final_presentation_review_prompt(
+        student_name="Lê Minh E",
+        class_code="CSA06",
+        course_name="Computer Science Advance",
+        academic_level="Khá",
+        project_name="Dự đoán doanh thu cửa hàng cà phê",
+        project_description="Phân tích dữ liệu và dự đoán doanh thu",
+        project_features=["Dự đoán doanh thu"],
+        presentation_notes="Thuyết trình khá tự tin.",
+        prior_reviews_text="THỐNG KÊ CHUYÊN CẦN: Đi học đầy đủ 12/12 buổi",
+        current_strengths=[],
+        current_improvements=[],
+        is_exam=False,
+        is_periodic_exam=False,
+        session_number=14,
+        teacher_clarifications=[
+            "[ĐNL 02 - Kiến thức học viên tự học]: Giáo viên xác nhận em CÓ chủ động tự tìm hiểu tạo website thuyết trình.",
+            "[ĐNL 08 - Thái độ luyện tập về nhà]: Giáo viên xác nhận em hoàn thành bài tập về nhà đầy đủ.",
+        ],
+    )
+    assert "XÁC NHẬN TRỰC TIẾP CỦA GIÁO VIÊN TRƯỚC KHI TẠO ĐÁNH GIÁ" in prompt
+    assert "tự tìm hiểu tạo website thuyết trình" in prompt
+    assert "TUYỆT ĐỐI CẤM viết câu tự mâu thuẫn" in prompt
+
+    # Kiểm tra route tự chuẩn hóa score <-> level (VD model trả score=3, level='TB' -> phải sửa thành 'Khá')
+    def fake_review_json(*args, **kwargs):
+        dnl_keys = (
+            "kien_thuc_tu_hoc",
+            "kien_thuc_tai_lop",
+            "ky_nang_giao_tiep",
+            "ky_nang_may_tinh",
+            "ky_nang_giai_quyet_van_de",
+            "tu_duy_sang_tao",
+            "tu_duy_may_tinh",
+            "thai_do_tai_lop",
+            "thai_do_ve_nha",
+        )
+        dnl = {k: {"score": 4, "level": "Khá", "comment": "Em làm tốt."} for k in dnl_keys}
+        dnl["kien_thuc_tu_hoc"] = {"score": 3, "level": "TB", "comment": "Em nắm bài trên lớp."}
+        dnl["thai_do_ve_nha"] = {"score": 2, "level": "Khá", "comment": "Em còn thiếu BTVN."}
+        dnl["tu_duy_sang_tao"] = {"score": 5, "level": "Khá", "comment": "Ý tưởng mới mẻ."}
+        return {
+            "comment": "Tổng kết tốt.",
+            "demo_score": {
+                "knowledge_score": 4.0,
+                "computational_thinking": 1.6,
+                "creative_thinking": 0.4,
+                "communication": 0.8,
+                "problem_solving": 0.8,
+                "computer_skills": 0.4,
+                "demo_total": 4.0,
+                "total": 8.0,
+            },
+            "dnl_evaluations": dnl,
+            "mindx_letter": {
+                "learned_from_mindx": "Học tốt.",
+                "suggestions_from_mindx": "Luyện đều.",
+                "future_direction": "Học tiếp CSI.",
+            },
+        }
+
+    monkeypatch.setattr(reviews_route, "generate_json", fake_review_json)
+    resp = reviews_route.generate_final_presentation_review(
+        FinalPresentationReviewRequest(
+            student_name="Lê Minh E",
+            class_code="CSA06",
+            course_name="Computer Science Advance",
+            teacher_clarifications=["Em tự làm website thuyết trình"],
+        )
+    )
+    assert resp.dnl_evaluations["kien_thuc_tu_hoc"].score == 3
+    assert resp.dnl_evaluations["kien_thuc_tu_hoc"].level == "Khá"
+    assert resp.dnl_evaluations["thai_do_ve_nha"].score == 2
+    assert resp.dnl_evaluations["thai_do_ve_nha"].level == "TB"
+    assert resp.dnl_evaluations["tu_duy_sang_tao"].score == 5
+    assert resp.dnl_evaluations["tu_duy_sang_tao"].level == "Giỏi"
+
+
+
 
 
 
