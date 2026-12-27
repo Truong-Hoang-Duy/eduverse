@@ -494,7 +494,8 @@ def test_all_nine_dnl_criteria_adapt_scope_between_exam_and_presentation() -> No
 def test_final_presentation_demo_day_preserves_teacher_product_demo_note() -> None:
     demo_note = (
         "Có website demo về định giá cho thẻ pokemon (tên pokemon, bộ phát hành, "
-        "độ hiếm, phiên bản, ngôn ngữ, hệ, điểm thẩm định PSA Grade, năm phát hành, chỉ số HP)."
+        "độ hiếm, phiên bản, ngôn ngữ, hệ, điểm thẩm định PSA Grade, năm phát hành, chỉ số HP).\n"
+        "Thỉnh thoảng hơi vấp."
     )
     prompt = build_final_presentation_review_prompt(
         student_name="Nguyễn Hoàng Nhân",
@@ -514,7 +515,10 @@ def test_final_presentation_demo_day_preserves_teacher_product_demo_note() -> No
         session_number=14,
     )
 
-    assert "MÔ TẢ BÀI LÀM / GHI CHÚ SẢN PHẨM & BẢN DEMO DO GIÁO VIÊN TRỰC TIẾP BỔ SUNG" in prompt
+    assert (
+        "MÔ TẢ BÀI LÀM / GHI CHÚ SẢN PHẨM, BẢN DEMO & PHẦN THUYẾT TRÌNH DO GIÁO VIÊN TRỰC TIẾP BỔ SUNG"
+        in prompt
+    )
     assert demo_note in prompt
     assert "KHÔNG ĐƯỢC làm mất thông tin về bản website/ứng dụng demo" in prompt
 

@@ -8,7 +8,10 @@
  */
 
 import { splitObservationsByPolarity } from "@/lib/presentation-evaluation";
-import type { StudentReviewDraft } from "@/lib/review-drafts";
+import {
+  mergeFinalEvaluationNote,
+  type StudentReviewDraft,
+} from "@/lib/review-drafts";
 import { splitSpckNotesByPolarity } from "@/lib/spck-evaluation";
 
 export interface SavedReviewSlice {
@@ -70,16 +73,17 @@ export function resolveBatchStudentInputs(params: {
       draft?.observations ?? []
     );
     const split = splitObservationsByPolarity(mergedObs);
-    const presentationNotes = [
-      ...mergedObs,
-      ...(studentNote ? [studentNote] : []),
-    ].join(". ");
+    const unifiedGradingSummary = mergeFinalEvaluationNote(
+      gradingSummary,
+      studentNote
+    );
+    const presentationNotes = mergedObs.join(". ");
 
     return {
       saveStrengths: split.strengths,
       saveImprovements: split.improvements,
-      studentNote,
-      gradingSummary,
+      studentNote: "",
+      gradingSummary: unifiedGradingSummary,
       projectProgressNotes: [],
       presentationNotes,
     };

@@ -40,14 +40,14 @@ describe("resolveBatchStudentInputs", () => {
     expect(res.studentNote).toBe("Đã hoàn thành slide Canva");
   });
 
-  it("gộp quan sát buổi kiểm tra / Buổi 14 kèm ghi chú riêng và giữ nguyên grading_summary", () => {
+  it("gộp quan sát buổi kiểm tra / Buổi 14 và hợp nhất student_note cũ vào ô gradingSummary duy nhất", () => {
     const res = resolveBatchStudentInputs({
       saved: {
         strengths: ["Thuyết trình tự tin"],
         improvements: ["Cần nói chậm lại"],
         ai_generated_comment: null,
         is_absent: false,
-        student_note: "Demo mượt mà",
+        student_note: "Thỉnh thoảng hơi vấp",
         grading_summary: "Có website demo về định giá cho thẻ pokemon.",
       },
       draft: {
@@ -58,11 +58,12 @@ describe("resolveBatchStudentInputs", () => {
     });
 
     expect(res.presentationNotes).toBe(
-      "Thuyết trình tự tin. Cần nói chậm lại. Trả lời câu hỏi tốt. Demo mượt mà"
+      "Thuyết trình tự tin. Cần nói chậm lại. Trả lời câu hỏi tốt"
     );
     expect(res.gradingSummary).toBe(
-      "Có website demo về định giá cho thẻ pokemon."
+      "Có website demo về định giá cho thẻ pokemon.\nThỉnh thoảng hơi vấp"
     );
+    expect(res.studentNote).toBe("");
     expect(res.saveStrengths).toContain("Thuyết trình tự tin");
     expect(res.saveImprovements).toContain("Cần nói chậm lại");
   });

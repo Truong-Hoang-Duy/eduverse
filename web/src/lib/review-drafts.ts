@@ -252,6 +252,34 @@ export function parseReviewDraftsMap(
 }
 
 /**
+ * Gộp `gradingSummary` (Mô tả bài làm / Chấm bài AI / ghi chú sản phẩm) và
+ * `studentNote` (Ghi chú riêng cũ) thành 1 nội dung thống nhất cho các buổi có
+ * Đánh giá năng lực (`hasFinalEvaluation`: Buổi 5, 9, 14).
+ *
+ * - Giữ `gradingSummary` đứng trước, nối `studentNote` xuống dòng mới bên dưới.
+ * - Không lặp lại nếu `studentNote` đã nằm sẵn trong `gradingSummary` (không phân biệt hoa/thường).
+ */
+export function mergeFinalEvaluationNote(
+  gradingSummary: string | null | undefined,
+  studentNote: string | null | undefined
+): string {
+  const summary = (gradingSummary ?? "").trim();
+  const note = (studentNote ?? "").trim();
+  if (!summary) return note;
+  if (!note) return summary;
+
+  const summaryLower = summary.toLowerCase();
+  const noteLower = note.toLowerCase();
+  if (summaryLower === noteLower || summaryLower.includes(noteLower)) {
+    return summary;
+  }
+  if (noteLower.includes(summaryLower)) {
+    return note;
+  }
+  return `${summary}\n${note}`.slice(0, MAX_GRADING_SUMMARY_LENGTH);
+}
+
+/**
  * Gộp ghi chú riêng của buổi hiện tại với ghi chú từ buổi trước:
  * - Giữ nguyên ghi chú buổi hiện tại lên trước (không xóa thứ GV đã ghi).
  * - Nếu ghi chú mới trùng hoặc đã nằm trong ghi chú cũ (không phân biệt hoa/thường)

@@ -140,4 +140,18 @@ THỰC HÀNH
     expect(parseCheckpointScoresFromText("Thực hành: 83.33/100").practiceScore).toBe(4.17);
     expect(parseCheckpointScoresFromText("Thực hành: 120/100").practiceScore).toBe(5);
   });
+
+  it("should parse checkpoint scores cleanly even when merged with freeform teacher notes", () => {
+    const mergedText = `Lý thuyết: 9/10 câu đúng
+Thực hành: 85/100
+TRẮC NGHIỆM
+Đúng: 1, 2, 3, 4, 5, 6, 8, 9, 10
+THỰC HÀNH
+- Đã hoàn thành mô hình hồi quy tuyến tính.
+
+Ghi chú thêm: Chưa làm BTVN (0/4 bài), hôm nay vào lớp muộn 10 phút nhưng làm bài tập trung.`;
+    const parsed = parseCheckpointScoresFromText(mergedText);
+    expect(parsed.practiceScore).toBe(4.25);
+    expect(parsed.correctQuestions).toEqual([1, 2, 3, 4, 5, 6, 8, 9, 10]);
+  });
 });

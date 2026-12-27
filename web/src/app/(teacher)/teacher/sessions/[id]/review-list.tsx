@@ -24,7 +24,10 @@ import {
   resolveBatchStudentInputs,
   shouldStopBatchOnError,
 } from "@/lib/batch-review";
-import { collectSessionReviewDrafts } from "@/lib/review-drafts";
+import {
+  collectSessionReviewDrafts,
+  mergeFinalEvaluationNote,
+} from "@/lib/review-drafts";
 import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
 import { withSubstituteTeachingContext } from "@/lib/substitute-classes";
 import type { ActionResult } from "@/lib/types";
@@ -227,8 +230,11 @@ export function ReviewList({
           : null;
       const cachedGrading =
         isPeriodicTest || isFinalPresentation
-          ? readCachedGradingSummaryFromStorage(sessionId, student.id).trim() ||
-            (review?.grading_summary ?? "").trim()
+          ? mergeFinalEvaluationNote(
+              readCachedGradingSummaryFromStorage(sessionId, student.id).trim() ||
+                (review?.grading_summary ?? "").trim(),
+              review?.student_note
+            )
           : "";
       const item = buildLmsStudentPayload({
         studentName: student.full_name,
