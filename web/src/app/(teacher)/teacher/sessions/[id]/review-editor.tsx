@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ACADEMIC_LEVELS, academicLevelLabel } from "@/lib/academic-levels";
+import { resolveDemoRubric } from "@/lib/demo-rubrics";
 import {
   generateAiReview,
   generateFinalPresentationReview,
@@ -244,6 +245,11 @@ export function ReviewEditor({
   const effectiveAcademicLevel = onAcademicLevelChange
     ? localAcademicLevel
     : academicLevel;
+  // Demo-score rubric of this class's course, as configured on MindX LMS.
+  const demoRubric = useMemo(
+    () => resolveDemoRubric({ classCode, courseName }),
+    [classCode, courseName]
+  );
   const [strengths, setStrengths] = useState<string[]>(existing?.strengths ?? []);
   const [improvements, setImprovements] = useState<string[]>(
     existing?.improvements ?? []
@@ -323,9 +329,10 @@ export function ReviewEditor({
   const dbFinalEvaluation = useMemo(
     () =>
       parseFinalEvaluation(
-        JSON.parse(dbFinalEvaluationJson) as unknown
+        JSON.parse(dbFinalEvaluationJson) as unknown,
+        demoRubric
       ),
-    [dbFinalEvaluationJson]
+    [dbFinalEvaluationJson, demoRubric]
   );
   const [finalEvaluation, setFinalEvaluation] =
     useState<FinalPresentationEvaluation | null>(dbFinalEvaluation);
@@ -566,7 +573,10 @@ export function ReviewEditor({
         const cachedRaw = localStorage.getItem(rubricKey);
         const cached = dbFinalEvaluation
           ? null
-          : parseFinalEvaluation(cachedRaw ? (JSON.parse(cachedRaw) as unknown) : null);
+          : parseFinalEvaluation(
+              cachedRaw ? (JSON.parse(cachedRaw) as unknown) : null,
+              demoRubric
+            );
         if (dbFinalEvaluation) {
           const fromDb: FinalPresentationEvaluation = { ...dbFinalEvaluation };
           if (
@@ -596,7 +606,7 @@ export function ReviewEditor({
           }
           setFinalEvaluation(parsed);
         } else if (preloaded) {
-          const initial = createDefaultFinalEvaluation(initialComment);
+          const initial = createDefaultFinalEvaluation(initialComment, demoRubric);
           initial.mindx_letter = preloaded;
           setFinalEvaluation(initial);
           try {
@@ -617,6 +627,7 @@ export function ReviewEditor({
     initialComment,
     observationsStorageKey,
     dbFinalEvaluation,
+    demoRubric,
   ]);
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -1186,7 +1197,7 @@ export function ReviewEditor({
           setAiError(res.error);
         } else if (res.evaluation?.mindx_letter) {
           setFinalEvaluation((prev) => {
-            const base = prev ?? createDefaultFinalEvaluation(comment);
+            const base = prev ?? createDefaultFinalEvaluation(comment, demoRubric);
             const updated = {
               ...base,
               mindx_letter: res.evaluation!.mindx_letter,
@@ -2810,7 +2821,7 @@ export function ReviewEditor({
                           onClick={() => {
                             const preloaded = PRELOADED_MINDX_LETTERS[studentId];
                             if (!finalEvaluation) {
-                              const initial = createDefaultFinalEvaluation(comment);
+                              const initial = createDefaultFinalEvaluation(comment, demoRubric);
                               if (preloaded) {
                                 initial.mindx_letter = preloaded;
                               }
@@ -2862,6 +2873,7 @@ export function ReviewEditor({
                         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
                           {finalEvaluation && (
                             <PresentationEvaluationCard
+                              demoRubric={demoRubric}
                               studentName={studentName}
                               data={finalEvaluation}
                               hideDemoScore={hideDemoScore}

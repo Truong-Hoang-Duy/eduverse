@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { DEMO_RUBRICS } from "./demo-rubrics";
 import {
   FINAL_EVALUATION_FIELD,
   isSameFinalEvaluation,
@@ -69,7 +70,8 @@ describe("parseFinalEvaluation", () => {
   });
 
   it("should recompute demo totals from parts instead of trusting stored totals", () => {
-    const parsed = parseFinalEvaluation({
+    const parsed = parseFinalEvaluation(
+      {
       dnl_evaluations: {},
       demo_score: {
         knowledge_score: 4,
@@ -81,10 +83,38 @@ describe("parseFinalEvaluation", () => {
         demo_total: 99,
         total: 99,
       },
-    });
+      },
+      DEMO_RUBRICS.CSI
+    );
     expect(parsed?.demo_score.computational_thinking).toBe(2);
     expect(parsed?.demo_score.demo_total).toBe(5);
     expect(parsed?.demo_score.total).toBe(9);
+  });
+});
+
+describe("parseFinalEvaluation with course rubrics", () => {
+  const stored = {
+    dnl_evaluations: {},
+    demo_score: {
+      knowledge_score: 4,
+      computational_thinking: 1.6,
+      creative_thinking: 0.4,
+      communication: 0.8,
+      problem_solving: 0.75,
+      computer_skills: 0.75,
+    },
+  };
+
+  it("should keep a valid CSA 0.75 when the course is unknown", () => {
+    const parsed = parseFinalEvaluation(stored);
+    expect(parsed?.demo_score.computer_skills).toBe(0.75);
+    expect(parsed?.demo_score.demo_total).toBe(4.3);
+  });
+
+  it("should clamp to the course rubric when it is known", () => {
+    const parsed = parseFinalEvaluation(stored, DEMO_RUBRICS.CSI);
+    expect(parsed?.demo_score.computer_skills).toBe(0.5);
+    expect(parsed?.demo_score.demo_total).toBe(4.05);
   });
 });
 

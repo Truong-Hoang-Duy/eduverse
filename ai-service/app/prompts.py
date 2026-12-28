@@ -1356,6 +1356,22 @@ def build_refine_student_summary_section_prompt(
     return "\n".join(parts)
 
 
+DEMO_CRITERION_LABELS: dict[str, str] = {
+    "computational_thinking": "Tư duy máy tính, thuật toán",
+    "creative_thinking": "Tư duy sáng tạo",
+    "communication": "Kỹ năng giao tiếp, hợp tác",
+    "problem_solving": "Giải quyết vấn đề",
+    "computer_skills": "Kỹ năng sử dụng máy tính",
+}
+DEMO_DEFAULT_MAX_SCORES: dict[str, float] = {
+    "computational_thinking": 2.0,
+    "creative_thinking": 0.5,
+    "communication": 1.0,
+    "problem_solving": 1.0,
+    "computer_skills": 0.5,
+}
+
+
 def build_final_presentation_review_prompt(
     student_name: str,
     class_code: str,
@@ -1380,6 +1396,8 @@ def build_final_presentation_review_prompt(
     project_extra_notes: str | None = None,
     project_image_count: int = 0,
     teacher_clarifications: list[str] | None = None,
+    demo_max_scores: dict[str, float] | None = None,
+    demo_area_name: str | None = None,
 ) -> str:
     """Xây dựng prompt tổng kết toàn khóa học (Buổi 14 / Demo Day hoặc Bài kiểm tra cuối khóa)
     hoặc đánh giá bài kiểm tra định kỳ (Buổi 5, 9...).
@@ -1592,6 +1610,18 @@ def build_final_presentation_review_prompt(
         else "ý tưởng kịch bản mới mẻ, cách cá nhân hóa tính năng và thẩm mỹ giao diện của sản phẩm cuối khóa"
     )
 
+    # Per-course demo rubric (MindX LMS config) — maxima differ by course, the
+    # 5 criteria always add up to 5 points. Unknown course → CSI rubric.
+    demo_max = {**DEMO_DEFAULT_MAX_SCORES, **(demo_max_scores or {})}
+    demo_criteria_lines = (
+        (f"     (Thang Demo của khóa trên LMS: '{demo_area_name}'.)\n" if demo_area_name else "")
+        + "".join(
+            f"     + {key} ({DEMO_CRITERION_LABELS[key]}): tối đa {demo_max[key]:g} điểm "
+            f"(tỷ lệ {round(demo_max[key] / 5 * 100):g}% của demo_total; TUYỆT ĐỐI KHÔNG vượt {demo_max[key]:g}).\n"
+            for key in DEMO_CRITERION_LABELS
+        )
+    )
+
     parts.append(
         "YÊU CẦU ĐÁNH GIÁ (TRẢ VỀ ĐÚNG ĐỊNH DẠNG JSON YÊU CẦU):\n"
         f"{req_comment_title}"
@@ -1601,11 +1631,8 @@ def build_final_presentation_review_prompt(
         "     Tự động chia đều điểm giữa kiến thức và demo sản phẩm sao cho cân đối, phù hợp với năng lực của học viên (ví dụ: tổng 7.0 thì Kiến thức 3.5, Demo 3.5).\n"
         "   - knowledge_score (Điểm kiến thức): tối đa 5.0 điểm (được chia đều cân đối, tối thiểu 3.0 điểm để tổng không dưới 6.0).\n"
         "   - Các tiêu chí thành phần của Demo sản phẩm (tổng tối đa 5.0 điểm, chia đều theo tỷ lệ tương ứng, tối thiểu demo_total >= 3.0 điểm):\n"
-        "     + computational_thinking (Tư duy máy tính, thuật toán): tối đa 2.0 điểm (tỷ lệ 40% của demo_total).\n"
-        "     + creative_thinking (Tư duy sáng tạo): tối đa 0.5 điểm (tỷ lệ 10% của demo_total).\n"
-        "     + communication (Kỹ năng giao tiếp, hợp tác): tối đa 1.0 điểm (tỷ lệ 20% của demo_total).\n"
-        "     + problem_solving (Giải quyết vấn đề): tối đa 1.0 điểm (tỷ lệ 20% của demo_total).\n"
-        "     + computer_skills (Kỹ năng sử dụng máy tính): tối đa 0.5 điểm (tỷ lệ 10% của demo_total).\n"
+        + demo_criteria_lines
+        + 
         "   - demo_total: Tổng điểm của 5 tiêu chí demo ở trên (tối đa 5.0, làm tròn 1 chữ số thập phân, tối thiểu 3.0).\n"
         "   - total: Tổng cả điểm kiến thức + demo sản phẩm = knowledge_score + demo_total (thang 10, TUYỆT ĐỐI >= 6.0, ví dụ: 7.0, 7.5, 8.0, 8.5).\n"
         "3. 'dnl_evaluations': Đánh giá 9 tiêu chí ĐNL (Đo lường Năng Lực) phản ánh ĐỘC LẬP VÀ ĐÚNG THỰC CHẤT từng mặt năng lực, kỹ năng và thái độ của học viên (thang điểm 1 đến 5):\n"

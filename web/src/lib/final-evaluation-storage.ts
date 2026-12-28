@@ -5,6 +5,7 @@
 // Dữ liệu jsonb có thể là bản cũ / bị sửa tay → KHÔNG tin cấu trúc: chuẩn hóa
 // lại từng trường, bỏ khóa lạ, kẹp điểm vào đúng thang.
 
+import { DEMO_KEY_MAX_ANY, type DemoRubric } from "@/lib/demo-rubrics";
 import {
   calculateDemoTotal,
   calculateGrandTotal,
@@ -42,8 +43,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function parseDemoScore(raw: unknown): DemoScoreBreakdown {
-  const defaults = distributeScores(7.0);
+function parseDemoScore(raw: unknown, demoRubric?: DemoRubric): DemoScoreBreakdown {
+  const defaults = distributeScores(7.0, demoRubric);
   const rec = isRecord(raw) ? raw : {};
   const knowledge = readNumber(rec.knowledge_score);
   const parts: DemoScoreBreakdown = {
@@ -51,9 +52,13 @@ function parseDemoScore(raw: unknown): DemoScoreBreakdown {
     knowledge_score:
       knowledge === null ? defaults.knowledge_score : clamp(knowledge, 0, 5),
   };
+  // Known course → clamp to its LMS rubric. Unknown (course-agnostic reads)
+  // → the largest max any course allows, so a valid CSA 0.75 is not cut to
+  // CSI's 0.5.
   for (const c of DEMO_SCORE_CRITERIA) {
     const v = readNumber(rec[c.key]);
-    parts[c.key] = v === null ? defaults[c.key] : clamp(v, 0, c.maxScore);
+    const max = demoRubric ? demoRubric.maxScores[c.key] : DEMO_KEY_MAX_ANY[c.key];
+    parts[c.key] = v === null ? defaults[c.key] : clamp(v, 0, max);
   }
   // Tổng luôn tính lại từ thành phần — không tin tổng lưu sẵn.
   const demoTotal = calculateDemoTotal(parts);
@@ -97,13 +102,14 @@ function parseMindxLetter(raw: unknown): MindxLetterEvaluation {
  * (không phải object, hoặc thiếu hẳn `dnl_evaluations` lẫn `demo_score`).
  */
 export function parseFinalEvaluation(
-  raw: unknown
+  raw: unknown,
+  demoRubric?: DemoRubric
 ): FinalPresentationEvaluation | null {
   if (!isRecord(raw)) return null;
   if (!isRecord(raw.dnl_evaluations) && !isRecord(raw.demo_score)) return null;
   return {
     comment: readText(raw.comment),
-    demo_score: parseDemoScore(raw.demo_score),
+    demo_score: parseDemoScore(raw.demo_score, demoRubric),
     dnl_evaluations: parseDnlEvaluations(raw.dnl_evaluations),
     mindx_letter: parseMindxLetter(raw.mindx_letter),
   };

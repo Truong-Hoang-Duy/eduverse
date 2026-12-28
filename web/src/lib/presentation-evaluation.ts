@@ -1,3 +1,12 @@
+import {
+  DEFAULT_DEMO_RUBRIC,
+  DEMO_CRITERION_KEYS,
+  DEMO_CRITERION_NAMES,
+  demoCriterionLabel,
+  type DemoCriterionKey,
+  type DemoRubric,
+} from "@/lib/demo-rubrics";
+
 export interface DnlCriterion {
   key: string;
   name: string;
@@ -12,12 +21,13 @@ export interface DnlCriterionEvaluation {
 }
 
 export interface DemoScoreBreakdown {
-  knowledge_score: number; // max 5.0 (Điểm kiến thức Demo2024 | CSI)
-  computational_thinking: number; // max 2.0
-  creative_thinking: number; // max 0.5
-  communication: number; // max 1.0
-  problem_solving: number; // max 1.0
-  computer_skills: number; // max 0.5
+  knowledge_score: number; // max 5.0 (Điểm kiến thức, chỉ có ở CodeLuma)
+  // 5 tiêu chí demo: điểm tối đa TÙY KHÓA — xem `web/src/lib/demo-rubrics.ts`.
+  computational_thinking: number;
+  creative_thinking: number;
+  communication: number;
+  problem_solving: number;
+  computer_skills: number;
   demo_total: number; // max 5.0 (Tổng 5 tiêu chí demo sản phẩm)
   total: number; // max 10.0 (Tổng cả điểm kiến thức + demo sản phẩm, tự động chia đều không dưới 6.0)
 }
@@ -481,33 +491,23 @@ export const DNL_CRITERIA: DnlCriterion[] = [
   },
 ];
 
-export const DEMO_SCORE_CRITERIA = [
-  {
-    key: "computational_thinking" as const,
-    name: "Tư duy máy tính, tư duy thuật toán (2 điểm)",
-    maxScore: 2.0,
-  },
-  {
-    key: "creative_thinking" as const,
-    name: "Tư duy sáng tạo (0.5 điểm)",
-    maxScore: 0.5,
-  },
-  {
-    key: "communication" as const,
-    name: "Kỹ năng giao tiếp, hợp tác (1 điểm)",
-    maxScore: 1.0,
-  },
-  {
-    key: "problem_solving" as const,
-    name: "Giải quyết vấn đề (1 điểm)",
-    maxScore: 1.0,
-  },
-  {
-    key: "computer_skills" as const,
-    name: "Kỹ năng sử dụng máy tính (0.5 điểm)",
-    maxScore: 0.5,
-  },
-];
+export interface DemoScoreCriterion {
+  key: DemoCriterionKey;
+  name: string;
+  maxScore: number;
+}
+
+/** 5 tiêu chí demo kèm nhãn + điểm tối đa theo thang của khóa. */
+export function demoCriteriaFor(rubric: DemoRubric = DEFAULT_DEMO_RUBRIC): DemoScoreCriterion[] {
+  return DEMO_CRITERION_KEYS.map((key) => ({
+    key,
+    name: demoCriterionLabel(rubric, key),
+    maxScore: rubric.maxScores[key],
+  }));
+}
+
+/** Thang mặc định (CSI) — dùng khi chưa biết lớp thuộc khóa nào. */
+export const DEMO_SCORE_CRITERIA: DemoScoreCriterion[] = demoCriteriaFor(DEFAULT_DEMO_RUBRIC);
 
 /** Chuyển điểm 1..5 thành nhãn TB / Khá / Giỏi theo quy ước Denise LMS. */
 export function scoreToLevel(score: number): "TB" | "Khá" | "Giỏi" {
@@ -526,7 +526,8 @@ export function calculateDemoTotal(
     Number(scores.communication || 0) +
     Number(scores.problem_solving || 0) +
     Number(scores.computer_skills || 0);
-  return Math.round(sum * 10) / 10;
+  // 2 decimals: some course rubrics use 0.75 maxima (e.g. CSA, JSI).
+  return Math.round(sum * 100) / 100;
 }
 
 /** Tính tổng cả điểm kiến thức + demo sản phẩm (tối đa 10.0 điểm). */
@@ -535,14 +536,17 @@ export function calculateGrandTotal(
   demoTotal: number
 ): number {
   const sum = Number(knowledgeScore || 0) + Number(demoTotal || 0);
-  return Math.round(sum * 10) / 10;
+  return Math.round(sum * 100) / 100;
 }
 
 /**
  * Tự động chia đều điểm giữa Kiến thức và Demo sản phẩm, bảo đảm tổng điểm không dưới 6.0 điểm.
  * @param targetTotal Điểm tổng mục tiêu (thang điểm 10, tối thiểu 6.0, tối đa 10.0)
  */
-export function distributeScores(targetTotal = 7.0): DemoScoreBreakdown {
+export function distributeScores(
+  targetTotal = 7.0,
+  rubric: DemoRubric = DEFAULT_DEMO_RUBRIC
+): DemoScoreBreakdown {
   // Ràng buộc quy định: tổng điểm không dưới 6.0
   const safeTotal = Math.min(
     10.0,
@@ -553,30 +557,50 @@ export function distributeScores(targetTotal = 7.0): DemoScoreBreakdown {
   const knowledgeScore = Math.round((safeTotal / 2) * 10) / 10;
   const demoTotal = Math.round((safeTotal - knowledgeScore) * 10) / 10;
 
-  // Phân bổ 5 tiêu chí demo theo tỷ lệ chuẩn (2.0 : 0.5 : 1.0 : 1.0 : 0.5 / 5.0)
-  const computationalThinking = Math.round(demoTotal * 0.4 * 10) / 10;
-  const creativeThinking = Math.round(demoTotal * 0.1 * 10) / 10;
-  const communication = Math.round(demoTotal * 0.2 * 10) / 10;
-  const problemSolving = Math.round(demoTotal * 0.2 * 10) / 10;
+  const parts = splitDemoTotal(demoTotal, rubric);
+  // Cắt theo thang có thể làm tổng hụt vài phần mười: tổng luôn tính từ thành phần.
+  const actualDemoTotal = calculateDemoTotal(parts);
+
+  return {
+    knowledge_score: knowledgeScore,
+    ...parts,
+    demo_total: actualDemoTotal,
+    total: calculateGrandTotal(knowledgeScore, actualDemoTotal),
+  };
+}
+
+/**
+ * Chia 1 tổng điểm demo (0..5) ra 5 tiêu chí theo tỷ lệ điểm tối đa của THANG
+ * KHÓA (tổng thang luôn 5.0): 4 tiêu chí đầu làm tròn 0.1, tiêu chí cuối nhận
+ * phần còn lại. Dùng cho "Chia đều điểm" và ô "Điểm Hackathon" (CSB, PTB).
+ */
+export function splitDemoTotal(
+  demoTotalInput: number,
+  rubric: DemoRubric = DEFAULT_DEMO_RUBRIC
+): Pick<DemoScoreBreakdown, DemoCriterionKey> {
+  const demoTotal = Math.min(5, Math.max(0, Math.round(demoTotalInput * 10) / 10));
+  const max = rubric.maxScores;
+  const scale = (key: DemoCriterionKey) =>
+    Math.min(max[key], Math.round(demoTotal * (max[key] / 5) * 10) / 10);
+  const computationalThinking = scale("computational_thinking");
+  const creativeThinking = scale("creative_thinking");
+  const communication = scale("communication");
+  const problemSolving = scale("problem_solving");
   const subSum =
     computationalThinking +
     creativeThinking +
     communication +
     problemSolving;
-  const computerSkills = Math.max(
-    0,
-    Math.round((demoTotal - subSum) * 10) / 10
+  const computerSkills = Math.min(
+    max.computer_skills,
+    Math.max(0, Math.round((demoTotal - subSum) * 10) / 10)
   );
-
   return {
-    knowledge_score: knowledgeScore,
     computational_thinking: computationalThinking,
     creative_thinking: creativeThinking,
     communication: communication,
     problem_solving: problemSolving,
     computer_skills: computerSkills,
-    demo_total: demoTotal,
-    total: safeTotal,
   };
 }
 
@@ -584,7 +608,11 @@ export function distributeScores(targetTotal = 7.0): DemoScoreBreakdown {
 export function formatFullEvaluationText(
   studentName: string,
   data: FinalPresentationEvaluation,
-  options?: { hideDemoScore?: boolean; isPeriodicExam?: boolean }
+  options?: {
+    hideDemoScore?: boolean;
+    isPeriodicExam?: boolean;
+    demoRubric?: DemoRubric;
+  }
 ): string {
   const headerTitle = options?.isPeriodicExam
     ? `=== BẢNG ĐÁNH GIÁ NĂNG LỰC (KIỂM TRA ĐỊNH KỲ): ${studentName.toUpperCase()} ===\n`
@@ -620,17 +648,19 @@ export function formatFullEvaluationText(
     }
   }
 
+  const demoRubric = options?.demoRubric ?? DEFAULT_DEMO_RUBRIC;
   if (!options?.hideDemoScore && data.demo_score) {
     lines.push(
       "",
       `[ĐIỂM TỔNG KẾT: ${data.demo_score.total}/10.0 (TỰ ĐỘNG CHIA ĐỀU KHÔNG DƯỚI 6.0)]`,
-      `- Điểm kiến thức (Demo2024 | CSI): ${data.demo_score.knowledge_score}/5.0 điểm`,
-      `- Điểm demo sản phẩm: ${data.demo_score.demo_total}/5.0 điểm`,
-      `  + Tư duy máy tính, thuật toán: ${data.demo_score.computational_thinking}/2.0 điểm`,
-      `  + Tư duy sáng tạo: ${data.demo_score.creative_thinking}/0.5 điểm`,
-      `  + Kỹ năng giao tiếp, hợp tác: ${data.demo_score.communication}/1.0 điểm`,
-      `  + Giải quyết vấn đề: ${data.demo_score.problem_solving}/1.0 điểm`,
-      `  + Kỹ năng sử dụng máy tính: ${data.demo_score.computer_skills}/0.5 điểm`
+      `- Điểm kiến thức: ${data.demo_score.knowledge_score}/5.0 điểm`,
+      `- Điểm demo sản phẩm (${demoRubric.areaName}): ${data.demo_score.demo_total}/5.0 điểm`,
+      ...(demoRubric.kind === "hackathon"
+        ? []
+        : DEMO_CRITERION_KEYS.map(
+            (key) =>
+              `  + ${DEMO_CRITERION_NAMES[key]}: ${data.demo_score[key]}/${demoRubric.maxScores[key]} điểm`
+          ))
     );
   }
 
@@ -659,7 +689,8 @@ export function formatFullEvaluationText(
 
 /** Tạo bảng đánh giá mặc định (khi giáo viên muốn tự điền mà không cần gọi AI). */
 export function createDefaultFinalEvaluation(
-  comment = ""
+  comment = "",
+  demoRubric: DemoRubric = DEFAULT_DEMO_RUBRIC
 ): FinalPresentationEvaluation {
   const dnl: Record<string, DnlCriterionEvaluation> = {};
   for (const c of DNL_CRITERIA) {
@@ -671,7 +702,7 @@ export function createDefaultFinalEvaluation(
   }
   return {
     comment,
-    demo_score: distributeScores(7.0),
+    demo_score: distributeScores(7.0, demoRubric),
     dnl_evaluations: dnl,
     mindx_letter: {
       learned_from_mindx: "",
