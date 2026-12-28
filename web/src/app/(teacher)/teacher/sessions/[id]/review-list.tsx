@@ -33,6 +33,7 @@ import {
   collectSessionReviewDrafts,
   mergeFinalEvaluationNote,
 } from "@/lib/review-drafts";
+import type { FinalPresentationEvaluation } from "@/lib/presentation-evaluation";
 import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
 import { withSubstituteTeachingContext } from "@/lib/substitute-classes";
 import type { ActionResult } from "@/lib/types";
@@ -231,7 +232,9 @@ export function ReviewList({
       if (review?.is_absent) continue;
       const cachedEval =
         isPeriodicTest || isFinalPresentation
-          ? readCachedRubricFromStorage(sessionId, student.id)
+          ? (readCachedRubricFromStorage(sessionId, student.id) ??
+            review?.final_evaluation ??
+            null)
           : null;
       const cachedGrading =
         isPeriodicTest || isFinalPresentation
@@ -339,6 +342,7 @@ export function ReviewList({
       try {
         let generatedComment = "";
         let aiErrorMsg: string | undefined;
+        let generatedEvaluation: FinalPresentationEvaluation | undefined;
 
         if (hasFinalEvaluation) {
           const gradingSummary =
@@ -407,6 +411,7 @@ export function ReviewList({
           aiErrorMsg = res.error;
           if (res.evaluation?.comment) {
             generatedComment = res.evaluation.comment;
+            generatedEvaluation = res.evaluation;
             if (typeof window !== "undefined") {
               try {
                 window.localStorage.setItem(
@@ -465,6 +470,7 @@ export function ReviewList({
           studentNote: inputs.studentNote,
           gradingSummary: hasFinalEvaluation ? inputs.gradingSummary : undefined,
           aiComment: generatedComment,
+          finalEvaluation: generatedEvaluation,
           extraHiddenFields,
         });
         const saveRes = await effectiveSaveAction({}, fd);

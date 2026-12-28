@@ -274,6 +274,7 @@ export function SubstituteDetailClient({
         is_makeup_done: rev.is_makeup_done,
         student_note: rev.student_note,
         grading_summary: rev.grading_summary,
+        final_evaluation: rev.final_evaluation ?? null,
       });
     }
     return map;

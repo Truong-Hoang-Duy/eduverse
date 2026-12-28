@@ -10,6 +10,8 @@
  */
 
 import { isAcademicLevel } from "@/lib/academic-levels";
+import { parseFinalEvaluation } from "@/lib/final-evaluation-storage";
+import type { FinalPresentationEvaluation } from "@/lib/presentation-evaluation";
 
 export const SUBSTITUTE_CLASS_FALLBACK_PREFIX = "__SUBSTITUTE_CLASS__:";
 
@@ -38,6 +40,8 @@ export interface SubstituteReviewEntry {
   student_note?: string | null;
   /** Mô tả bài làm / kết quả Chấm bài AI hoặc ghi chú sản phẩm (Buổi 5, 9, 14). */
   grading_summary?: string | null;
+  /** Bảng Đánh Giá Năng Lực (9 tiêu chí ĐNL + điểm Demo + Thư MindX) — Buổi 5, 9, 14. */
+  final_evaluation?: FinalPresentationEvaluation | null;
 }
 
 export interface SubstituteSession {
@@ -204,6 +208,9 @@ export function sanitizeSubstituteReviews(
         ? rec.grading_summary.trim()
         : null;
     const isAbsent = Boolean(rec.is_absent);
+    const finalEvaluation = isAbsent
+      ? null
+      : parseFinalEvaluation(rec.final_evaluation);
 
     result[studentId] = {
       strengths: isAbsent ? [] : strengths,
@@ -216,6 +223,7 @@ export function sanitizeSubstituteReviews(
       ...(!isAbsent && gradingSummary
         ? { grading_summary: gradingSummary }
         : {}),
+      ...(finalEvaluation ? { final_evaluation: finalEvaluation } : {}),
     };
   }
 

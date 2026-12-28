@@ -7,7 +7,11 @@
  * sớm (hết quota, sai API key, hết phiên đăng nhập) để không đốt lượt AI vô ích.
  */
 
-import { splitObservationsByPolarity } from "@/lib/presentation-evaluation";
+import { FINAL_EVALUATION_FIELD } from "@/lib/final-evaluation-storage";
+import {
+  type FinalPresentationEvaluation,
+  splitObservationsByPolarity,
+} from "@/lib/presentation-evaluation";
 import {
   mergeFinalEvaluationNote,
   type StudentReviewDraft,
@@ -124,6 +128,8 @@ export function buildReviewSaveFormData(params: {
   studentNote: string;
   gradingSummary?: string;
   aiComment: string;
+  /** Bảng ĐNL vừa sinh — `undefined` = không gửi field (giữ nguyên cột DB). */
+  finalEvaluation?: FinalPresentationEvaluation | null;
   extraHiddenFields?: Record<string, string>;
 }): FormData {
   const fd = new FormData();
@@ -136,6 +142,12 @@ export function buildReviewSaveFormData(params: {
     fd.set("grading_summary", params.gradingSummary);
   }
   fd.set("ai_comment", params.aiComment);
+  if (params.finalEvaluation !== undefined) {
+    fd.set(
+      FINAL_EVALUATION_FIELD,
+      params.finalEvaluation ? JSON.stringify(params.finalEvaluation) : ""
+    );
+  }
   for (const s of params.strengths) {
     fd.append("strengths", s);
   }

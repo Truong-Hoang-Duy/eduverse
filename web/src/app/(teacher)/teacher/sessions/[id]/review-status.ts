@@ -3,6 +3,8 @@
 // Trước đây các hàm này nằm trong review-editor.tsx ("use client") → page.tsx
 // gọi bị lỗi "Attempted to call from the server but it's on the client".
 
+import type { FinalPresentationEvaluation } from "@/lib/presentation-evaluation";
+
 export interface ExistingReview {
   strengths: string[];
   improvements: string[];
@@ -14,6 +16,9 @@ export interface ExistingReview {
   student_note?: string | null;
   /** Mô tả bài làm / kết quả Chấm bài AI hoặc ghi chú sản phẩm (Buổi 5, 9, 14). */
   grading_summary?: string | null;
+  /** Bảng Đánh Giá Năng Lực (9 tiêu chí ĐNL + điểm Demo + Thư MindX) — Buổi 5, 9, 14.
+   *  Đã chuẩn hóa qua `parseFinalEvaluation`. */
+  final_evaluation?: FinalPresentationEvaluation | null;
 }
 
 /** Điểm mạnh/cải thiện của CHÍNH một em ở một buổi trước — nguồn copy "buổi
