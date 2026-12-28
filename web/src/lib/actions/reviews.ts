@@ -5,6 +5,11 @@ import { revalidatePath } from "next/cache";
 import { academicLevelLabel } from "@/lib/academic-levels";
 import { getAiConfig } from "@/lib/actions/api-key";
 import { AiServiceError, callAiService } from "@/lib/ai-client";
+import type { Json } from "@/lib/database.types";
+import {
+  FINAL_EVALUATION_FIELD,
+  readFinalEvaluationFormValue,
+} from "@/lib/final-evaluation-storage";
 import {
   type FinalPresentationEvaluation,
   splitObservationsByPolarity,
@@ -41,6 +46,20 @@ function isMissingGradingSummaryColumnError(
   const msg = (error.message ?? "").toLowerCase();
   return (
     msg.includes("grading_summary") &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache"))
+  );
+}
+
+function isMissingFinalEvaluationColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("final_evaluation") &&
     (error.code === "42703" ||
       error.code === "PGRST204" ||
       msg.includes("does not exist") ||
@@ -86,6 +105,22 @@ export async function saveReview(
   const gradingSummary = isAbsent
     ? ""
     : String(formData.get("grading_summary") ?? "").trim();
+  const finalEvaluationField = readFinalEvaluationFormValue(
+    formData.get(FINAL_EVALUATION_FIELD)
+  );
+  if (finalEvaluationField.kind === "invalid") {
+    return { error: "Bảng đánh giá năng lực không hợp lệ, vui lòng tải lại trang." };
+  }
+  // Field vắng mặt trong form → KHÔNG đụng cột (upsert chỉ ghi cột được gửi).
+  const finalEvaluationPayload: { final_evaluation?: Json | null } =
+    finalEvaluationField.kind === "keep"
+      ? {}
+      : {
+          final_evaluation:
+            isAbsent || finalEvaluationField.kind === "clear"
+              ? null
+              : (finalEvaluationField.value as unknown as Json),
+        };
 
   const basePayload = {
     session_id: sessionId,
@@ -98,17 +133,34 @@ export async function saveReview(
     created_by: user.id,
   };
 
+  let finalEvaluationSaved = "final_evaluation" in finalEvaluationPayload;
   let { error } = await supabase.from("student_reviews").upsert(
     {
       ...basePayload,
+      ...finalEvaluationPayload,
       student_note: studentNote || null,
       grading_summary: gradingSummary || null,
     },
     { onConflict: "session_id,student_id" }
   );
+  if (isMissingFinalEvaluationColumnError(error)) {
+    // DB live chưa áp migration 20261228000000_student_reviews_final_evaluation.sql:
+    // lưu phần còn lại, bảng ĐNL tạm thời vẫn chỉ nằm ở localStorage.
+    finalEvaluationSaved = false;
+    const retry = await supabase.from("student_reviews").upsert(
+      {
+        ...basePayload,
+        student_note: studentNote || null,
+        grading_summary: gradingSummary || null,
+      },
+      { onConflict: "session_id,student_id" }
+    );
+    error = retry.error;
+  }
   if (isMissingGradingSummaryColumnError(error)) {
     // Fallback 0-downtime: đóng gói kèm grading_summary vào student_note nếu DB live
     // chưa chạy migration 20261227000000_student_reviews_grading_summary.sql.
+    finalEvaluationSaved = false;
     const retryWithFallback = await supabase.from("student_reviews").upsert(
       {
         ...basePayload,
@@ -138,7 +190,9 @@ export async function saveReview(
       ? "Đã đánh dấu vắng — đã học bù."
       : isAbsent
         ? "Đã đánh dấu vắng mặt."
-        : "Đã lưu nhận xét.",
+        : finalEvaluationSaved
+          ? "Đã lưu nhận xét và bảng đánh giá năng lực."
+          : "Đã lưu nhận xét.",
   };
 }
 

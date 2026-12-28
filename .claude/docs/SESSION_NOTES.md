@@ -3,6 +3,19 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 💾 Lưu Bảng Đánh Giá Năng Lực (9 ĐNL + Điểm Demo + Thư MindX) Vào DB (2026-12-28, bởi: Claude — nhánh `fix/persist-final-evaluation`, CHƯA commit/merge, migration MỚI `20261228000000_student_reviews_final_evaluation.sql` ĐÃ áp lên DB (user chạy 2026-12-28), 0 dep mới)
+- **Triệu chứng user báo:** AI tổng kết Buổi 14 điền đủ bảng ĐNL, nhưng mở lại popup thấy bảng mặc định (Tổng 7.0, Demo 3.5, Kiến thức 3.5, 0/9 nhận xét).
+- **Gốc:** bảng ĐNL CHỈ nằm ở localStorage `eduverse_rubric_<session>_<student>` — không có cột DB, `saveReview` không đọc. Đổi trình duyệt/máy/địa chỉ (localhost ↔ production) hay xóa dữ liệu trình duyệt là mất; editor dựng `createDefaultFinalEvaluation()`.
+- **Đã sửa:**
+  1. Cột `student_reviews.final_evaluation jsonb` + `database.types.ts`; module thuần `web/src/lib/final-evaluation-storage.ts` (`parseFinalEvaluation` chuẩn hóa/kẹp điểm, `readFinalEvaluationFormValue` keep/clear/set/invalid, `isSameFinalEvaluation`).
+  2. `saveReview` + `saveSubstituteStudentReview` ghi field `final_evaluation` (vắng trong form = giữ nguyên; vắng mặt = null; DB chưa có cột → lưu phần còn lại, bỏ qua bảng). `buildReviewSaveFormData` + "✨ Nhận xét lại tất cả" gửi kèm bảng AI vừa sinh.
+  3. `page.tsx` đọc `final_evaluation` bằng truy vấn RIÊNG (thiếu cột không kéo đổ trang); `ReviewEditor` ưu tiên bản DB, đồng bộ xuống localStorage, hidden input gửi kèm form; badge `✓ Đã lưu` / `● Chưa lưu` + footer popup nói rõ cần bấm Lưu nhận xét. Gửi LMS cả lớp lùi về bản DB khi không có nháp.
+- **Kiểm thử:** `web/` lint 0, typecheck 0, `pnpm test` **678/678 PASS** (60 files); e2e `reviews.e2e.ts -t saveReview` **11/11 PASS** trên Supabase thật (4 ca mới: lưu bảng, giữ nguyên khi form không gửi, từ chối JSON hỏng, vắng mặt thì xóa).
+- **Việc tiếp:** kiểm tay Buổi 14: AI tạo → Lưu nhận xét → mở trên trình duyệt khác thấy đủ 9 nhận xét; commit + merge theo GIT-WORKFLOW-RULES.
+
+Cập nhật bởi: Claude
+
+---
 ## 🎯 Thẻ Hỏi Làm Rõ Sư Phạm Kiểu Claude Khi Thiếu Hoặc Mâu Thuẫn Tham Số (0ms, 9 Tiêu Chí ĐNL) & Fix Lệch Nhãn `TB` Khi Điểm `3` (2026-12-27, bởi: Gemini — nhánh `feature/pre-review-clarifying-questions`, đã merge `develop` → `main` deploy production, 0 migration DB, 0 dep mới)
 - **Vấn đề & nguyên tắc UX user chốt:**
   1. Do bảng chip quan sát Buổi 5, 9, 14 thường khuyết một số thông tin nề nếp/kỹ năng (như *Tự học ngoài giờ*, *BTVN*, *Phát biểu trên lớp*...), AI dễ suy diễn mặc định mâu thuẫn ngay trong 1 đoạn (*"hiện chưa có nhiều ghi nhận về việc đọc tài liệu hoặc tự mở rộng kiến thức chuyên môn. Dù vậy, em đã chọn cách tự xây dựng trang web để giới thiệu dự án..."*).

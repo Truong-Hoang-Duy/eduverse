@@ -7,6 +7,11 @@ import { isAcademicLevel } from "@/lib/academic-levels";
 import { getAiConfig } from "@/lib/actions/api-key";
 import { AiServiceError, callAiService } from "@/lib/ai-client";
 import type { Json } from "@/lib/database.types";
+import {
+  FINAL_EVALUATION_FIELD,
+  readFinalEvaluationFormValue,
+} from "@/lib/final-evaluation-storage";
+import type { FinalPresentationEvaluation } from "@/lib/presentation-evaluation";
 import type { SessionFormat } from "@/lib/session-format";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -1359,6 +1364,28 @@ export async function saveSubstituteStudentReview(
   const gradingSummary = isAbsent
     ? ""
     : String(formData.get("grading_summary") ?? "").trim();
+  const finalEvaluationField = readFinalEvaluationFormValue(
+    formData.get(FINAL_EVALUATION_FIELD)
+  );
+  if (finalEvaluationField.kind === "invalid") {
+    return { error: "Bảng đánh giá năng lực không hợp lệ, vui lòng tải lại trang." };
+  }
+  /** Bảng ĐNL ghi vào entry: field vắng trong form → giữ bản đang lưu của em đó. */
+  function resolveFinalEvaluation(
+    current: SubstituteReviewEntry | undefined
+  ): FinalPresentationEvaluation | null {
+    if (isAbsent) return null;
+    if (finalEvaluationField.kind === "set") return finalEvaluationField.value;
+    if (finalEvaluationField.kind === "clear") return null;
+    return current?.final_evaluation ?? null;
+  }
+  function withFinalEvaluation(
+    base: SubstituteReviewEntry,
+    current: SubstituteReviewEntry | undefined
+  ): SubstituteReviewEntry {
+    const value = resolveFinalEvaluation(current);
+    return value ? { ...base, final_evaluation: value } : base;
+  }
 
   const entry: SubstituteReviewEntry = {
     strengths,
@@ -1384,7 +1411,7 @@ export async function saveSubstituteStudentReview(
       const currentReviews = sanitizeSubstituteReviews(sessRow.reviews);
       const nextReviews: Record<string, SubstituteReviewEntry> = {
         ...currentReviews,
-        [studentId]: entry,
+        [studentId]: withFinalEvaluation(entry, currentReviews[studentId]),
       };
       const { error: updErr } = await supabase
         .from("substitute_sessions")
@@ -1421,7 +1448,10 @@ export async function saveSubstituteStudentReview(
     s.id === sessionId
       ? {
           ...s,
-          reviews: { ...s.reviews, [studentId]: entry },
+          reviews: {
+            ...s.reviews,
+            [studentId]: withFinalEvaluation(entry, s.reviews[studentId]),
+          },
           updatedAt: nowIso,
         }
       : s

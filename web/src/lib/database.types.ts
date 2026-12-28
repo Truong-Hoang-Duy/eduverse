@@ -646,6 +646,7 @@ export type Database = {
           ai_generated_comment: string | null
           created_at: string
           created_by: string
+          final_evaluation: Json | null
           grading_summary: string | null
           id: string
           improvements: string[]
@@ -660,6 +661,7 @@ export type Database = {
           ai_generated_comment?: string | null
           created_at?: string
           created_by: string
+          final_evaluation?: Json | null
           grading_summary?: string | null
           id?: string
           improvements?: string[]
@@ -674,6 +676,7 @@ export type Database = {
           ai_generated_comment?: string | null
           created_at?: string
           created_by?: string
+          final_evaluation?: Json | null
           grading_summary?: string | null
           id?: string
           improvements?: string[]

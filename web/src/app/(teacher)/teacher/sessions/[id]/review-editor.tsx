@@ -48,6 +48,11 @@ import {
   deleteReviewOption,
   updateReviewOption,
 } from "@/lib/actions/settings";
+import {
+  FINAL_EVALUATION_FIELD,
+  isSameFinalEvaluation,
+  parseFinalEvaluation,
+} from "@/lib/final-evaluation-storage";
 import { buildLmsStudentPayload, pushToLmsBridge } from "@/lib/lms-bridge";
 import {
   buildCoreClarificationQuestions,
@@ -309,8 +314,25 @@ export function ReviewEditor({
   // lưu bền vững vào DB khi bấm "Lưu nhận xét", đồng thời giữ nháp ở localStorage.
   const [gradingSummary, setGradingSummary] = useState(dbMergedFinalNote);
   const [rubricModalOpen, setRubricModalOpen] = useState(false);
+  // Bảng ĐNL: ưu tiên bản đã lưu DB, lùi về nháp localStorage (xem useEffect bên dưới).
+  // Memo theo NỘI DUNG (không theo tham chiếu props) — router.refresh trả object mới
+  // cùng nội dung thì không được chạy lại effect khôi phục, đè mất chỗ GV đang sửa.
+  const dbFinalEvaluationJson = hasFinalEvaluation
+    ? JSON.stringify(existing?.final_evaluation ?? null)
+    : "null";
+  const dbFinalEvaluation = useMemo(
+    () =>
+      parseFinalEvaluation(
+        JSON.parse(dbFinalEvaluationJson) as unknown
+      ),
+    [dbFinalEvaluationJson]
+  );
   const [finalEvaluation, setFinalEvaluation] =
-    useState<FinalPresentationEvaluation | null>(null);
+    useState<FinalPresentationEvaluation | null>(dbFinalEvaluation);
+  const finalEvaluationSaved = isSameFinalEvaluation(
+    finalEvaluation,
+    dbFinalEvaluation
+  );
 
   const {
     strengths: observationStrengths,
@@ -537,12 +559,28 @@ export function ReviewEditor({
       } catch {}
 
       try {
-        const cached = localStorage.getItem(
-          `eduverse_rubric_${sessionId}_${studentId}`
-        );
+        const rubricKey = `eduverse_rubric_${sessionId}_${studentId}`;
         const preloaded = PRELOADED_MINDX_LETTERS[studentId];
-        if (cached) {
-          const parsed = JSON.parse(cached) as FinalPresentationEvaluation;
+        // Bản đã lưu DB thắng nháp trình duyệt (giống ô Mô tả bài làm); đồng bộ
+        // ngược xuống localStorage để nút Gửi LMS đọc cùng một bản.
+        const cachedRaw = localStorage.getItem(rubricKey);
+        const cached = dbFinalEvaluation
+          ? null
+          : parseFinalEvaluation(cachedRaw ? (JSON.parse(cachedRaw) as unknown) : null);
+        if (dbFinalEvaluation) {
+          const fromDb: FinalPresentationEvaluation = { ...dbFinalEvaluation };
+          if (
+            preloaded &&
+            !fromDb.mindx_letter?.learned_from_mindx?.trim()
+          ) {
+            fromDb.mindx_letter = preloaded;
+          }
+          setFinalEvaluation(fromDb);
+          try {
+            localStorage.setItem(rubricKey, JSON.stringify(fromDb));
+          } catch {}
+        } else if (cached) {
+          const parsed = cached;
           if (
             preloaded &&
             (!parsed.mindx_letter ||
@@ -578,6 +616,7 @@ export function ReviewEditor({
     studentId,
     initialComment,
     observationsStorageKey,
+    dbFinalEvaluation,
   ]);
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -1393,6 +1432,15 @@ export function ReviewEditor({
           Object.entries(extraHiddenFields).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
+        {/* Bảng ĐNL lưu cùng nhận xét vào student_reviews.final_evaluation.
+            Chưa khởi tạo → không gửi field, giữ nguyên cột DB. */}
+        {hasFinalEvaluation && finalEvaluation && (
+          <input
+            type="hidden"
+            name={FINAL_EVALUATION_FIELD}
+            value={JSON.stringify(finalEvaluation)}
+          />
+        )}
 
         {/* Đánh vắng + Copy điểm mạnh/cải thiện (hoặc nhận xét buổi trước) + Học lực (lớp dạy thay) */}
         <div className="flex flex-wrap items-center gap-2.5">
@@ -2720,12 +2768,20 @@ export function ReviewEditor({
                           <span className="text-xs font-semibold text-foreground">
                             Bảng Đánh Giá Năng Lực {hideDemoScore ? "(9 tiêu chí)" : "& Điểm Tổng Kết"}
                           </span>
-                          {finalEvaluation ? (
+                          {finalEvaluation && finalEvaluationSaved ? (
                             <Badge
                               variant="secondary"
                               className="text-[10px] h-4.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-medium"
                             >
-                              ✓ Đã có dữ liệu
+                              ✓ Đã lưu
+                            </Badge>
+                          ) : finalEvaluation ? (
+                            <Badge
+                              variant="secondary"
+                              className="text-[10px] h-4.5 bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/20 font-medium"
+                              title="Bảng đánh giá mới nằm trên trình duyệt này — bấm Lưu nhận xét để lưu lên hệ thống."
+                            >
+                              ● Chưa lưu
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="text-[10px] h-4.5 text-muted-foreground">
@@ -2830,10 +2886,20 @@ export function ReviewEditor({
                         </div>
 
                         <DialogFooter className="m-0 mx-0 mb-0 px-4 py-3 border-t bg-muted/30 flex flex-row items-center justify-between sm:justify-between gap-3 shrink-0 rounded-b-xl">
-                          <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-                            <span>💾</span>
-                            <span>Dữ liệu được tự động lưu tạm trên trình duyệt của bạn.</span>
-                          </span>
+                          {finalEvaluationSaved ? (
+                            <span className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                              <span>✓</span>
+                              <span>Đã lưu lên hệ thống — mở trên máy khác vẫn thấy.</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                              <span>💾</span>
+                              <span>
+                                Chưa lưu lên hệ thống (mới nháp trên trình duyệt này) — bấm{" "}
+                                <strong>Lưu nhận xét</strong> để lưu.
+                              </span>
+                            </span>
+                          )}
                           <div className="flex items-center gap-2 shrink-0">
                             <Button
                               type="button"

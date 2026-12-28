@@ -10,6 +10,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { saveReview } from "@/lib/actions/reviews";
 import { suggestSessionContent } from "@/lib/actions/sessions";
+import { parseFinalEvaluation } from "@/lib/final-evaluation-storage";
+import {
+  createDefaultFinalEvaluation,
+  type FinalPresentationEvaluation,
+} from "@/lib/presentation-evaluation";
 
 import {
   isHandled,
@@ -186,6 +191,96 @@ describe("saveReview — đánh vắng", () => {
       .eq("student_id", student.id);
 
     expect(count).toBe(1);
+  });
+});
+
+describe("saveReview — Bảng Đánh Giá Năng Lực (final_evaluation)", () => {
+  // Trước 2026-12-28 bảng ĐNL chỉ nằm ở localStorage → đổi trình duyệt là mất,
+  // mở lại thấy bảng mặc định 7.0 điểm, 0/9 nhận xét.
+  function evaluationWithComment(text: string): FinalPresentationEvaluation {
+    const ev = createDefaultFinalEvaluation("Nhận xét tổng");
+    ev.dnl_evaluations.kien_thuc_tai_lop = { score: 5, level: "Giỏi", comment: text };
+    return ev;
+  }
+
+  async function savedEvaluation(): Promise<unknown> {
+    const { data, error } = await admin()
+      .from("student_reviews")
+      .select("final_evaluation")
+      .eq("session_id", sessionId)
+      .eq("student_id", student.id)
+      .maybeSingle();
+    if (error) throw new Error(`Đọc final_evaluation: ${error.message}`);
+    return data?.final_evaluation ?? null;
+  }
+
+  it("should persist the evaluation table to the database", async () => {
+    const ev = evaluationWithComment("Em nắm chắc kiến thức trên lớp.");
+    const result = await runAs(gv, () =>
+      saveReview(
+        {},
+        form({
+          session_id: sessionId,
+          student_id: student.id,
+          is_absent: "false",
+          ai_comment: "Nhận xét tổng",
+          final_evaluation: JSON.stringify(ev),
+        })
+      )
+    );
+    expect(result.success, result.error).toContain("bảng đánh giá năng lực");
+    expect(parseFinalEvaluation(await savedEvaluation())).toEqual(ev);
+  });
+
+  it("should keep the saved table when the form does not send it", async () => {
+    const result = await runAs(gv, () =>
+      saveReview(
+        {},
+        form({
+          session_id: sessionId,
+          student_id: student.id,
+          is_absent: "false",
+          ai_comment: "Sửa câu nhận xét",
+        })
+      )
+    );
+    expect(result.success, result.error).toBeTruthy();
+    const kept = parseFinalEvaluation(await savedEvaluation());
+    expect(kept?.dnl_evaluations.kien_thuc_tai_lop.comment).toBe(
+      "Em nắm chắc kiến thức trên lớp."
+    );
+  });
+
+  it("should reject a malformed table without touching the saved one", async () => {
+    const result = await runAs(gv, () =>
+      saveReview(
+        {},
+        form({
+          session_id: sessionId,
+          student_id: student.id,
+          is_absent: "false",
+          final_evaluation: "{hỏng",
+        })
+      )
+    );
+    expect(result.error).toContain("không hợp lệ");
+    expect(await savedEvaluation()).not.toBeNull();
+  });
+
+  it("should clear the table when the student is marked absent", async () => {
+    const result = await runAs(gv, () =>
+      saveReview(
+        {},
+        form({
+          session_id: sessionId,
+          student_id: student.id,
+          is_absent: "true",
+          final_evaluation: JSON.stringify(evaluationWithComment("Không được giữ")),
+        })
+      )
+    );
+    expect(result.success).toContain("vắng");
+    expect(await savedEvaluation()).toBeNull();
   });
 });
 
