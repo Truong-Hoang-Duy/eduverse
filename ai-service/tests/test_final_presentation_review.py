@@ -549,6 +549,12 @@ def test_teacher_clarifications_and_dnl_level_normalization(monkeypatch) -> None
     assert "XÁC NHẬN TRỰC TIẾP CỦA GIÁO VIÊN TRƯỚC KHI TẠO ĐÁNH GIÁ" in prompt
     assert "tự tìm hiểu tạo website thuyết trình" in prompt
     assert "TUYỆT ĐỐI CẤM viết câu tự mâu thuẫn" in prompt
+    # Teacher answers are input data: the comment must state facts directly,
+    # never narrate the source ("Theo xác nhận của thầy...", "Thầy ghi nhận em...").
+    assert "KHÔNG NÊU NGUỒN THÔNG TIN" in prompt
+    assert "CẤM 'Theo xác nhận của thầy...'" in prompt
+    assert "'Thầy ghi nhận em...'" in prompt
+    assert "thầy thấy em" not in prompt
 
     # Kiểm tra route tự chuẩn hóa score <-> level (VD model trả score=3, level='TB' -> phải sửa thành 'Khá')
     def fake_review_json(*args, **kwargs):

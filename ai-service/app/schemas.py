@@ -468,3 +468,42 @@ class GenerateClassroomQuizResponse(BaseModel):
     questions: list[ClassroomQuizItem] = Field(min_length=1)
 
 
+
+
+# ---------- /personalize-clarification-questions ----------
+class ClarificationQuestionInput(BaseModel):
+    """Một câu hỏi làm rõ do web dựng sẵn (luật cố định) — AI chỉ viết lại LỜI.
+
+    Đáp án và mức điểm ĐNL gắn với từng đáp án vẫn do web giữ nguyên, nên AI
+    không được (và không có cách) đổi chúng.
+    """
+
+    id: str = Field(min_length=1, max_length=40)
+    skill_badge: str = Field(default="", max_length=80)
+    question: str = Field(min_length=1, max_length=300)
+    status: Literal["conflict", "missing"]
+    status_reason: str | None = Field(default=None, max_length=400)
+    option_labels: list[str] = Field(default_factory=list, max_length=6)
+
+
+class PersonalizeClarificationsRequest(AiRequest):
+    course_name: str = ""
+    is_final_presentation: bool = False
+    session_number: int | None = None
+    academic_level: str | None = None
+    observations: list[str] = Field(default_factory=list, max_length=60)
+    grading_summary: str | None = Field(default=None, max_length=3000)
+    project_name: str | None = None
+    project_description: str | None = Field(default=None, max_length=1000)
+    prior_highlights: list[str] = Field(default_factory=list, max_length=12)
+    questions: list[ClarificationQuestionInput] = Field(min_length=1, max_length=7)
+
+
+class PersonalizedClarification(BaseModel):
+    id: str
+    question: str
+    status_reason: str | None = None
+
+
+class PersonalizeClarificationsResponse(BaseModel):
+    questions: list[PersonalizedClarification]

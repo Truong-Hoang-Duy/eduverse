@@ -1137,3 +1137,110 @@ export function formatClarificationsForAi(params: {
 
   return directives;
 }
+
+// ===========================================================================
+// AI viết lại LỜI câu hỏi cho sát từng học viên (yêu cầu user 2026-12-28).
+// Câu nào được hỏi, đáp án và mức điểm vẫn do luật cố định ở trên quyết định;
+// AI chỉ đổi `question` + `statusReason` để hiển thị. `formatClarificationsForAi`
+// vẫn dùng câu hỏi gốc, nên đáp án gửi đi không phụ thuộc vào bản viết lại.
+// ===========================================================================
+
+export interface PersonalizedClarificationText {
+  id: string;
+  question: string;
+  statusReason: string | null;
+}
+
+/** Câu hỏi gửi sang ai-service (snake_case như schema FastAPI). */
+export interface ClarificationQuestionPayload {
+  id: string;
+  skill_badge: string;
+  question: string;
+  status: "conflict" | "missing";
+  status_reason: string | null;
+  option_labels: string[];
+}
+
+const MAX_PRIOR_HIGHLIGHTS = 6;
+const MAX_HIGHLIGHT_CHARS = 240;
+
+function clip(text: string, max: number): string {
+  const trimmed = text.trim().replace(/\s+/g, " ");
+  return trimmed.length > max ? `${trimmed.slice(0, max - 1).trimEnd()}…` : trimmed;
+}
+
+/** Chỉ các câu đang được hỏi (conflict/missing), đúng thứ tự hiển thị. */
+export function buildClarificationQuestionPayload(
+  questions: CoreClarificationQuestion[]
+): ClarificationQuestionPayload[] {
+  return getActiveClarificationQuestions(questions).map((q) => ({
+    id: q.id,
+    skill_badge: q.skillBadge,
+    question: q.question,
+    status: q.status === "conflict" ? "conflict" : "missing",
+    status_reason: q.statusReason,
+    option_labels: q.options.map((o) => o.label),
+  }));
+}
+
+/**
+ * Tóm tắt ngắn các buổi gần nhất (mới nhất trước) để AI có chi tiết thật mà
+ * lồng vào câu hỏi — không gửi cả nhận xét dài.
+ */
+export function buildClarificationPriorHighlights(
+  priorReviews: ClarificationPriorReviewSlice[]
+): string[] {
+  return [...priorReviews]
+    .sort((a, b) => b.session_number - a.session_number)
+    .map((r) => {
+      const label = `Buổi ${r.session_number}`;
+      if (r.is_absent && !r.is_makeup_done) return `${label}: vắng học`;
+      const parts: string[] = [];
+      if (r.is_absent && r.is_makeup_done) parts.push("nghỉ có phép, đã học bù");
+      if (r.strengths?.length) parts.push(`mạnh: ${r.strengths.join(", ")}`);
+      if (r.improvements?.length) {
+        parts.push(`cần cải thiện: ${r.improvements.join(", ")}`);
+      }
+      if (parts.length === 0 && r.comment?.trim()) parts.push(r.comment);
+      return parts.length ? clip(`${label}: ${parts.join("; ")}`, MAX_HIGHLIGHT_CHARS) : "";
+    })
+    .filter(Boolean)
+    .slice(0, MAX_PRIOR_HIGHLIGHTS);
+}
+
+/**
+ * Khóa nhận diện bộ câu đang hỏi: đổi chip/ghi chú làm bộ câu (hoặc lý do) đổi
+ * thì khóa đổi → viết lại; mở lại popup với cùng dữ liệu thì dùng lại bản cũ.
+ */
+export function clarificationPersonalizationSignature(
+  questions: CoreClarificationQuestion[]
+): string {
+  return JSON.stringify(
+    getActiveClarificationQuestions(questions).map((q) => [
+      q.id,
+      q.status,
+      q.statusReason ?? "",
+      q.recommendedOptionId ?? "",
+    ])
+  );
+}
+
+/** Thay lời câu hỏi/lý do bằng bản AI viết lại; id lạ hoặc rỗng thì giữ bản gốc. */
+export function applyPersonalizedClarifications(
+  questions: CoreClarificationQuestion[],
+  personalized: PersonalizedClarificationText[] | null | undefined
+): CoreClarificationQuestion[] {
+  if (!personalized?.length) return questions;
+  const byId = new Map(personalized.map((p) => [p.id, p]));
+  return questions.map((q) => {
+    const p = byId.get(q.id);
+    if (!p) return q;
+    const question = p.question.trim();
+    const reason = p.statusReason?.trim();
+    return {
+      ...q,
+      question: question || q.question,
+      statusReason: reason || q.statusReason,
+    };
+  });
+}

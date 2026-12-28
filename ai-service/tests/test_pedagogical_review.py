@@ -579,3 +579,54 @@ def test_summary_time_horizon_adapts_to_mid_course_vs_end_of_course() -> None:
 
 
 
+
+
+def test_polish_review_phrasing_should_strip_teacher_source_citations() -> None:
+    from app.routes.reviews import polish_review_phrasing
+
+    # Lead-in clauses citing the teacher's confirmation/notes are dropped and
+    # the sentence is re-capitalised.
+    assert (
+        polish_review_phrasing(
+            "Theo xác nhận của thầy, em chưa làm bài tập về nhà. Vì chưa dành thời gian tự thực hành, kiến thức chưa chắc."
+        )
+        == "Em chưa làm bài tập về nhà. Vì chưa dành thời gian tự thực hành, kiến thức chưa chắc."
+    )
+    assert (
+        polish_review_phrasing("Em làm bài khá tốt. Theo quan sát của thầy, em tập trung suốt giờ học.")
+        == "Em làm bài khá tốt. Em tập trung suốt giờ học."
+    )
+    assert polish_review_phrasing("- Theo ghi chú, em đã hoàn thành sản phẩm.") == "- Em đã hoàn thành sản phẩm."
+
+    # "Thầy ghi nhận em..." at a sentence start or after a comma.
+    assert (
+        polish_review_phrasing("Thầy ghi nhận em chủ động xem lại tài liệu và tra cứu cách dùng lệnh.")
+        == "Em chủ động xem lại tài liệu và tra cứu cách dùng lệnh."
+    )
+    assert polish_review_phrasing("Giáo viên xác nhận rằng em đi học đầy đủ.") == "Em đi học đầy đủ."
+    assert (
+        polish_review_phrasing("Trong bài kiểm tra, thầy ghi nhận em biết tự rà soát lại bài.")
+        == "Trong bài kiểm tra, em biết tự rà soát lại bài."
+    )
+
+    # Parenthetical asides mid-sentence.
+    assert (
+        polish_review_phrasing("Em, theo xác nhận của thầy, chưa làm bài tập về nhà.")
+        == "Em chưa làm bài tập về nhà."
+    )
+    assert (
+        polish_review_phrasing("Em chưa làm bài tập về nhà, theo xác nhận của thầy.")
+        == "Em chưa làm bài tập về nhà."
+    )
+
+
+def test_polish_review_phrasing_should_keep_legitimate_teacher_mentions() -> None:
+    from app.routes.reviews import polish_review_phrasing
+
+    for text in (
+        "Thầy khuyến khích em duy trì thói quen này.",
+        "Em biết theo dõi thông tin của bài toán và ghi nhận kết quả.",
+        "Thầy ghi nhận sự cố gắng của em.",
+        "Em vận dụng tốt phần thầy hướng dẫn trên lớp.",
+    ):
+        assert polish_review_phrasing(text) == text

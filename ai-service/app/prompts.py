@@ -42,7 +42,7 @@ NATURAL_VIETNAMESE_STYLE_RULE = (
     "nghe rất gượng và nặng mùi dịch máy).\n"
     "   - HÃY THAY BẰNG các cách diễn đạt tự nhiên, mượt mà:\n"
     "     + 'Bài làm cho thấy em...' / 'Bài kiểm tra cho thấy em...' / 'Sản phẩm cho thấy em...'\n"
-    "     + 'Qua bài làm, thầy thấy em...' / 'Qua sản phẩm, có thể thấy em...'\n"
+    "     + 'Qua bài làm, có thể thấy em...' / 'Qua sản phẩm, có thể thấy em...'\n"
     "     + Hoặc lấy trực tiếp học sinh làm chủ ngữ: 'Trong bài kiểm tra, em đã biết...', 'Khi thực hành, em chủ động...'.\n"
     "2. CẤM CÁC CỤM TỪ DỊCH MÁY, MƠ HỒ, KHẨU HIỆU RẬP KHUÔN:\n"
     "   - Tránh các cụm gượng gạo, sượng tai như: 'sự chủ động nhất định', 'từng bước biết...', 'từng bước nắm bắt...', "
@@ -64,12 +64,23 @@ NATURAL_VIETNAMESE_STYLE_RULE = (
     "ĐÚNG: 'Trong bài kiểm tra, em tự rà soát lại bài...', không lặp 'cho thấy', 'thể hiện', 'có khả năng' sát nhau).\n"
     "   - Với câu góp ý/khuyên nhủ cuối đoạn: viết ngắn gọn, gắn đúng trọng tâm của khối đang nhận xét và luân phiên cách mở câu "
     "('Thời gian tới, em hãy...', 'Để bài làm chặt chẽ hơn, em lưu ý...', 'Ở các buổi sau, em cố gắng...', 'Thầy khuyến khích em duy trì...').\n"
-    "5. QUY TẮC VIẾT HOA CHUẨN TIẾNG VIỆT (KHÔNG VIẾT HOA GIỮA CÂU):\n"
+    "5. KHÔNG NÊU NGUỒN THÔNG TIN — VIẾT NHƯ ĐIỀU THẦY TRỰC TIẾP BIẾT (RẤT QUAN TRỌNG):\n"
+    "   - Ghi chú, câu trả lời làm rõ, lịch sử buổi học... là DỮ LIỆU ĐẦU VÀO để viết, KHÔNG phải nội dung để kể lại. "
+    "Người viết nhận xét chính là thầy, nên mọi thông tin đã có phải được nói thẳng như một sự thật thầy nắm rõ về em.\n"
+    "   - TUYỆT ĐỐI CẤM các cụm dẫn nguồn / tường thuật gượng gạo: 'Theo xác nhận của thầy...', 'Thầy xác nhận em...', "
+    "'Thầy ghi nhận em...', 'Theo ghi nhận...', 'Theo ghi chú...', 'Theo quan sát của thầy...', 'Theo thông tin...', "
+    "'Dựa trên dữ liệu/ghi chú...', 'Giáo viên cho biết...', 'Được ghi nhận là...'.\n"
+    "   - ĐÚNG: 'Em chưa làm bài tập về nhà nên...', 'Em chủ động xem lại tài liệu và tra cứu cách dùng lệnh để hoàn thiện bài...', "
+    "'Khi gặp lỗi, em bình tĩnh dò lại từng bước...'. "
+    "SAI: 'Theo xác nhận của thầy, em chưa làm bài tập về nhà', 'Thầy ghi nhận em chủ động xem lại tài liệu'.\n"
+    "   - Từ 'thầy' chỉ nên xuất hiện khi thầy nói về hành động của chính mình với em (VD 'phần thầy hướng dẫn trên lớp', "
+    "'thầy khuyến khích em...'), tối đa 1 lần mỗi đoạn, và KHÔNG dùng để mở đầu đoạn nhận xét.\n"
+    "6. QUY TẮC VIẾT HOA CHUẨN TIẾNG VIỆT (KHÔNG VIẾT HOA GIỮA CÂU):\n"
     "   - CHỈ viết hoa chữ cái đầu câu và danh từ riêng (Python, Scratch, MindX, HTML, CSS, JavaScript, Demo Day...).\n"
     "   - TUYỆT ĐỐI KHÔNG viết hoa giữa câu các danh từ chung đi kèm số thứ tự hay tên hoạt động thông thường "
     "(SAI: 'Em đã vắng 1 buổi ở Buổi 2', 'từ Buổi 1 đến Buổi 13', 'trong Bài kiểm tra', 'hoàn thiện Sản phẩm cuối khóa'; "
     "ĐÚNG: 'Em đã vắng buổi 2', 'từ buổi 1 đến buổi 13', 'trong bài kiểm tra', 'hoàn thiện sản phẩm cuối khóa').\n"
-    "6. VÍ DỤ ĐỐI CHIẾU CHUẨN:\n"
+    "7. VÍ DỤ ĐỐI CHIẾU CHUẨN:\n"
     "   - KHÔNG TỐT (rời rạc, sượng, lặp từ): 'Trong các buổi học, em có tinh thần tìm hiểu và từng bước biết liên hệ kiến thức phân tích dữ liệu với bài toán học máy. "
     "Qua bài kiểm tra, em tự kiểm tra chức năng và xử lý được một số lỗi nhỏ khi làm bài. Em nên đọc thêm tài liệu, ghi chú câu hỏi và thử biến đổi bài mẫu để việc tự học rõ nét hơn.'\n"
     "   - TỐT (liền mạch, đúng trọng tâm, tự nhiên như thầy giáo): 'Hiện tại em chủ yếu tập trung nắm vững kiến thức thầy hướng dẫn trên lớp, còn việc tự tìm tòi mở rộng ngoài bài giảng chưa nhiều. "
@@ -1499,7 +1510,10 @@ def build_final_presentation_review_prompt(
             + "\n".join(f"- {line}" for line in clean_clarifications)
             + "\n🔴 QUY TẮC BẮT BUỘC TUÂN THỦ XÁC NHẬN CỦA GIÁO VIÊN: Giáo viên vừa trực tiếp trả lời các câu hỏi làm rõ ở trên cho học viên này. "
             "BẮT BUỘC chấm điểm ('score' 1-5, 'level') và viết lời nhận xét của từng tiêu chí ĐNL tương ứng KHỚP 100% với xác nhận của thầy; "
-            "TUYỆT ĐỐI KHÔNG viết ngược lại, KHÔNG tự suy diễn 'chưa có ghi nhận tự học' hay 'làm đầy đủ BTVN' trái với đáp án thầy đã chọn!"
+            "TUYỆT ĐỐI KHÔNG viết ngược lại, KHÔNG tự suy diễn 'chưa có ghi nhận tự học' hay 'làm đầy đủ BTVN' trái với đáp án thầy đã chọn! "
+            "🔴 CÁCH VIẾT: Các xác nhận này chỉ là DỮ LIỆU để viết đúng — lời nhận xét do chính thầy viết nên TUYỆT ĐỐI KHÔNG nhắc tới việc 'xác nhận' "
+            "(CẤM 'Theo xác nhận của thầy...', 'Thầy xác nhận em...', 'Thầy ghi nhận em...'); hãy nói thẳng sự việc với chủ ngữ 'em' "
+            "(VD: 'Em chưa làm bài tập về nhà nên...', 'Em chủ động xem lại tài liệu và tra cứu cách dùng lệnh...') theo mục 5 của NATURAL_VIETNAMESE_STYLE_RULE."
         )
 
     prior_title = (
@@ -1609,7 +1623,7 @@ def build_final_presentation_review_prompt(
         "   - kien_thuc_tai_lop: [ĐNL] Kiến thức học viên đã được học tại lớp — CHỈ đánh giá mức độ hiểu bài giảng trên lớp và khả năng áp dụng đúng khái niệm, cú pháp, quy trình đã học vào bài làm (không lẫn sang tự học hay chuyên cần). Gợi ý mở câu bằng cách em nắm bài/vận dụng kiến thức và góp ý cụ thể phần kiến thức/thói quen rà soát cần củng cố.\n"
         "   - kien_thuc_tu_hoc: [ĐNL] Kiến thức học viên tự học — CHỈ đánh giá khả năng tự tìm hiểu, tra cứu tài liệu, mày mò khám phá thêm kiến thức/công cụ/tính năng ngoài bài giảng trên lớp (không kéo sang chuyện sửa lỗi/debug lạc đề):\n"
         "     + Nếu giáo viên xác nhận hoặc trong hồ sơ/ghi chú có dấu hiệu em chủ động tự tìm hiểu, ứng dụng phần mở rộng ngoài khuôn mẫu cơ bản (ví dụ: tự xây dựng trang web thuyết trình thay cho slide truyền thống, tự dựng website/ứng dụng demo tương tác, tự thêm tính năng/công cụ mới...): BẮT BUỘC ghi nhận đây là minh chứng rõ nét của tinh thần tự học & khám phá (score 4-5, level 'Khá' hoặc 'Giỏi'), khen sự chủ động tìm tòi rồi gợi ý hướng mở rộng tiếp theo; TUYỆT ĐỐI CẤM viết câu tự mâu thuẫn kiểu 'chưa có nhiều ghi nhận tự mở rộng... Dù vậy em đã tự xây dựng trang web...'.\n"
-        "     + Nếu giáo viên xác nhận em biết chủ động xem lại tài liệu và tự tra cứu lệnh khi làm bài (score 4, level 'Khá'): ghi nhận ý thức tự tra cứu tài liệu để hoàn thiện bài chỉn chu và khích lệ thử sức thêm bài mở rộng ngoài khung chuẩn (KHÔNG chê thiếu đọc tài liệu).\n"
+        "     + Nếu giáo viên xác nhận em biết chủ động xem lại tài liệu và tự tra cứu lệnh khi làm bài (score 4, level 'Khá'): nói thẳng việc em chủ động tự tra cứu tài liệu để hoàn thiện bài chỉn chu (mở câu bằng 'Em...', KHÔNG viết 'Thầy ghi nhận em...') rồi khích lệ thử sức thêm bài mở rộng ngoài khung chuẩn (KHÔNG chê thiếu đọc tài liệu).\n"
         "     + Chỉ khi thực sự chưa có dấu hiệu mở rộng ngoài giờ và giáo viên xác nhận em chủ yếu bám sát bài trên lớp (score 3, level 'Khá'): nhận xét chân thực, nhẹ nhàng rằng em hiện chủ yếu vận dụng kiến thức thầy hướng dẫn trên lớp, đồng thời khuyên em tập tra cứu thêm tài liệu và thử làm tính năng mở rộng nhỏ.\n"
         f"   - ky_nang_giao_tiep: [ĐNL] Kỹ năng giao tiếp, hợp tác — CHỈ đánh giá {comm_scope}. Nếu ít dữ liệu tương tác (score 3-4), nhận xét tự nhiên việc em lắng nghe hướng dẫn tốt, hợp tác ôn hòa trên lớp và khuyến khích mạnh dạn đặt câu hỏi hoặc chia sẻ ý tưởng nhiều hơn.\n"
         f"   - ky_nang_may_tinh: [ĐNL] Kỹ năng sử dụng máy tính — CHỈ đánh giá {comp_skill_scope}. Gắn góp ý cụ thể với thói quen thao tác gọn gàng, kiểm tra tên tệp/đường dẫn hoặc trình bày mã nguồn sạch sẽ.\n"
@@ -1617,10 +1631,10 @@ def build_final_presentation_review_prompt(
         f"   - tu_duy_sang_tao: [ĐNL] Tư duy sáng tạo — CHỈ đánh giá {creativity_scope}. Viết chân thực, tự nhiên, tránh khen gượng hay lặp lại ý về thuật toán của tiêu chí tư duy máy tính.\n"
         "   - tu_duy_may_tinh: [ĐNL] Tư duy máy tính — CHỈ đánh giá khả năng phân tích bài toán theo từng bước rõ ràng, sắp xếp cấu trúc chương trình mạch lạc và chọn hướng xử lý logic hợp lý. Gợi ý góp ý cụ thể về việc tối ưu cấu trúc code, bỏ phần thừa hoặc kiểm tra logic ở các tình huống biên.\n"
         "   - thai_do_ve_nha: [ĐNL] Thái độ luyện tập về nhà — CHỈ đánh giá tính tự giác hoàn thành bài tập, xem lại bài và chủ động chuẩn bị tại nhà. BẮT BUỘC TUÂN THỦ HOMEWORK_PEDAGOGY_RULE:\n"
-        "     + NẾU CÓ THÔNG TIN HỌC VIÊN CHƯA LÀM BÀI TẬP VỀ NHÀ (ví dụ: 'Chưa làm bài tập về nhà (0/5) bài', 'chưa làm BTVN', 'thiếu bài tập'...):\n"
+        "     + NẾU CÓ THÔNG TIN HỌC VIÊN CHƯA LÀM BÀI TẬP VỀ NHÀ (kể cả do thầy trả lời câu hỏi làm rõ — nhưng KHÔNG viết 'Theo xác nhận của thầy...', mở câu thẳng bằng 'Em chưa...') (ví dụ: 'Chưa làm bài tập về nhà (0/5) bài', 'chưa làm BTVN', 'thiếu bài tập'...):\n"
         "       * Điểm số ('score'): Đặt ở mức 1 hoặc 2 (tương ứng 'level': 'TB'). TUYỆT ĐỐI KHÔNG cho điểm từ 3 đến 5 (cấm cho Khá hay Giỏi khi học viên không làm bài tập về nhà)!\n"
         "       * Nhận xét ('comment'): 2-3 câu hoàn chỉnh, liền mạch (35-60 từ): nêu trung thực hiện trạng chưa hoàn thành bài tập về nhà theo lộ trình -> nối mượt sang tác động thực tế (vì chưa dành thời gian tự luyện ở nhà nên kiến thức trên lớp chưa thật sự chắc và em dễ quên cú pháp khi tự viết code) -> chốt lời khuyên sắp xếp khung giờ cố định mỗi tuần để hoàn thành bài đầy đủ trước buổi học.\n"
-        "     + NẾU HỌC VIÊN LÀM BÀI ĐẦY ĐỦ HOẶC KHÔNG CÓ GHI CHÚ THIẾU: Ghi nhận tinh thần tự giác luyện tập tại nhà giúp em giữ nhịp bài chắc, đồng thời khuyến khích duy trì thói quen xem lại bài trước buổi học mới (score 4-5, level 'Khá' hoặc 'Giỏi').\n"
+        "     + NẾU HỌC VIÊN LÀM BÀI ĐẦY ĐỦ HOẶC KHÔNG CÓ GHI CHÚ THIẾU: Khen tinh thần tự giác luyện tập tại nhà giúp em giữ nhịp bài chắc, đồng thời khuyến khích duy trì thói quen xem lại bài trước buổi học mới (score 4-5, level 'Khá' hoặc 'Giỏi').\n"
         "   - thai_do_tai_lop: [ĐNL] Thái độ học tập trên lớp — CHỈ đánh giá sự nghiêm túc, tập trung trong giờ học và CHUYÊN CẦN / ĐI HỌC. BẮT BUỘC ĐÁNH GIÁ TÌNH HÌNH ĐI HỌC DỰA VÀO 'THỐNG KÊ CHUYÊN CẦN' TRONG LỊCH SỬ:\n"
         f"     + NẾU EM ĐI HỌC ĐẦY ĐỦ (không vắng buổi nào): Nhận xét PHẢI ghi nhận và khen ngợi tính chuyên cần, đi học đầy đủ, đúng giờ và thái độ tập trung tích cực — là điểm tựa tốt giúp em hoàn thành tốt {evaluation_context_label}, kèm nhắc nhẹ duy trì sự tập trung đều suốt giờ học (score 4-5, level 'Khá' hoặc 'Giỏi').\n"
         "     + NẾU EM CÓ NGHỈ NHƯNG TẤT CẢ BUỔI NGHỈ ĐỀU ĐÃ HỌC BÙ (lịch sử ghi '[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]', không có '[VẮNG HỌC]'): Nhận xét PHẢI ghi nhận em có xin phép nghỉ học và đã đi học bù đầy đủ, khen ý thức trách nhiệm chủ động theo kịp bài cùng thái độ tập trung trên lớp — KHÔNG nhắc nhở như vắng học thông thường (score 4-5, level 'Khá' hoặc 'Giỏi').\n"
@@ -2146,3 +2160,90 @@ def build_classroom_quiz_prompt(
     return "\n".join(parts)
 
 
+
+
+def build_personalize_clarifications_prompt(
+    *,
+    course_name: str,
+    is_final_presentation: bool,
+    session_number: int | None,
+    academic_level: str | None,
+    observations: list[str],
+    grading_summary: str | None,
+    project_name: str | None,
+    project_description: str | None,
+    prior_highlights: list[str],
+    questions: list[dict[str, object]],
+) -> str:
+    """Viết lại LỜI các câu hỏi làm rõ (popup trước khi tạo đánh giá 9 tiêu chí ĐNL)
+    cho sát với từng học viên. Câu nào được hỏi, đáp án và mức điểm do web quyết định
+    bằng luật cố định — prompt này chỉ đổi cách hỏi, không đổi nội dung hỏi.
+    """
+    occasion = (
+        "buổi thuyết trình sản phẩm cuối khóa"
+        if is_final_presentation
+        else (f"buổi {session_number}" if session_number else "buổi kiểm tra")
+    )
+    context_lines: list[str] = [f"- Khóa học: {course_name or 'chưa rõ'} — đánh giá cho {occasion}."]
+    if academic_level:
+        context_lines.append(f"- Học lực chung thầy chọn: {academic_level}.")
+    if project_name:
+        desc = f" — {project_description.strip()}" if project_description and project_description.strip() else ""
+        context_lines.append(f"- Sản phẩm của em: {project_name.strip()}{desc}.")
+    context_lines.append(
+        "- Quan sát thầy đã tích hôm nay: "
+        + ("; ".join(o.strip() for o in observations if o.strip()) or "(chưa tích mục nào)")
+    )
+    context_lines.append(
+        "- Ghi chú chấm bài / quan sát của thầy: "
+        + ((grading_summary or "").strip() or "(trống)")
+    )
+    if prior_highlights:
+        context_lines.append(
+            "- Điểm đáng chú ý từ các buổi trước:\n"
+            + "\n".join(f"  + {h.strip()}" for h in prior_highlights if h.strip())
+        )
+
+    question_lines: list[str] = []
+    for q in questions:
+        options = q.get("option_labels") or []
+        options_text = " | ".join(str(o) for o in options) if isinstance(options, list) else ""
+        question_lines.append(
+            f"- id: {q.get('id')}\n"
+            f"  tiêu chí: {q.get('skill_badge')}\n"
+            f"  trạng thái: {'MÂU THUẪN' if q.get('status') == 'conflict' else 'THIẾU THÔNG TIN'}\n"
+            f"  câu hỏi mặc định: {q.get('question')}\n"
+            f"  lý do mặc định: {q.get('status_reason') or '(không có)'}\n"
+            f"  các đáp án thầy sẽ chọn: {options_text or '(không có)'}"
+        )
+
+    return "\n".join(
+        [
+            SYSTEM_ROLE,
+            "NHIỆM VỤ: Trước khi AI viết đánh giá 9 tiêu chí ĐNL, hệ thống hỏi nhanh thầy vài câu để làm rõ "
+            "thông tin còn thiếu hoặc mâu thuẫn về MỘT học viên. Các câu hỏi mặc định dưới đây viết chung cho mọi em "
+            "nên nghe chung chung. Hãy VIẾT LẠI LỜI từng câu hỏi và lý do cho sát với chính em này, dựa trên dữ liệu bên dưới.",
+            "",
+            "DỮ LIỆU VỀ HỌC VIÊN:",
+            *context_lines,
+            "",
+            "CÁC CÂU HỎI CẦN VIẾT LẠI:",
+            *question_lines,
+            "",
+            "QUY TẮC BẮT BUỘC:",
+            "1. GIỮ NGUYÊN Ý HỎI: mỗi câu vẫn hỏi đúng tiêu chí của nó và PHẢI trả lời được bằng chính các đáp án đã liệt kê "
+            "(không đổi sang câu hỏi có/không nếu đáp án là các mức độ, không gộp hay tách câu, không hỏi sang tiêu chí khác).",
+            "2. CÁ NHÂN HÓA BẰNG DỮ LIỆU THẬT: lồng vào câu hỏi 1 chi tiết cụ thể có trong dữ liệu (tên sản phẩm, một quan sát thầy đã tích, "
+            "một ý trong ghi chú, điều các buổi trước từng ghi) khi chi tiết đó liên quan tới tiêu chí. "
+            "TUYỆT ĐỐI KHÔNG bịa chi tiết không có trong dữ liệu; nếu không có chi tiết nào liên quan thì chỉ viết lại cho tự nhiên, gọn hơn.",
+            "3. Với câu MÂU THUẪN: lý do phải nêu rõ HAI tín hiệu trái ngược lấy từ dữ liệu (VD 'Ghi chú hôm nay nói em làm đủ BTVN, "
+            "nhưng các buổi trước từng ghi em thiếu bài') để thầy biết cần chốt điều gì.",
+            "4. KHÔNG hỏi sâu chi tiết kỹ thuật (tên biến, tên hàm, dòng code, số liệu dữ liệu) — chỉ hỏi về kỹ năng, nề nếp, biểu hiện học tập.",
+            "5. Người đọc là THẦY. Nhắc tới học viên bằng 'em' (KHÔNG dùng tên riêng), nhắc tới giáo viên bằng 'thầy'.",
+            "6. 'question': đúng 1 câu hỏi, tối đa 30 từ, kết thúc bằng dấu '?'. "
+            "'status_reason': 1 câu, tối đa 35 từ, giọng tự nhiên — KHÔNG dùng thuật ngữ hệ thống như 'tham số', 'truyền vào', 'chip'.",
+            "7. Trả về ĐỦ mọi id đã cho, giữ nguyên id.",
+            "",
+            'Trả về JSON: {"questions": [{"id": "<id>", "question": "<câu hỏi>", "status_reason": "<lý do>"}]}',
+        ]
+    )

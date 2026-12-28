@@ -20,6 +20,10 @@ import {
   type SessionReviewDraftsMap,
   splitStudentNoteAndGradingSummaryFallback,
 } from "@/lib/review-drafts";
+import type {
+  ClarificationQuestionPayload,
+  PersonalizedClarificationText,
+} from "@/lib/review-clarifications";
 import { isSubstituteSession } from "@/lib/session-substitute";
 import { splitSpckNotesByPolarity } from "@/lib/spck-evaluation";
 import { createClient } from "@/lib/supabase/server";
@@ -1199,3 +1203,84 @@ export async function generateFinalPresentationReview(
   }
 }
 
+
+export interface PersonalizeClarificationQuestionsInput {
+  courseName?: string;
+  isFinalPresentation: boolean;
+  sessionNumber?: number | null;
+  academicLevel?: string | null;
+  observations: string[];
+  gradingSummary?: string | null;
+  projectName?: string | null;
+  projectDescription?: string | null;
+  priorHighlights: string[];
+  questions: ClarificationQuestionPayload[];
+}
+
+const MAX_PERSONALIZE_SUMMARY_CHARS = 3000;
+const MAX_PERSONALIZE_PROJECT_DESC_CHARS = 1000;
+
+/**
+ * AI viết lại lời các câu hỏi làm rõ cho sát từng học viên. Chỉ đổi chữ hiển
+ * thị — câu nào được hỏi, đáp án và điểm vẫn theo luật trong
+ * `review-clarifications.ts`. Lỗi thì UI giữ câu hỏi mặc định.
+ */
+export async function personalizeClarificationQuestions(
+  input: PersonalizeClarificationQuestionsInput
+): Promise<{ questions?: PersonalizedClarificationText[]; error?: string }> {
+  if (input.questions.length === 0) {
+    return { questions: [] };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Phiên đăng nhập hết hạn." };
+  }
+
+  const aiConfig = await getAiConfig();
+  if (!aiConfig.ok) {
+    return { error: aiConfig.error };
+  }
+
+  try {
+    const res = await callAiService<{
+      questions: { id: string; question: string; status_reason: string | null }[];
+    }>("/personalize-clarification-questions", {
+      api_key: aiConfig.api_key,
+      provider: aiConfig.provider,
+      course_name: input.courseName ?? "",
+      is_final_presentation: input.isFinalPresentation,
+      session_number: input.sessionNumber ?? null,
+      academic_level: input.academicLevel || null,
+      observations: input.observations.slice(0, 60),
+      grading_summary:
+        input.gradingSummary?.trim().slice(0, MAX_PERSONALIZE_SUMMARY_CHARS) ||
+        null,
+      project_name: input.projectName || null,
+      project_description:
+        input.projectDescription
+          ?.trim()
+          .slice(0, MAX_PERSONALIZE_PROJECT_DESC_CHARS) || null,
+      prior_highlights: input.priorHighlights.slice(0, 12),
+      questions: input.questions.slice(0, 7),
+    });
+    return {
+      questions: (res.questions ?? []).map((q) => ({
+        id: q.id,
+        question: q.question,
+        statusReason: q.status_reason ?? null,
+      })),
+    };
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      return { error: err.message };
+    }
+    return {
+      error:
+        "Không kết nối được AI service (thử lại sau 30 giây nếu server vừa thức dậy).",
+    };
+  }
+}
