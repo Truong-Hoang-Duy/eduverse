@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyPersonalizedClarifications,
+  buildClarificationPriorHighlights,
+  buildClarificationQuestionPayload,
   buildCoreClarificationQuestions,
   buildInitialClarificationAnswers,
+  clarificationPersonalizationSignature,
   clarificationsStorageKey,
   CUSTOM_CLARIFICATION_OPTION_ID,
   formatClarificationsForAi,
@@ -170,5 +174,101 @@ describe("review-clarifications (missing & conflict pedagogical detector)", () =
     });
     expect(loaded?.answers.homework_habit?.optionId).toBe("hw_missing");
     expect(loaded?.answers.ai_deep_1).toBeUndefined();
+  });
+});
+
+describe("review-clarifications AI personalization helpers", () => {
+  const baseInput = {
+    isFinalPresentation: false,
+    sessionNumber: 9,
+    selectedObservations: [] as string[],
+    gradingSummary: "",
+    priorReviews: [],
+  };
+
+  it("should send only active questions with their option labels in display order", () => {
+    const questions = buildCoreClarificationQuestions(baseInput);
+    const payload = buildClarificationQuestionPayload(questions);
+    const active = getActiveClarificationQuestions(questions);
+
+    expect(payload.map((q) => q.id)).toEqual(active.map((q) => q.id));
+    const homework = payload.find((q) => q.id === "homework_habit");
+    expect(homework?.option_labels.length).toBeGreaterThan(0);
+    expect(homework?.question).toBe(
+      "Em có làm bài tập về nhà và tự ôn bài đều đặn không?"
+    );
+  });
+
+  it("should replace wording by id and keep options, status and unknown ids untouched", () => {
+    const questions = buildCoreClarificationQuestions(baseInput);
+    const result = applyPersonalizedClarifications(questions, [
+      {
+        id: "homework_habit",
+        question: "Buổi 5 em thiếu bài — giờ em làm BTVN thế nào?",
+        statusReason: "Buổi 5 từng ghi em thiếu BTVN.",
+      },
+      { id: "creativity", question: "   ", statusReason: null },
+      { id: "not_a_question", question: "Lạ?", statusReason: "Lạ." },
+    ]);
+
+    const before = new Map(questions.map((q) => [q.id, q]));
+    const homework = result.find((q) => q.id === "homework_habit");
+    expect(homework?.question).toBe("Buổi 5 em thiếu bài — giờ em làm BTVN thế nào?");
+    expect(homework?.statusReason).toBe("Buổi 5 từng ghi em thiếu BTVN.");
+    expect(homework?.options).toBe(before.get("homework_habit")?.options);
+    expect(homework?.status).toBe(before.get("homework_habit")?.status);
+
+    const creativity = result.find((q) => q.id === "creativity");
+    expect(creativity?.question).toBe(before.get("creativity")?.question);
+    expect(creativity?.statusReason).toBe(before.get("creativity")?.statusReason);
+    expect(result).toHaveLength(questions.length);
+  });
+
+  it("should format answers from the original question text, not the AI rewrite", () => {
+    const questions = buildCoreClarificationQuestions(baseInput);
+    const answers = {
+      homework_habit: {
+        optionId: CUSTOM_CLARIFICATION_OPTION_ID,
+        customText: "Làm 4/5 bài",
+      },
+    };
+    const original = formatClarificationsForAi({ coreQuestions: questions, answers });
+    expect(original[0]).toContain(
+      "Em có làm bài tập về nhà và tự ôn bài đều đặn không?"
+    );
+  });
+
+  it("should change the signature only when the asked set or reasons change", () => {
+    const a = clarificationPersonalizationSignature(
+      buildCoreClarificationQuestions(baseInput)
+    );
+    const same = clarificationPersonalizationSignature(
+      buildCoreClarificationQuestions(baseInput)
+    );
+    const changed = clarificationPersonalizationSignature(
+      buildCoreClarificationQuestions({
+        ...baseInput,
+        gradingSummary: "Em chưa làm bài tập về nhà.",
+      })
+    );
+    expect(same).toBe(a);
+    expect(changed).not.toBe(a);
+  });
+
+  it("should summarise recent sessions newest first, marking absences and clipping long text", () => {
+    const highlights = buildClarificationPriorHighlights([
+      { session_number: 2, strengths: ["Tập trung"], improvements: [] },
+      { session_number: 4, is_absent: true },
+      { session_number: 3, is_absent: true, is_makeup_done: true, strengths: ["Học bù đầy đủ"] },
+      { session_number: 5, comment: "x".repeat(400) },
+      { session_number: 1 },
+    ]);
+
+    expect(highlights[0].startsWith("Buổi 5: ")).toBe(true);
+    expect(highlights[0].length).toBeLessThanOrEqual(240);
+    expect(highlights[1]).toBe("Buổi 4: vắng học");
+    expect(highlights[2]).toBe("Buổi 3: nghỉ có phép, đã học bù; mạnh: Học bù đầy đủ");
+    expect(highlights[3]).toBe("Buổi 2: mạnh: Tập trung");
+    expect(highlights).toHaveLength(4);
   });
 });

@@ -77,6 +77,11 @@ buổi đó ghi `[NGHỈ CÓ PHÉP — ĐÃ HỌC BÙ]` thay vì `[VẮNG HỌC]
 không trừ như vắng thường (score 4-5).
 `teacher_clarifications: string[]` (thêm 2026-12-27): danh sách chỉ dẫn sư phạm từ thẻ hỏi nhanh kiểu Claude trước khi tạo đánh giá (0ms phía client, chỉ hỏi trên các chiều kỹ năng/nề nếp chưa có tham số truyền vào hoặc có tham số mâu thuẫn trong 7 nhóm bao phủ đủ 9 tiêu chí ĐNL; không hỏi sâu chi tiết mã nguồn/bài làm) — được đưa vào prompt với mức ưu tiên cao nhất để không đoán sai `kien_thuc_tu_hoc`, `thai_do_ve_nha`... Route đồng thời ép chuẩn hóa `score` (1..5) ↔ `level` (`1–2: TB`, `3–4: Khá`, `5: Giỏi`).
 
+### POST /personalize-clarification-questions — AI viết lại LỜI câu hỏi làm rõ cho từng em
+- Gọi khi popup "Làm rõ thông tin" mở (`review-clarification-dialog.tsx` → action `personalizeClarificationQuestions`). Web gửi các câu đang hỏi (id, tiêu chí, câu/lý do mặc định, nhãn đáp án) + chip, ghi chú chấm bài, tên/mô tả sản phẩm, tóm tắt ≤ 6 buổi gần nhất — KHÔNG gửi tên học viên.
+- AI CHỈ đổi `question` + `status_reason`. Câu nào được hỏi, đáp án, mức điểm vẫn do luật trong `web/src/lib/review-clarifications.ts`; `formatClarificationsForAi` dùng câu GỐC nên bản viết lại không ảnh hưởng đáp án gửi sang `/generate-final-presentation-review`.
+- Route tự lùi về câu mặc định cho id bị thiếu/rỗng/quá dài (question > 300, reason > 400 ký tự), thêm '?' nếu thiếu. Web: cache theo chữ ký bộ câu (mở lại popup không gọi lại); lỗi → giữ câu mặc định, popup vẫn dùng được trong lúc chờ.
+
 ### POST /generate-student-summary — nhận xét TỔNG HỢP 1 học viên
 Input: `{student_name, class_code, course_name, total_sessions?: int, parent_friendly?: bool, reviews: [{session_number, session_title, strengths[], improvements[], comment?, is_absent?, is_makeup_done?}]}`
 — toàn bộ nhận xét & điểm danh các buổi đã ghi nhận của em đó trong lớp (kèm `total_sessions` để AI tự chọn cụm từ chỉ thời gian sắp tới khớp tiến độ lớp: `"Trong những buổi học còn lại,"` khi đang học giữa khóa vs `"Trong thời gian tới,"` khi đã hết khóa, cấm dùng cụm `"ở chặng học tới"`). Khi `parent_friendly=true`, áp `PARENT_FRIENDLY_SUMMARY_RULE` chuyển toàn bộ chi tiết chuyên môn/thuật toán/cú pháp code sang ngôn ngữ đời thường phản ánh tình hình học tập thực tế để phụ huynh không chuyên công nghệ dễ nắm bắt.

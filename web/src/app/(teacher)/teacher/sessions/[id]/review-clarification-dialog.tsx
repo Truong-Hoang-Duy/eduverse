@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,16 +13,36 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { personalizeClarificationQuestions } from "@/lib/actions/reviews";
 import {
+  applyPersonalizedClarifications,
+  buildClarificationPriorHighlights,
+  buildClarificationQuestionPayload,
   buildInitialClarificationAnswers,
+  type ClarificationPriorReviewSlice,
   type ClarificationAnswerEntry,
   type CoreClarificationQuestion,
   CUSTOM_CLARIFICATION_OPTION_ID,
+  clarificationPersonalizationSignature,
   formatClarificationsForAi,
   getActiveClarificationQuestions,
+  type PersonalizedClarificationText,
   type StudentClarificationState,
 } from "@/lib/review-clarifications";
 import { cn } from "@/lib/utils";
+
+/** Dữ liệu về học viên để AI viết lại lời câu hỏi cho sát riêng em đó. */
+export interface ClarificationPersonalizationContext {
+  courseName?: string;
+  sessionNumber?: number;
+  academicLevel?: string | null;
+  observations: string[];
+  gradingSummary: string;
+  projectDescription?: string | null;
+  priorReviews: ClarificationPriorReviewSlice[];
+}
+
+type PersonalizeStatus = "idle" | "loading" | "done" | "error";
 
 interface ReviewClarificationDialogProps {
   open: boolean;
@@ -31,6 +51,7 @@ interface ReviewClarificationDialogProps {
   isFinalPresentation: boolean;
   projectName?: string | null;
   coreQuestions: CoreClarificationQuestion[];
+  personalizationContext: ClarificationPersonalizationContext;
   savedState: StudentClarificationState | null;
   isGeneratingReview: boolean;
   onConfirmGenerate: (
@@ -47,12 +68,96 @@ export function ReviewClarificationDialog({
   isFinalPresentation,
   projectName,
   coreQuestions,
+  personalizationContext,
   savedState,
   isGeneratingReview,
   onConfirmGenerate,
   onSkipGenerate,
 }: ReviewClarificationDialogProps) {
-  const activeQuestions = getActiveClarificationQuestions(coreQuestions);
+  // AI rewrites only the wording; answers are still formatted from the
+  // original `coreQuestions` so the options/scores never depend on it.
+  const signature = clarificationPersonalizationSignature(coreQuestions);
+  const personalizedCache = useRef(
+    new Map<string, PersonalizedClarificationText[]>()
+  );
+  const [personalized, setPersonalized] = useState<{
+    signature: string;
+    items: PersonalizedClarificationText[];
+  } | null>(null);
+  const [personalizeStatus, setPersonalizeStatus] =
+    useState<PersonalizeStatus>("idle");
+  const [personalizeError, setPersonalizeError] = useState("");
+
+  // Read the latest context inside the effect without re-running it on every
+  // keystroke in the notes box — only opening the popup (or a changed set of
+  // questions) triggers a rewrite.
+  const contextRef = useRef(personalizationContext);
+  contextRef.current = personalizationContext;
+  const coreQuestionsRef = useRef(coreQuestions);
+  coreQuestionsRef.current = coreQuestions;
+
+  useEffect(() => {
+    if (!open) return;
+    const questions = buildClarificationQuestionPayload(
+      coreQuestionsRef.current
+    );
+    if (questions.length === 0) return;
+
+    const cached = personalizedCache.current.get(signature);
+    if (cached) {
+      setPersonalized({ signature, items: cached });
+      setPersonalizeStatus("done");
+      return;
+    }
+
+    let cancelled = false;
+    setPersonalizeStatus("loading");
+    setPersonalizeError("");
+    const ctx = contextRef.current;
+    personalizeClarificationQuestions({
+      courseName: ctx.courseName,
+      isFinalPresentation,
+      sessionNumber: ctx.sessionNumber ?? null,
+      academicLevel: ctx.academicLevel ?? null,
+      observations: ctx.observations,
+      gradingSummary: ctx.gradingSummary,
+      projectName: isFinalPresentation ? (projectName ?? null) : null,
+      projectDescription: isFinalPresentation
+        ? (ctx.projectDescription ?? null)
+        : null,
+      priorHighlights: buildClarificationPriorHighlights(ctx.priorReviews),
+      questions,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.error || !res.questions) {
+          setPersonalizeStatus("error");
+          setPersonalizeError(res.error ?? "");
+          return;
+        }
+        personalizedCache.current.set(signature, res.questions);
+        setPersonalized({ signature, items: res.questions });
+        setPersonalizeStatus("done");
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.error("personalizeClarificationQuestions failed", err);
+        setPersonalizeStatus("error");
+        setPersonalizeError("");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, signature, isFinalPresentation, projectName]);
+
+  const displayQuestions = applyPersonalizedClarifications(
+    coreQuestions,
+    personalized?.signature === signature ? personalized.items : null
+  );
+  const isPersonalizing = personalizeStatus === "loading";
+
+  const activeQuestions = getActiveClarificationQuestions(displayQuestions);
   const conflictQuestions = activeQuestions.filter(
     (q) => q.status === "conflict"
   );
@@ -155,7 +260,12 @@ export function ReviewClarificationDialog({
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-[13px] font-semibold text-foreground leading-snug pt-0.5">
+          <p
+            className={cn(
+              "text-xs sm:text-[13px] font-semibold text-foreground leading-snug pt-0.5 transition-opacity",
+              isPersonalizing && "animate-pulse opacity-60"
+            )}
+          >
             {q.question}
           </p>
           {q.statusReason && (
@@ -297,6 +407,24 @@ export function ReviewClarificationDialog({
               ? `Đề tài: "${projectName}" — Hệ thống chỉ hỏi nhanh những kỹ năng/nề nếp chưa được tích chọn hoặc đang có tín hiệu trái ngược để AI chấm chuẩn 9 tiêu chí ĐNL.`
               : "Hệ thống chỉ hỏi nhanh những kỹ năng/nề nếp chưa có tham số truyền vào hoặc đang mâu thuẫn (các mục thầy đã tích rõ được giữ nguyên, không hỏi lại)."}
           </DialogDescription>
+          {personalizeStatus === "loading" && (
+            <p className="text-[11px] text-primary font-medium">
+              <span className="animate-spin inline-block">⏳</span> AI đang viết
+              lại câu hỏi cho riêng em này… (thầy vẫn chọn đáp án được ngay)
+            </p>
+          )}
+          {personalizeStatus === "done" && (
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+              ✨ Câu hỏi đã được AI viết riêng theo dữ liệu của em — đáp án và
+              mức điểm giữ nguyên.
+            </p>
+          )}
+          {personalizeStatus === "error" && (
+            <p className="text-[11px] text-muted-foreground">
+              Đang dùng câu hỏi mặc định
+              {personalizeError ? ` (${personalizeError})` : ""}.
+            </p>
+          )}
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">

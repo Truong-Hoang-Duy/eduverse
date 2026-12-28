@@ -2160,3 +2160,90 @@ def build_classroom_quiz_prompt(
     return "\n".join(parts)
 
 
+
+
+def build_personalize_clarifications_prompt(
+    *,
+    course_name: str,
+    is_final_presentation: bool,
+    session_number: int | None,
+    academic_level: str | None,
+    observations: list[str],
+    grading_summary: str | None,
+    project_name: str | None,
+    project_description: str | None,
+    prior_highlights: list[str],
+    questions: list[dict[str, object]],
+) -> str:
+    """Viết lại LỜI các câu hỏi làm rõ (popup trước khi tạo đánh giá 9 tiêu chí ĐNL)
+    cho sát với từng học viên. Câu nào được hỏi, đáp án và mức điểm do web quyết định
+    bằng luật cố định — prompt này chỉ đổi cách hỏi, không đổi nội dung hỏi.
+    """
+    occasion = (
+        "buổi thuyết trình sản phẩm cuối khóa"
+        if is_final_presentation
+        else (f"buổi {session_number}" if session_number else "buổi kiểm tra")
+    )
+    context_lines: list[str] = [f"- Khóa học: {course_name or 'chưa rõ'} — đánh giá cho {occasion}."]
+    if academic_level:
+        context_lines.append(f"- Học lực chung thầy chọn: {academic_level}.")
+    if project_name:
+        desc = f" — {project_description.strip()}" if project_description and project_description.strip() else ""
+        context_lines.append(f"- Sản phẩm của em: {project_name.strip()}{desc}.")
+    context_lines.append(
+        "- Quan sát thầy đã tích hôm nay: "
+        + ("; ".join(o.strip() for o in observations if o.strip()) or "(chưa tích mục nào)")
+    )
+    context_lines.append(
+        "- Ghi chú chấm bài / quan sát của thầy: "
+        + ((grading_summary or "").strip() or "(trống)")
+    )
+    if prior_highlights:
+        context_lines.append(
+            "- Điểm đáng chú ý từ các buổi trước:\n"
+            + "\n".join(f"  + {h.strip()}" for h in prior_highlights if h.strip())
+        )
+
+    question_lines: list[str] = []
+    for q in questions:
+        options = q.get("option_labels") or []
+        options_text = " | ".join(str(o) for o in options) if isinstance(options, list) else ""
+        question_lines.append(
+            f"- id: {q.get('id')}\n"
+            f"  tiêu chí: {q.get('skill_badge')}\n"
+            f"  trạng thái: {'MÂU THUẪN' if q.get('status') == 'conflict' else 'THIẾU THÔNG TIN'}\n"
+            f"  câu hỏi mặc định: {q.get('question')}\n"
+            f"  lý do mặc định: {q.get('status_reason') or '(không có)'}\n"
+            f"  các đáp án thầy sẽ chọn: {options_text or '(không có)'}"
+        )
+
+    return "\n".join(
+        [
+            SYSTEM_ROLE,
+            "NHIỆM VỤ: Trước khi AI viết đánh giá 9 tiêu chí ĐNL, hệ thống hỏi nhanh thầy vài câu để làm rõ "
+            "thông tin còn thiếu hoặc mâu thuẫn về MỘT học viên. Các câu hỏi mặc định dưới đây viết chung cho mọi em "
+            "nên nghe chung chung. Hãy VIẾT LẠI LỜI từng câu hỏi và lý do cho sát với chính em này, dựa trên dữ liệu bên dưới.",
+            "",
+            "DỮ LIỆU VỀ HỌC VIÊN:",
+            *context_lines,
+            "",
+            "CÁC CÂU HỎI CẦN VIẾT LẠI:",
+            *question_lines,
+            "",
+            "QUY TẮC BẮT BUỘC:",
+            "1. GIỮ NGUYÊN Ý HỎI: mỗi câu vẫn hỏi đúng tiêu chí của nó và PHẢI trả lời được bằng chính các đáp án đã liệt kê "
+            "(không đổi sang câu hỏi có/không nếu đáp án là các mức độ, không gộp hay tách câu, không hỏi sang tiêu chí khác).",
+            "2. CÁ NHÂN HÓA BẰNG DỮ LIỆU THẬT: lồng vào câu hỏi 1 chi tiết cụ thể có trong dữ liệu (tên sản phẩm, một quan sát thầy đã tích, "
+            "một ý trong ghi chú, điều các buổi trước từng ghi) khi chi tiết đó liên quan tới tiêu chí. "
+            "TUYỆT ĐỐI KHÔNG bịa chi tiết không có trong dữ liệu; nếu không có chi tiết nào liên quan thì chỉ viết lại cho tự nhiên, gọn hơn.",
+            "3. Với câu MÂU THUẪN: lý do phải nêu rõ HAI tín hiệu trái ngược lấy từ dữ liệu (VD 'Ghi chú hôm nay nói em làm đủ BTVN, "
+            "nhưng các buổi trước từng ghi em thiếu bài') để thầy biết cần chốt điều gì.",
+            "4. KHÔNG hỏi sâu chi tiết kỹ thuật (tên biến, tên hàm, dòng code, số liệu dữ liệu) — chỉ hỏi về kỹ năng, nề nếp, biểu hiện học tập.",
+            "5. Người đọc là THẦY. Nhắc tới học viên bằng 'em' (KHÔNG dùng tên riêng), nhắc tới giáo viên bằng 'thầy'.",
+            "6. 'question': đúng 1 câu hỏi, tối đa 30 từ, kết thúc bằng dấu '?'. "
+            "'status_reason': 1 câu, tối đa 35 từ, giọng tự nhiên — KHÔNG dùng thuật ngữ hệ thống như 'tham số', 'truyền vào', 'chip'.",
+            "7. Trả về ĐỦ mọi id đã cho, giữ nguyên id.",
+            "",
+            'Trả về JSON: {"questions": [{"id": "<id>", "question": "<câu hỏi>", "status_reason": "<lý do>"}]}',
+        ]
+    )
