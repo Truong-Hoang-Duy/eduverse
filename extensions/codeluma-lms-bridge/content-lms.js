@@ -92,6 +92,12 @@
       key: "computer_skills",
       patterns: ["kỹ năng sử dụng máy tính"],
     },
+    // Khóa Basic Hackathon (CSB, PTB): LMS chỉ có 1 ô "Điểm Hackathon" (5 điểm)
+    // → điền TỔNG demo CodeLuma đã chia theo thang khóa.
+    {
+      key: "demo_total",
+      patterns: ["điểm hackathon"],
+    },
   ];
 
   const LETTER_MATCHERS = [
@@ -949,6 +955,30 @@
     return null;
   }
 
+  /**
+   * Tìm dòng nhãn của 1 ô điểm Demo: leo dần từ input lên tới khối NHỎ NHẤT vừa
+   * chỉ chứa đúng 1 ô nhập vừa có nhãn tiêu chí. MUI bọc input 3 lớp
+   * (InputBase → div → jss…) nên nhãn nằm ở cha cấp 4 — cách cũ
+   * `closest("div").parentElement` chỉ tới cấp 2, đọc ra chuỗi rỗng và bỏ qua
+   * cả 5 ô (đo trên LMS thật 2026-12-28).
+   */
+  function findDemoRowForInput(input, section) {
+    let el = input.parentElement;
+    for (let depth = 0; depth < 8 && el && el !== section.parentElement; depth++) {
+      const inputCount = el.querySelectorAll(
+        "input:not([disabled]):not([type='radio']):not([type='checkbox'])"
+      ).length;
+      if (inputCount > 1) return null; // Đã leo sang khối chứa nhiều dòng.
+      const rowText = normalizeText(el.textContent || "");
+      const matcher = DEMO_MATCHERS.find((m) =>
+        m.patterns.some((p) => rowText.includes(p))
+      );
+      if (matcher) return { rowText, matcher };
+      el = el.parentElement;
+    }
+    return null;
+  }
+
   /** Điền các ô điểm Demo Score (Buổi 14 — Kn numeric inputs commit trên onBlur). */
   async function fillDemoScoreSection(dialog, demoScore) {
     if (!demoScore || typeof demoScore !== "object") return 0;
@@ -967,13 +997,9 @@
 
     let filledCount = 0;
     for (const input of inputs) {
-      const row = input.closest("div")?.parentElement || input.parentElement;
-      if (!row) continue;
-      const rowText = normalizeText(row.textContent || "");
-      const matcher = DEMO_MATCHERS.find((m) =>
-        m.patterns.some((p) => rowText.includes(p))
-      );
-      if (!matcher) continue;
+      const found = findDemoRowForInput(input, section);
+      if (!found) continue;
+      const { rowText, matcher } = found;
 
       const rawVal = Number(demoScore[matcher.key]);
       if (Number.isNaN(rawVal)) continue;
