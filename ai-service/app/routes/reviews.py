@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app import prompts
 from app.llm import generate_json
 from app.schemas import (
+    DEFAULT_DEMO_MAX_SCORES,
     FinalPresentationReviewRequest,
     FinalPresentationReviewResponse,
     GenerateGreetingRequest,
@@ -546,6 +547,12 @@ def generate_final_presentation_review(
         + ("\n".join(reviews_lines) if reviews_lines else "(Chưa có dữ liệu các buổi trước)")
     )
 
+    demo_max = (
+        body.demo_rubric.resolved_max_scores()
+        if body.demo_rubric
+        else dict(DEFAULT_DEMO_MAX_SCORES)
+    )
+
     prompt = prompts.build_final_presentation_review_prompt(
         student_name=body.student_name,
         class_code=body.class_code,
@@ -570,8 +577,9 @@ def generate_final_presentation_review(
         session_content=body.session_content,
         session_context=body.session_context,
         teacher_clarifications=body.teacher_clarifications,
+        demo_max_scores=demo_max,
+        demo_area_name=body.demo_rubric.area_name if body.demo_rubric else None,
     )
-
 
     criterion_schema = {
         "type": "object",
@@ -698,27 +706,27 @@ def generate_final_presentation_review(
     # Bảo đảm tổng cả điểm kiến thức + demo sản phẩm tự động chia đều không dưới 6.0
     if isinstance(data, dict) and "demo_score" in data:
         ds = data["demo_score"]
-        k = float(ds.get("knowledge_score", 3.5))
-        d_sub = (
-            float(ds.get("computational_thinking", 0))
-            + float(ds.get("creative_thinking", 0))
-            + float(ds.get("communication", 0))
-            + float(ds.get("problem_solving", 0))
-            + float(ds.get("computer_skills", 0))
-        )
-        demo_total = round(d_sub, 1)
-        total = round(k + demo_total, 1)
+        k = min(5.0, max(0.0, float(ds.get("knowledge_score", 3.5))))
+        # Clamp each criterion to the course's LMS maximum (e.g. CSA problem
+        # solving is 0.75, not 1.0) so the scores fit the LMS boxes as-is.
+        for key, max_score in demo_max.items():
+            try:
+                value = float(ds.get(key, 0))
+            except (TypeError, ValueError):
+                value = 0.0
+            ds[key] = round(min(max_score, max(0.0, value)), 2)
+        # 2 decimals: some course rubrics use 0.75 maxima (e.g. CSA, JSI).
+        demo_total = round(sum(float(ds[key]) for key in demo_max), 2)
+        total = round(k + demo_total, 2)
 
         if total < 6.0:
-            # Tự động nâng lên tối thiểu 6.0 và chia đều
+            # Raise to the 6.0 floor: knowledge 3.0 + demo 3.0 split by the
+            # course rubric's proportions (max / 5).
             total = 6.0
             k = 3.0
             demo_total = 3.0
-            ds["computational_thinking"] = 1.2
-            ds["creative_thinking"] = 0.3
-            ds["communication"] = 0.6
-            ds["problem_solving"] = 0.6
-            ds["computer_skills"] = 0.3
+            for key, max_score in demo_max.items():
+                ds[key] = round(3.0 * max_score / 5, 2)
 
         ds["knowledge_score"] = k
         ds["demo_total"] = demo_total

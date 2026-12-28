@@ -108,8 +108,9 @@ describe("presentation-evaluation", () => {
     const text = formatFullEvaluationText("Nguyễn Văn A", mockData);
     expect(text).toContain("NGUYỄN VĂN A");
     expect(text).toContain("ĐIỂM TỔNG KẾT: 8.5/10.0");
-    expect(text).toContain("Điểm kiến thức (Demo2024 | CSI): 4/5.0 điểm");
-    expect(text).toContain("Điểm demo sản phẩm: 4.5/5.0 điểm");
+    // Knowledge score is CodeLuma-only; the LMS area name labels the demo part.
+    expect(text).toContain("Điểm kiến thức: 4/5.0 điểm");
+    expect(text).toContain("Điểm demo sản phẩm (Demo2024 | CSI): 4.5/5.0 điểm");
     expect(text).toContain("Kiến thức học viên tự học: 4/5 (Khá)");
     expect(text).toContain('"Chủ động tìm hiểu thêm."');
   });

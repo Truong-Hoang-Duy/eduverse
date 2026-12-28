@@ -7,15 +7,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { DEFAULT_DEMO_RUBRIC, type DemoRubric } from "@/lib/demo-rubrics";
 import {
   calculateDemoTotal,
   calculateGrandTotal,
-  DEMO_SCORE_CRITERIA,
+  demoCriteriaFor,
   distributeScores,
   DNL_CRITERIA,
   type FinalPresentationEvaluation,
   formatFullEvaluationText,
   scoreToLevel,
+  splitDemoTotal,
 } from "@/lib/presentation-evaluation";
 
 const GROUP_CONFIG = {
@@ -50,7 +52,10 @@ export function PresentationEvaluationCard({
   isPeriodicExam = false,
   onGenerateMindxLetter,
   isGeneratingMindxLetter = false,
+  demoRubric = DEFAULT_DEMO_RUBRIC,
 }: {
+  /** Thang điểm Demo của khóa (`resolveDemoRubric`) — khớp đúng ô trên LMS. */
+  demoRubric?: DemoRubric;
   studentName: string;
   data: FinalPresentationEvaluation;
   onChange: (updated: FinalPresentationEvaluation) => void;
@@ -77,6 +82,7 @@ export function PresentationEvaluationCard({
     const fullText = formatFullEvaluationText(studentName, data, {
       hideDemoScore,
       isPeriodicExam,
+      demoRubric,
     });
     await navigator.clipboard.writeText(fullText);
     setCopiedAll(true);
@@ -122,7 +128,8 @@ export function PresentationEvaluationCard({
     await handleCopyText("mindx_letter_all", fullLetter);
   }
 
-  const demoScore = data?.demo_score ?? distributeScores(7.0);
+  const demoScore = data?.demo_score ?? distributeScores(7.0, demoRubric);
+  const demoCriteria = demoCriteriaFor(demoRubric);
   const knowledgeScore = Number(demoScore.knowledge_score ?? 3.5);
   const demoTotal = calculateDemoTotal(demoScore);
   const grandTotal = calculateGrandTotal(knowledgeScore, demoTotal);
@@ -142,7 +149,9 @@ export function PresentationEvaluationCard({
   }
 
   function handleDemoScoreChange(key: string, valStr: string) {
-    const val = parseFloat(valStr) || 0;
+    const maxScore =
+      demoCriteria.find((c) => c.key === key)?.maxScore ?? 5;
+    const val = Math.min(maxScore, Math.max(0, parseFloat(valStr) || 0));
     const updatedDemo = {
       ...data.demo_score,
       [key]: val,
@@ -160,8 +169,24 @@ export function PresentationEvaluationCard({
     });
   }
 
+  /** Khóa Hackathon (CSB, PTB): LMS chỉ có 1 ô tổng → chia ngược xuống 5 tiêu chí. */
+  function handleHackathonChange(valStr: string) {
+    const parts = splitDemoTotal(parseFloat(valStr) || 0, demoRubric);
+    const newDemoTotal = calculateDemoTotal(parts);
+    onChange({
+      ...data,
+      demo_score: {
+        ...data.demo_score,
+        ...parts,
+        knowledge_score: knowledgeScore,
+        demo_total: newDemoTotal,
+        total: calculateGrandTotal(knowledgeScore, newDemoTotal),
+      },
+    });
+  }
+
   function handleAutoDistribute(targetScore: number) {
-    const distributed = distributeScores(targetScore);
+    const distributed = distributeScores(targetScore, demoRubric);
     onChange({
       ...data,
       demo_score: distributed,
@@ -511,11 +536,11 @@ export function PresentationEvaluationCard({
 
           {/* Bảng nhập điểm chi tiết chuẩn Denise LMS */}
           <div className="space-y-1.5 pt-1">
-            {/* Hàng 1: Demo2024 | CSI -> Điểm kiến thức */}
+            {/* Hàng 1: Điểm kiến thức (chỉ có ở CodeLuma, LMS không có ô này) */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm bg-primary/5 rounded-lg p-2 sm:px-3">
               <div className="flex items-center gap-3">
                 <span className="w-28 text-xs font-bold tracking-wider text-primary uppercase">
-                  Demo2024 | CSI
+                  Kiến thức
                 </span>
                 <Input
                   type="number"
@@ -553,8 +578,54 @@ export function PresentationEvaluationCard({
               </Button>
             </div>
 
-            {/* 5 Hàng Demo sản phẩm */}
-            {DEMO_SCORE_CRITERIA.map((criterion, idx) => {
+            <p className="px-2 pt-1 text-[11px] text-muted-foreground sm:px-3">
+              Thang LMS của khóa: <span className="font-semibold text-foreground">{demoRubric.areaName}</span>
+            </p>
+
+            {/* Khóa Hackathon: LMS chỉ có 1 ô "Điểm Hackathon" = tổng demo */}
+            {demoRubric.kind === "hackathon" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg p-2 sm:px-3 text-sm hover:bg-muted/30 transition-colors">
+                <div className="flex items-center gap-3">
+                  <span className="w-28 text-xs text-muted-foreground hidden sm:inline-block">
+                    Hackathon
+                  </span>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="5"
+                    value={demoTotal}
+                    onChange={(e) => handleHackathonChange(e.target.value)}
+                    className="h-8 w-20 text-center font-semibold text-foreground bg-background border-muted-foreground/20"
+                  />
+                  <span className="font-medium text-foreground text-xs sm:text-sm">
+                    Điểm Hackathon (5 điểm)
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleCopyText("hackathon", String(demoTotal))}
+                  className={`h-7 px-2.5 text-xs cursor-pointer transition-all ${
+                    activeCopiedKey === "hackathon"
+                      ? "bg-emerald-600 text-white hover:bg-emerald-600 font-semibold"
+                      : copiedHistory["hackathon"]
+                      ? "text-emerald-600 dark:text-emerald-400 font-medium"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {activeCopiedKey === "hackathon"
+                    ? "✓ Đã chép"
+                    : copiedHistory["hackathon"]
+                    ? "✓ Chép lại"
+                    : "📋 Copy điểm"}
+                </Button>
+              </div>
+            )}
+
+            {/* 5 Hàng Demo sản phẩm (thang theo khóa) */}
+            {demoRubric.kind === "criteria" && demoCriteria.map((criterion, idx) => {
               const scoreVal =
                 data.demo_score[
                   criterion.key as keyof typeof data.demo_score

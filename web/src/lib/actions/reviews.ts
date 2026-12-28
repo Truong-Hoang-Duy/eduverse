@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { academicLevelLabel } from "@/lib/academic-levels";
 import { getAiConfig } from "@/lib/actions/api-key";
+import { resolveDemoRubric } from "@/lib/demo-rubrics";
 import { AiServiceError, callAiService } from "@/lib/ai-client";
 import type { Json } from "@/lib/database.types";
 import {
@@ -1189,6 +1190,17 @@ export async function generateFinalPresentationReview(
         session_content: input.sessionContent || null,
         session_context: input.sessionContext || null,
         teacher_clarifications: input.teacherClarifications ?? [],
+        demo_rubric: (() => {
+          const rubric = resolveDemoRubric({
+            classCode: input.classCode,
+            courseName: input.courseName,
+          });
+          return {
+            area_name: rubric.areaName,
+            kind: rubric.kind,
+            max_scores: rubric.maxScores,
+          };
+        })(),
       }
     );
     return { evaluation: data };
