@@ -3,6 +3,12 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Bỏ Giới Hạn 50MB Tệp Đính Kèm (2026-12-28, bởi: Claude — nhánh `fix/unlimited-attachment-size`)
+- **Yêu cầu user:** "không giới hạn, cho upload thoải mái". Bỏ `ATTACHMENT_MAX_BYTES` (client `FileDropZone` `maxBytes` thành tùy chọn + server `prepareAttachmentUploads`); hint đổi "không giới hạn dung lượng"; lỗi 413 từ Storage → hướng dẫn nâng limit ở Supabase Dashboard hoặc nén .zip. Xem DECISIONS.md.
+- **Còn phải làm (user, ngoài code):** Supabase Dashboard → Storage → Settings → "Upload file size limit" — gói Free kẹt 50MB, cần Pro để nâng; chưa nâng thì file > 50MB vẫn lỗi lúc upload.
+- **e2e đổi hành vi có chủ đích:** ca "reject > 50MB" → "hand out a path for > 50MB".
+
+---
 ## 📝 Nhận Xét ĐNL Bỏ Lối Dẫn Nguồn "Theo xác nhận của thầy" (2026-12-28, bởi: Claude — nhánh `fix/natural-dnl-comment-voice`, chỉ sửa prompt)
 - **Sự cố:** 9 tiêu chí ĐNL viết "Theo xác nhận của thầy, em chưa làm BTVN...", "Thầy ghi nhận em chủ động..." — model chép nguồn (khối câu trả lời làm rõ "XÁC NHẬN CỦA GIÁO VIÊN") vào lời văn.
 - **Đã làm:** `NATURAL_VIETNAMESE_STYLE_RULE` thêm mục 5 "KHÔNG NÊU NGUỒN THÔNG TIN" (cấm 'Theo xác nhận/ghi chú/quan sát...', 'Thầy ghi nhận/xác nhận em...', 'thầy' ≤ 1 lần/đoạn, không mở đoạn); bỏ mẫu 'Qua bài làm, thầy thấy em'; khối clarifications + hướng dẫn `kien_thuc_tu_hoc`/`thai_do_ve_nha` nói rõ mở câu bằng 'Em...'.

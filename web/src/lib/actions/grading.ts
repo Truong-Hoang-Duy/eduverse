@@ -17,7 +17,6 @@ import { looksEncrypted } from "@/lib/file-check";
 import { ipynbToText } from "@/lib/ipynb-text";
 import { parseQuizAnswerKey } from "@/lib/quiz-answer-key";
 import {
-  ATTACHMENT_MAX_BYTES,
   buildAttachmentPath,
   isAttachmentPathOfCourse,
   PREVIEW_MAX_BYTES,
@@ -623,12 +622,6 @@ export async function prepareAttachmentUploads(
   for (const f of files) {
     if (f.size <= 0) {
       return { error: `File "${f.name}" rỗng (0 byte).` };
-    }
-    if (f.size > ATTACHMENT_MAX_BYTES) {
-      const mb = (f.size / 1024 / 1024).toFixed(0);
-      return {
-        error: `File "${f.name}" nặng ${mb}MB, vượt giới hạn 50MB mỗi file. Hãy nén thành .zip (CSV thường nhỏ đi 5–10 lần) rồi tải lên lại.`,
-      };
     }
     if (/\.(doc|xls|ppt)$/i.test(f.name)) {
       return {

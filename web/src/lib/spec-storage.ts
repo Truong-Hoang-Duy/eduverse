@@ -8,13 +8,6 @@ export const SPEC_BUCKET = "assignment-specs";
 export const SPEC_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * Trần cho tệp đính kèm (dữ liệu CSV/JSON...). Tệp này KHÔNG đi qua Server
- * Action (Vercel chặn body > 4.5MB): trình duyệt upload thẳng lên Storage.
- * 50MB = trần upload mặc định của gói Supabase Free.
- */
-export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
-
-/**
  * Tổng file gửi qua form TẠO ĐỀ (Server Action). Vercel chặn request body
  * > 4.5MB trước khi tới action — vượt là cả trang sập, nên chặn ở client.
  */
@@ -56,7 +49,9 @@ export function describeAttachmentUploadError(
   message: string
 ): string {
   if (/maximum allowed size|too large|payload|413/i.test(message)) {
-    return `File "${fileName}" vượt giới hạn dung lượng của kho lưu trữ — hãy nén thành .zip rồi tải lên lại.`;
+    // App sets no size cap on attachments (user request 2026-12-28); the only
+    // ceiling left is the Supabase project's global upload limit.
+    return `File "${fileName}" vượt giới hạn upload của Supabase (gói Free mặc định 50MB) — hãy nâng "Upload file size limit" trong Supabase Dashboard → Storage → Settings, hoặc nén thành .zip rồi tải lên lại.`;
   }
   if (/row-level security|unauthorized|403|jwt/i.test(message)) {
     return `Không có quyền tải "${fileName}" lên — hãy đăng nhập lại bằng tài khoản giáo viên.`;

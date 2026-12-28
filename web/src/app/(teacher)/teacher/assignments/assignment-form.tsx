@@ -131,7 +131,7 @@ export function AssignmentForm({
     }
     setAttachmentError(
       tooBig.length > 0
-        ? `Bỏ qua ${tooBig.join(", ")}: form tạo đề chỉ gửi được tổng khoảng 4MB. Hãy tạo đề trước, rồi bấm 👁 → Tệp đính kèm để tải file lớn (tối đa 50MB mỗi file).`
+        ? `Bỏ qua ${tooBig.join(", ")}: form tạo đề chỉ gửi được tổng khoảng 4MB. Hãy tạo đề trước, rồi bấm 👁 → Tệp đính kèm để tải file lớn (không giới hạn dung lượng).`
         : ""
     );
     syncAttachmentFiles(merged);

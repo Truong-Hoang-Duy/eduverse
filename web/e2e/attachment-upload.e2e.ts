@@ -135,14 +135,15 @@ beforeAll(async () => {
 afterAll(cleanupAll);
 
 describe("prepareAttachmentUploads — kiểm trước khi upload", () => {
-  it("should reject a file over 50MB with a zip hint before anything is uploaded", async () => {
+  it("should hand out a path for a file over 50MB — the app sets no size cap", async () => {
     const res = await runAs(gv, () =>
       prepareAttachmentUploads(assignmentId, [
         { name: "train_data.csv", size: 100 * 1024 * 1024 },
       ])
     );
-    expect(res.error).toContain("50MB");
-    expect(res.error).toContain(".zip");
+    expect(res.error).toBeUndefined();
+    expect(res.slots).toHaveLength(1);
+    expect(res.slots![0].path.startsWith(`${courseId}/`)).toBe(true);
   });
 
   it("should give paths inside the assignment's own course folder", async () => {
