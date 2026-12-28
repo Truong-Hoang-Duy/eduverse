@@ -337,7 +337,8 @@ export function FileDropZone({
   hint: string;
   accept: string;
   multiple: boolean;
-  maxBytes: number;
+  /** Bỏ trống = không giới hạn dung lượng (tệp đính kèm upload thẳng lên Storage). */
+  maxBytes?: number;
   submitLabel: (count: number) => string;
   pending: boolean;
   progress: UploadProgress | null;
@@ -365,7 +366,8 @@ export function FileDropZone({
     if (!pending) addFiles(e.dataTransfer.files);
   }
 
-  const oversized = picked.filter((f) => f.size > maxBytes);
+  const isTooBig = (f: File) => maxBytes !== undefined && f.size > maxBytes;
+  const oversized = picked.filter(isTooBig);
   const canSubmit = picked.length > 0 && oversized.length === 0 && !pending;
 
   return (
@@ -423,7 +425,7 @@ export function FileDropZone({
       {picked.length > 0 && (
         <ul className="divide-y rounded-xl border">
           {picked.map((f) => {
-            const tooBig = f.size > maxBytes;
+            const tooBig = isTooBig(f);
             return (
               <li key={f.name} className="flex items-center gap-3 px-3 py-2">
                 <FileTypeTile fileName={f.name} size="sm" />
@@ -433,7 +435,7 @@ export function FileDropZone({
                   </p>
                   <p className={cn("text-[11px]", tooBig ? "font-medium text-destructive" : "text-muted-foreground")}>
                     {formatBytes(f.size)}
-                    {tooBig && ` — vượt giới hạn ${formatBytes(maxBytes)}, hãy nén .zip`}
+                    {tooBig && maxBytes !== undefined && ` — vượt giới hạn ${formatBytes(maxBytes)}, hãy nén .zip`}
                   </p>
                 </div>
                 {!pending && (
