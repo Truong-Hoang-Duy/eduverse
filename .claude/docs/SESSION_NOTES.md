@@ -3,6 +3,11 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Nhận Xét ĐNL Bỏ Lối Dẫn Nguồn "Theo xác nhận của thầy" (2026-12-28, bởi: Claude — nhánh `fix/natural-dnl-comment-voice`, chỉ sửa prompt)
+- **Sự cố:** 9 tiêu chí ĐNL viết "Theo xác nhận của thầy, em chưa làm BTVN...", "Thầy ghi nhận em chủ động..." — model chép nguồn (khối câu trả lời làm rõ "XÁC NHẬN CỦA GIÁO VIÊN") vào lời văn.
+- **Đã làm:** `NATURAL_VIETNAMESE_STYLE_RULE` thêm mục 5 "KHÔNG NÊU NGUỒN THÔNG TIN" (cấm 'Theo xác nhận/ghi chú/quan sát...', 'Thầy ghi nhận/xác nhận em...', 'thầy' ≤ 1 lần/đoạn, không mở đoạn); bỏ mẫu 'Qua bài làm, thầy thấy em'; khối clarifications + hướng dẫn `kien_thuc_tu_hoc`/`thai_do_ve_nha` nói rõ mở câu bằng 'Em...'.
+- **Kiểm thử:** pytest 184/184 (thêm assert trong `test_teacher_clarifications_and_dnl_level_normalization`). Chưa nghiệm thu bằng Gemini thật — cần tạo lại 1 phiếu đánh giá để xem.
+---
 ## 📝 Tệp Đính Kèm Lớn: Upload Thẳng Lên Storage + Xem Trước Phần Đầu (2026-12-28, bởi: Claude — nhánh `fix/large-attachment-upload`, 0 migration, 0 dep mới)
 - **Sự cố:** 👁 → Tệp đính kèm → tải `train_data.csv` (100MB) → cả trang "Application error". Nguyên nhân: file đi qua Server Action, Vercel chặn body > 4.5MB, lỗi không bắt → sập. Quyết định chi tiết ở DECISIONS.md.
 - **Đã làm:** `prepareAttachmentUploads` / `finalizeAttachmentUploads` / `discardAttachmentUploads` (thay `attachAssignmentFiles`); dialog upload thẳng bằng `createClient()` trình duyệt + báo tiến độ; `readSpecHead` (Range) cho xem trước ở `grading.ts` + `checkpoint-data.ts` (kèm `totalBytes` → banner "chỉ phần đầu"); link tải công khai > 4MB redirect link ký không tải trọn file; form tạo đề chặn tổng > 4MB; thay file đề chính bắt lỗi thay vì sập; ai-service `download_attachment_as_part` đọc 256KB đầu.
