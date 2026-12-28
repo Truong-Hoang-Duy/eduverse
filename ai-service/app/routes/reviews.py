@@ -35,6 +35,70 @@ _AWKWARD_THE_HIEN_RE = re.compile(
 )
 
 
+# The comment is written in the teacher's own voice, so citing where a fact came
+# from ("Theo xác nhận của thầy, em...", "Thầy ghi nhận em...") reads unnatural
+# (user request 2026-12-28). The prompt forbids it; these strip what slips through.
+_SOURCE_NOUN = r"(?:sự[ \t]+)?(?:xác nhận|ghi nhận|ghi chú|quan sát|thông tin|đánh giá)"
+_SOURCE_OWNER = r"[ \t]+(?:của|từ)[ \t]+(?:thầy|giáo viên)"
+# Sentence/bullet start, keeping the bullet marker and bold opener.
+_SENTENCE_LEAD = r"(?P<lead>(?:^|(?<=[.!?…]))[ \t]*(?:[-*•+][ \t]+)?(?:\*\*)?)"
+
+# "Theo xác nhận của thầy, em..." / "Dựa trên ghi chú, em..." at a sentence start.
+_SOURCE_LEAD_IN_RE = re.compile(
+    _SENTENCE_LEAD
+    + r"(?:theo|dựa[ \t]+(?:trên|vào))[ \t]+"
+    + _SOURCE_NOUN
+    + r"(?:" + _SOURCE_OWNER + r"[ \t]*,?|[ \t]*,)[ \t]*"
+    + r"(?P<next>\w)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+
+# "Thầy ghi nhận em..." / "Giáo viên xác nhận rằng em..." at a sentence start
+# or right after a comma ("Trong bài kiểm tra, thầy ghi nhận em...").
+_SOURCE_VERB_RE = re.compile(
+    r"(?P<lead>(?:^|(?<=[.!?…]))[ \t]*(?:[-*•+][ \t]+)?(?:\*\*)?|,[ \t]+)"
+    r"(?:thầy|giáo viên)[ \t]+(?:đã[ \t]+|cũng[ \t]+)?"
+    r"(?:xác nhận|ghi nhận|cho biết)(?:[ \t]+(?:rằng|là))?[ \t]+"
+    r"(?P<next>em\b)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+
+# Parenthetical mid-sentence: "Em, theo xác nhận của thầy, chưa..." /
+# "...bài tập về nhà, theo xác nhận của thầy."
+_SOURCE_ASIDE_RE = re.compile(
+    r"[ \t]*,[ \t]*(?:theo|như)[ \t]+" + _SOURCE_NOUN + _SOURCE_OWNER
+    + r"[ \t]*(?P<after>,[ \t]*|[.;!?]|$)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+
+
+def strip_source_citations(text: str) -> str:
+    """Remove phrases that cite the teacher's confirmation/notes as a source.
+
+    - 'Theo xác nhận của thầy, em chưa làm bài.' -> 'Em chưa làm bài.'
+    - 'Thầy ghi nhận em chủ động tra cứu.' -> 'Em chủ động tra cứu.'
+    - 'Khi làm bài, thầy ghi nhận em...' -> 'Khi làm bài, em...'
+    """
+    if not text:
+        return text
+
+    def _drop_lead_in(match: re.Match[str]) -> str:
+        lead = match.group("lead")
+        nxt = match.group("next")
+        # After a comma the clause continues the sentence: keep it lowercase.
+        if lead.startswith(","):
+            return f"{lead}{nxt}"
+        return f"{lead}{nxt[0].upper()}{nxt[1:]}"
+
+    def _drop_aside(match: re.Match[str]) -> str:
+        after = match.group("after")
+        return " " if after.startswith(",") else after
+
+    cleaned = _SOURCE_LEAD_IN_RE.sub(_drop_lead_in, text)
+    cleaned = _SOURCE_VERB_RE.sub(_drop_lead_in, cleaned)
+    return _SOURCE_ASIDE_RE.sub(_drop_aside, cleaned)
+
+
 _MID_SENTENCE_COMMON_NOUN_RE = re.compile(
     r"((?<=[\w,;])[ \t]+|(?<=\())"
     r"(Buổi(?:[ \t]+\d+|[ \t]+học)?|"
@@ -146,7 +210,8 @@ def polish_review_phrasing(text: str) -> str:
         phrase = match.group(2)
         return f"{prefix}{phrase[0].lower()}{phrase[1:]}"
 
-    polished = _AWKWARD_THE_HIEN_RE.sub(_replace_the_hien, text)
+    polished = strip_source_citations(text)
+    polished = _AWKWARD_THE_HIEN_RE.sub(_replace_the_hien, polished)
     return _MID_SENTENCE_COMMON_NOUN_RE.sub(_lowercase_mid_sentence, polished)
 
 
