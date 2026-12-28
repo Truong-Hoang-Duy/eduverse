@@ -35,7 +35,6 @@ import {
 import { isCheckpointAssignment } from "@/lib/assignment-utils";
 import { checkFileReadable } from "@/lib/file-check";
 import {
-  ATTACHMENT_MAX_BYTES,
   CREATE_FORM_MAX_BYTES,
   describeAttachmentUploadError,
   SPEC_BUCKET,
@@ -493,10 +492,9 @@ export function ViewSpecDialog({
                 {showAddForm && (
                   <FileDropZone
                     title="Thêm tệp đính kèm"
-                    hint="CSV, JSON, Python, PDF, Slide, ZIP… · tối đa 50MB mỗi file"
+                    hint="CSV, JSON, Python, PDF, Slide, ZIP… · không giới hạn dung lượng"
                     accept={ATTACHMENT_ACCEPT}
                     multiple
-                    maxBytes={ATTACHMENT_MAX_BYTES}
                     submitLabel={(n) => (n > 1 ? `Tải lên ${n} tệp` : "Tải lên")}
                     pending={addPending}
                     progress={addProgress}

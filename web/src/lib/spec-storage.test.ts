@@ -106,6 +106,9 @@ describe("describeAttachmentUploadError", () => {
     expect(
       describeAttachmentUploadError("train.csv", "The object exceeded the maximum allowed size")
     ).toContain(".zip");
+    expect(
+      describeAttachmentUploadError("train.csv", "Payload too large")
+    ).toContain("Supabase Dashboard");
   });
 
   it("should keep unknown errors readable", () => {
