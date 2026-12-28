@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { createDefaultFinalEvaluation } from "./presentation-evaluation";
+
 import {
   countHandledInSubstituteSession,
   decodeSubstituteClassFallback,
@@ -221,5 +223,36 @@ describe("sanitizeSubstituteReviews makeup attendance", () => {
         is_absent: true,
       },
     });
+  });
+
+  it("should keep a valid final evaluation and drop it for absent students", () => {
+    const evaluation = createDefaultFinalEvaluation("Nhận xét");
+    evaluation.dnl_evaluations.kien_thuc_tai_lop.comment = "Nắm chắc kiến thức";
+    const result = sanitizeSubstituteReviews({
+      s1: {
+        strengths: [],
+        improvements: [],
+        ai_generated_comment: "Nhận xét",
+        is_absent: false,
+        final_evaluation: evaluation,
+      },
+      s2: {
+        strengths: [],
+        improvements: [],
+        ai_generated_comment: null,
+        is_absent: true,
+        final_evaluation: evaluation,
+      },
+      s3: {
+        strengths: [],
+        improvements: [],
+        ai_generated_comment: "x",
+        is_absent: false,
+        final_evaluation: "rác",
+      },
+    });
+    expect(result.s1.final_evaluation).toEqual(evaluation);
+    expect(result.s2.final_evaluation).toBeUndefined();
+    expect(result.s3.final_evaluation).toBeUndefined();
   });
 });

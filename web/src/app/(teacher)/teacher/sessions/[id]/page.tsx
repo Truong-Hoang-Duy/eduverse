@@ -13,6 +13,7 @@ import { requireProfile } from "@/lib/get-profile";
 import { createClient } from "@/lib/supabase/server";
 
 import type { PriorReviewHistoryItem } from "@/lib/actions/reviews";
+import { parseFinalEvaluation } from "@/lib/final-evaluation-storage";
 import { splitStudentNoteAndGradingSummaryFallback } from "@/lib/review-drafts";
 import type { SpckProjectSnapshot } from "@/lib/spck-project-audit";
 
@@ -278,6 +279,34 @@ export default async function SessionDetailPage({
       grading_summary: split.gradingSummary || null,
     };
   });
+  // Bảng Đánh Giá Năng Lực (Buổi 5, 9, 14) — truy vấn RIÊNG để DB chưa áp migration
+  // 20261228000000_student_reviews_final_evaluation.sql không kéo đổ cả trang:
+  // lỗi cột thiếu → bỏ qua, editor lùi về bản nháp localStorage như trước.
+  if (
+    (session.is_periodic_test || isFinalPresentation) &&
+    reviewsData.length > 0
+  ) {
+    const { data: evalRows, error: evalErr } = await supabase
+      .from("student_reviews")
+      .select("student_id, final_evaluation")
+      .eq("session_id", session.id);
+    if (evalErr) {
+      if (!evalErr.message?.includes("final_evaluation")) {
+        console.error("Không đọc được bảng đánh giá năng lực:", evalErr.message);
+      }
+    } else {
+      const evalByStudent = new Map(
+        (evalRows ?? []).map((row) => [
+          row.student_id,
+          parseFinalEvaluation(row.final_evaluation),
+        ])
+      );
+      reviewsData = reviewsData.map((r) => ({
+        ...r,
+        final_evaluation: evalByStudent.get(r.student_id) ?? null,
+      }));
+    }
+  }
   priorReviewsData = (priorReviewsData ?? []).map((r) => {
     const split = splitStudentNoteAndGradingSummaryFallback(
       r.student_note,

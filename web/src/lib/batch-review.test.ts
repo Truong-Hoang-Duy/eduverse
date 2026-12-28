@@ -5,6 +5,7 @@ import {
   resolveBatchStudentInputs,
   shouldStopBatchOnError,
 } from "./batch-review";
+import { createDefaultFinalEvaluation } from "./presentation-evaluation";
 
 describe("resolveBatchStudentInputs", () => {
   it("gộp quan sát SPCK từ DB và bản nháp localStorage, tách lại cực tính chuẩn", () => {
@@ -111,6 +112,22 @@ describe("buildReviewSaveFormData", () => {
     expect(fd.getAll("strengths")).toEqual(["Mạnh 1", "Mạnh 2"]);
     expect(fd.getAll("improvements")).toEqual(["Cải thiện 1"]);
     expect(fd.get("substitute_class_id")).toBe("sub-99");
+    // Không truyền bảng ĐNL → không gửi field, server giữ nguyên cột DB.
+    expect(fd.has("final_evaluation")).toBe(false);
+  });
+
+  it("should serialize the generated final evaluation for saving to DB", () => {
+    const evaluation = createDefaultFinalEvaluation("Nhận xét");
+    const fd = buildReviewSaveFormData({
+      sessionId: "sess-1",
+      studentId: "stu-1",
+      strengths: [],
+      improvements: [],
+      studentNote: "",
+      aiComment: "Nhận xét",
+      finalEvaluation: evaluation,
+    });
+    expect(JSON.parse(String(fd.get("final_evaluation")))).toEqual(evaluation);
   });
 });
 
