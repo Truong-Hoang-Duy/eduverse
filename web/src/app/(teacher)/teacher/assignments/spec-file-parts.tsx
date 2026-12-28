@@ -314,6 +314,11 @@ export interface UploadProgress {
   current: number;
   total: number;
   label: string;
+  /** Có khi upload chia nhỏ (TUS): tiến độ theo byte trên tổng mọi file. */
+  bytesSent?: number;
+  bytesTotal?: number;
+  /** VD "85 KB/s · còn ~18 phút". */
+  detail?: string;
 }
 
 /**
@@ -332,6 +337,7 @@ export function FileDropZone({
   error,
   onSubmit,
   onCancel,
+  onAbort,
 }: {
   title: string;
   hint: string;
@@ -345,6 +351,8 @@ export function FileDropZone({
   error: string;
   onSubmit: (files: File[]) => void;
   onCancel: () => void;
+  /** Có thì nút "Hủy" thành "Dừng tải" trong lúc đang tải. */
+  onAbort?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<File[]>([]);
@@ -462,10 +470,28 @@ export function FileDropZone({
               <span className="truncate">{progress.label}</span>
             </span>
             <span className="shrink-0 text-muted-foreground">
-              {Math.min(progress.current, progress.total)}/{progress.total}
+              {progress.bytesTotal !== undefined
+                ? `${formatBytes(progress.bytesSent ?? 0)} / ${formatBytes(progress.bytesTotal)}`
+                : `${Math.min(progress.current, progress.total)}/${progress.total}`}
             </span>
           </div>
-          <Progress value={(progress.current / Math.max(1, progress.total)) * 100} />
+          <Progress
+            value={
+              progress.bytesTotal
+                ? ((progress.bytesSent ?? 0) / progress.bytesTotal) * 100
+                : (progress.current / Math.max(1, progress.total)) * 100
+            }
+          />
+          {(progress.detail || (progress.bytesTotal !== undefined && progress.total > 1)) && (
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>{progress.detail}</span>
+              {progress.total > 1 && (
+                <span>
+                  Tệp {Math.min(progress.current + 1, progress.total)}/{progress.total}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -477,9 +503,15 @@ export function FileDropZone({
       )}
 
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
-          Hủy
-        </Button>
+        {pending && onAbort ? (
+          <Button variant="ghost" size="sm" onClick={onAbort}>
+            Dừng tải
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
+            Hủy
+          </Button>
+        )}
         <Button size="sm" disabled={!canSubmit} onClick={() => onSubmit(picked)} className="gap-1.5">
           {pending && <Loader2 className="size-3.5 animate-spin" />}
           {submitLabel(picked.length)}
