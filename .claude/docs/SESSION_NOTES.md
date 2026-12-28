@@ -7,6 +7,8 @@
 - **Yêu cầu user:** "không giới hạn, cho upload thoải mái". Bỏ `ATTACHMENT_MAX_BYTES` (client `FileDropZone` `maxBytes` thành tùy chọn + server `prepareAttachmentUploads`); hint đổi "không giới hạn dung lượng"; lỗi 413 từ Storage → hướng dẫn nâng limit ở Supabase Dashboard hoặc nén .zip. Xem DECISIONS.md.
 - **Còn phải làm (user, ngoài code):** Supabase Dashboard → Storage → Settings → "Upload file size limit" — gói Free kẹt 50MB, cần Pro để nâng; chưa nâng thì file > 50MB vẫn lỗi lúc upload.
 - **e2e đổi hành vi có chủ đích:** ca "reject > 50MB" → "hand out a path for > 50MB".
+- **Upload TUS chia nhỏ + tiến độ** (`web/src/lib/tus-upload.ts`, test `tus-upload.test.ts`): thay `storage.upload()` trong `view-spec-dialog.tsx`; `FileDropZone` hiện MB đã gửi / tổng, tốc độ, thời gian còn lại, nút "Dừng tải". e2e `attachment-upload` chuyển sang TUS; ca > 4MB có timeout riêng 10 phút (máy dev upload ~30KB/s, request dài bị rớt).
+- **Chưa nghiệm thu trên trình duyệt:** e2e chỉ kiểm được đường fetch (Node). Đường XHR trong trình duyệt (tiến độ giữa phần, CORS đọc header `Upload-Offset`/`Location`) cần GV thử thật.
 
 ---
 ## 📝 Nhận Xét ĐNL Bỏ Lối Dẫn Nguồn "Theo xác nhận của thầy" (2026-12-28, bởi: Claude — nhánh `fix/natural-dnl-comment-voice`, chỉ sửa prompt)

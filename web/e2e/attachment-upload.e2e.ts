@@ -23,6 +23,7 @@ import {
 import { extractAttachmentPaths } from "@/lib/assignment-utils";
 import { loadPublicCheckpoint, resolveShortSpecRequest } from "@/lib/checkpoint-data";
 import { PREVIEW_MAX_BYTES } from "@/lib/spec-storage";
+import { resumableUploadEndpoint, tusUpload } from "@/lib/tus-upload";
 
 import {
   admin,
@@ -46,6 +47,9 @@ let courseId: string;
 let assignmentId: string;
 
 /** CSV ~`rows` dòng, mỗi dòng cố định 32 byte để biết chính xác kích thước. */
+/** Per-test timeout for the case that must upload a real > 4MB object. */
+const LARGE_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+
 function makeCsv(rows: number): string {
   const lines = ["id,text,label".padEnd(31, " ")];
   for (let i = 1; i < rows; i++) lines.push(`${i},hello world,1`.padEnd(31, " "));
@@ -84,15 +88,28 @@ async function attach(name: string, body: string): Promise<string> {
   const path = prep.slots[0].path;
   trackFile(path);
 
-  const teacher = await clientFor(gv);
-  const { error } = await teacher.storage
-    .from("assignment-specs")
-    .upload(path, new TextEncoder().encode(body), { contentType: "text/csv" });
-  if (error) throw new Error(`upload: ${error.message}`);
+  // Same route as the browser: TUS resumable upload with the teacher's own
+  // session, so Storage RLS (`storage_teacher_all`) still applies.
+  await tusAs(gv, path, body);
 
   const fin = await runAs(gv, () => finalizeAttachmentUploads(assignmentId, [path]));
   if (fin.error) throw new Error(`finalize: ${fin.error}`);
   return path;
+}
+
+async function tusAs(user: TestUser, path: string, body: string): Promise<void> {
+  const client = await clientFor(user);
+  const { data } = await client.auth.getSession();
+  if (!data.session) throw new Error("no session");
+  await tusUpload({
+    endpoint: resumableUploadEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL!),
+    accessToken: data.session.access_token,
+    apiKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    bucket: "assignment-specs",
+    objectName: path,
+    file: new Blob([body], { type: "text/csv" }),
+    contentType: "text/csv",
+  });
 }
 
 beforeAll(async () => {
@@ -259,16 +276,25 @@ describe("Xem trước file lớn — chỉ đọc phần đầu", () => {
     expect(res.kind).toBe("stream");
   });
 
-  it("should redirect a file over 4MB to a signed Storage link instead of streaming", async () => {
-    const hugePath = await attach("huge.csv", makeCsv(140_000)); // ~4.5MB
-    const paths = await storedPaths();
-    const res = await resolveShortSpecRequest([
-      assignmentId,
-      String(paths.indexOf(hugePath) + 1),
-    ]);
-    expect(res.kind).toBe("redirect");
-    if (res.kind === "redirect") {
-      expect(res.targetPathOrUrl).toContain("/storage/v1/object/sign/");
-    }
-  });
+  // The app learns a file is > 4MB only from Storage's real object size, so a
+  // real > 4MB object has to be uploaded. Keep it just over the threshold, and
+  // give this case its own timeout: on a slow uplink (~30KB/s measured
+  // 2026-12-28) the upload alone outlasts the suite-wide 180s.
+  it(
+    "should redirect a file over 4MB to a signed Storage link instead of streaming",
+    async () => {
+      const justOver4Mb = Math.ceil((4 * 1024 * 1024 + 1024) / 32) + 1; // 32-byte rows (31 + newline)
+      const hugePath = await attach("huge.csv", makeCsv(justOver4Mb));
+      const paths = await storedPaths();
+      const res = await resolveShortSpecRequest([
+        assignmentId,
+        String(paths.indexOf(hugePath) + 1),
+      ]);
+      expect(res.kind).toBe("redirect");
+      if (res.kind === "redirect") {
+        expect(res.targetPathOrUrl).toContain("/storage/v1/object/sign/");
+      }
+    },
+    LARGE_UPLOAD_TIMEOUT_MS
+  );
 });
