@@ -30,6 +30,7 @@ import {
   isCheckpointAssignment,
 } from "@/lib/assignment-utils";
 import { checkFileReadable } from "@/lib/file-check";
+import { CREATE_FORM_MAX_BYTES } from "@/lib/spec-storage";
 import type { ActionResult } from "@/lib/types";
 
 export interface CourseChoice {
@@ -71,6 +72,7 @@ export function AssignmentForm({
   const [fileName, setFileName] = useState("");
   const [fileError, setFileError] = useState("");
   const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
   const [previewModalFile, setPreviewModalFile] = useState<{
     name: string;
     content?: string;
@@ -111,12 +113,27 @@ export function AssignmentForm({
     const newFiles = Array.from(fileList);
     const existingNames = new Set(attachmentFiles.map((f) => f.name));
     const merged = [...attachmentFiles];
+    // Form tạo đề gửi file qua Server Action — Vercel chặn body > 4.5MB và
+    // làm sập trang. File lớn phải thêm sau ở 👁 → Tệp đính kèm (upload thẳng).
+    let total =
+      (fileRef.current?.files?.[0]?.size ?? 0) +
+      merged.reduce((sum, f) => sum + f.size, 0);
+    const tooBig: string[] = [];
     for (const f of newFiles) {
-      if (!existingNames.has(f.name)) {
-        merged.push(f);
-        existingNames.add(f.name);
+      if (existingNames.has(f.name)) continue;
+      if (total + f.size > CREATE_FORM_MAX_BYTES) {
+        tooBig.push(f.name);
+        continue;
       }
+      merged.push(f);
+      existingNames.add(f.name);
+      total += f.size;
     }
+    setAttachmentError(
+      tooBig.length > 0
+        ? `Bỏ qua ${tooBig.join(", ")}: form tạo đề chỉ gửi được tổng khoảng 4MB. Hãy tạo đề trước, rồi bấm 👁 → Tệp đính kèm để tải file lớn (tối đa 50MB mỗi file).`
+        : ""
+    );
     syncAttachmentFiles(merged);
   }
 
@@ -180,6 +197,7 @@ export function AssignmentForm({
         defaultSessionNumber != null ? String(defaultSessionNumber) : ""
       );
       setFileError("");
+      setAttachmentError("");
       syncAttachmentFiles([]);
       if (fileRef.current) fileRef.current.value = "";
       formRef.current?.reset();
@@ -199,6 +217,14 @@ export function AssignmentForm({
     const unreadable = await checkFileReadable(file);
     if (unreadable) {
       setFileError(unreadable);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    const attachmentsTotal = attachmentFiles.reduce((sum, f) => sum + f.size, 0);
+    if (file.size + attachmentsTotal > CREATE_FORM_MAX_BYTES) {
+      setFileError(
+        `File "${file.name}" (${formatFileSize(file.size)}) quá lớn: form tạo đề chỉ gửi được tổng khoảng 4MB. Hãy dùng bản .txt/.md hoặc nén nhỏ file đề lại.`
+      );
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
@@ -318,6 +344,9 @@ export function AssignmentForm({
               <p className="text-xs text-muted-foreground">
                 Đính kèm tệp dữ liệu (như file .csv) để học viên tải về và AI đối chiếu khi chấm hoặc hướng dẫn.
               </p>
+              {attachmentError && (
+                <p className="text-xs text-destructive">{attachmentError}</p>
+              )}
               {attachmentFiles.length > 0 && (
                 <div className="mt-2 space-y-1.5 rounded-lg border bg-muted/30 p-2.5">
                   <p className="text-xs font-medium text-foreground">

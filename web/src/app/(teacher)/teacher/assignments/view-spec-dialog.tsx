@@ -12,8 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
-  attachAssignmentFiles,
+  discardAttachmentUploads,
+  finalizeAttachmentUploads,
   getAssignmentSpec,
+  prepareAttachmentUploads,
   removeAssignmentAttachment,
   removeAssignmentMainFile,
   replaceAssignmentSpecFile,
@@ -22,6 +24,13 @@ import {
 } from "@/lib/actions/grading";
 import { CsvTableView } from "@/components/csv-table-view";
 import { isCheckpointAssignment } from "@/lib/assignment-utils";
+import { checkFileReadable } from "@/lib/file-check";
+import {
+  describeAttachmentUploadError,
+  formatBytes,
+  SPEC_BUCKET,
+} from "@/lib/spec-storage";
+import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
 function getFileFormatBadge(
@@ -71,6 +80,24 @@ function getFileFormatBadge(
   );
 }
 
+/** Báo GV rằng khung xem chỉ có phần đầu của file lớn. */
+function PreviewTruncatedNotice({
+  content,
+  totalBytes,
+}: {
+  content?: string;
+  totalBytes?: number;
+}) {
+  if (!totalBytes) return null;
+  const shown = new TextEncoder().encode(content ?? "").length;
+  return (
+    <p className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+      Đang xem trước {formatBytes(shown)} đầu của file {formatBytes(totalBytes)} —
+      bấm ⬇ Tải để lấy đủ dữ liệu.
+    </p>
+  );
+}
+
 export function ViewSpecDialog({
   assignmentId,
   sessionNumber,
@@ -104,6 +131,7 @@ export function ViewSpecDialog({
   const [showAddForm, setShowAddForm] = useState(false);
   const [addPending, startAdd] = useTransition();
   const [addMsg, setAddMsg] = useState("");
+  const [addProgress, setAddProgress] = useState("");
   const addFileInputRef = useRef<HTMLInputElement>(null);
 
   // Form thay thế file đề chính
@@ -144,19 +172,79 @@ export function ViewSpecDialog({
     loadSpecData();
   }
 
-  // Upload thêm tệp dữ liệu vào đề hiện tại
+  // Upload thêm tệp dữ liệu vào đề hiện tại: trình duyệt đẩy THẲNG lên Storage
+  // (không qua Server Action — Vercel chặn body > 4.5MB và làm sập cả trang).
   function handleAddFiles(formData: FormData) {
+    const picked = formData
+      .getAll("attachment_files")
+      .filter((f): f is File => f instanceof File && f.size > 0);
     setAddMsg("");
     startAdd(async () => {
-      const res = await attachAssignmentFiles(assignmentId, formData);
-      if (res.error) {
-        setAddMsg(`Lỗi: ${res.error}`);
-      } else {
-        setAddMsg("");
+      const uploaded: string[] = [];
+      try {
+        for (const f of picked) {
+          const unreadable = await checkFileReadable(f);
+          if (unreadable) {
+            setAddMsg(`Lỗi: ${unreadable}`);
+            return;
+          }
+        }
+
+        const prep = await prepareAttachmentUploads(
+          assignmentId,
+          picked.map((f) => ({ name: f.name, size: f.size }))
+        );
+        if (prep.error || !prep.slots) {
+          setAddMsg(`Lỗi: ${prep.error ?? "Không chuẩn bị được việc tải lên."}`);
+          return;
+        }
+
+        const supabase = createClient();
+        for (let i = 0; i < prep.slots.length; i++) {
+          const slot = prep.slots[i];
+          const file = picked[i];
+          setAddProgress(
+            `Đang tải ${i + 1}/${prep.slots.length}: ${file.name} (${formatBytes(file.size)})...`
+          );
+          const { error: uploadErr } = await supabase.storage
+            .from(SPEC_BUCKET)
+            .upload(slot.path, file, {
+              contentType: file.type || "application/octet-stream",
+              upsert: false,
+            });
+          if (uploadErr) {
+            await discardAttachmentUploads(assignmentId, uploaded);
+            setAddMsg(
+              `Lỗi: ${describeAttachmentUploadError(file.name, uploadErr.message)}`
+            );
+            return;
+          }
+          uploaded.push(slot.path);
+        }
+
+        setAddProgress("Đang lưu vào đề bài...");
+        const res = await finalizeAttachmentUploads(assignmentId, uploaded);
+        if (res.error) {
+          await discardAttachmentUploads(assignmentId, uploaded);
+          setAddMsg(`Lỗi: ${res.error}`);
+          return;
+        }
+
         setShowAddForm(false);
         if (addFileInputRef.current) addFileInputRef.current.value = "";
         loadSpecData();
         setActiveTab("attachments");
+      } catch (err) {
+        console.error("Tải tệp đính kèm thất bại:", err);
+        if (uploaded.length > 0) {
+          await discardAttachmentUploads(assignmentId, uploaded).catch(
+            (cleanupErr: unknown) =>
+              console.error("Không dọn được tệp tải dở:", cleanupErr)
+          );
+        }
+        setAddMsg("Lỗi: Không tải lên được — kiểm tra kết nối mạng rồi thử lại.");
+      } finally {
+        setAddProgress("");
       }
     });
   }
@@ -166,13 +254,22 @@ export function ViewSpecDialog({
     setAddMsg("");
     setError("");
     startReplace(async () => {
-      const res = await replaceAssignmentSpecFile(assignmentId, formData);
-      if (res.error) {
-        setError(res.error);
-      } else {
-        setShowReplaceMainForm(false);
-        if (replaceFileInputRef.current) replaceFileInputRef.current.value = "";
-        loadSpecData();
+      try {
+        const res = await replaceAssignmentSpecFile(assignmentId, formData);
+        if (res.error) {
+          setError(res.error);
+        } else {
+          setShowReplaceMainForm(false);
+          if (replaceFileInputRef.current) replaceFileInputRef.current.value = "";
+          loadSpecData();
+        }
+      } catch (err) {
+        // File quá lớn bị Vercel chặn trước khi tới Server Action → báo lỗi
+        // thay vì để cả trang sập.
+        console.error("Thay file đề thất bại:", err);
+        setError(
+          "Không tải lên được file đề — file có thể quá lớn (tối đa khoảng 4MB) hoặc mất kết nối mạng."
+        );
       }
     });
   }
@@ -460,7 +557,7 @@ export function ViewSpecDialog({
                   name="attachment_files"
                   type="file"
                   multiple
-                  accept=".csv,.json,.sql,.py,.ipynb,.txt,.md,.pdf,.png,.jpg,.jpeg,.docx"
+                  accept=".csv,.tsv,.json,.sql,.py,.ipynb,.txt,.md,.pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.zip"
                   className="h-8 text-xs file:text-xs"
                   required
                 />
@@ -473,6 +570,12 @@ export function ViewSpecDialog({
                   {addPending ? "Đang tải..." : "Tải lên"}
                 </Button>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                Tối đa 50MB mỗi file. File dữ liệu lớn hơn hãy nén thành .zip.
+              </p>
+              {addProgress && (
+                <p className="text-xs font-medium text-primary">{addProgress}</p>
+              )}
               {addMsg && (
                 <p className="text-xs font-medium text-destructive">{addMsg}</p>
               )}
@@ -611,6 +714,13 @@ export function ViewSpecDialog({
                             </p>
                           </div>
                         )
+                      )}
+
+                      {mainFile.kind === "text" && "totalBytes" in mainFile && (
+                        <PreviewTruncatedNotice
+                          content={mainFile.content}
+                          totalBytes={mainFile.totalBytes}
+                        />
                       )}
 
                       {isMainCsv && (
@@ -840,6 +950,12 @@ export function ViewSpecDialog({
                       {/* Khung hiển thị nội dung tệp đính kèm đang chọn */}
                       {activeAttachment && (
                         <div className="pt-1">
+                          {activeAttachment.kind === "text" && (
+                            <PreviewTruncatedNotice
+                              content={activeAttachment.content}
+                              totalBytes={activeAttachment.totalBytes}
+                            />
+                          )}
                           {isAttCsv && (
                             <CsvTableView
                               content={activeAttachment.content as string}

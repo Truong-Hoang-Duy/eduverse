@@ -24,6 +24,8 @@ from app.storage import (
     bytes_to_part,
     download_as_openai_content,
     download_as_part,
+    download_attachment_as_openai_content,
+    download_attachment_as_part,
 )
 
 router = APIRouter()
@@ -144,9 +146,11 @@ def _spec_and_submission_parts(
                 continue
             try:
                 if provider == "openai":
-                    spec_parts.append(download_as_openai_content(SPEC_BUCKET, att_path))
+                    spec_parts.append(
+                        download_attachment_as_openai_content(SPEC_BUCKET, att_path)
+                    )
                 else:
-                    spec_parts.append(download_as_part(SPEC_BUCKET, att_path))
+                    spec_parts.append(download_attachment_as_part(SPEC_BUCKET, att_path))
             except Exception as exc:
                 logger.warning("Không tải được file đính kèm %s: %s", att_path, exc)
 

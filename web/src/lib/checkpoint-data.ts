@@ -16,7 +16,13 @@ import {
 import { docxToText } from "@/lib/docx-text";
 import { looksEncrypted } from "@/lib/file-check";
 import { ipynbToText } from "@/lib/ipynb-text";
-import { SPEC_BUCKET } from "@/lib/spec-storage";
+import {
+  PREVIEW_MAX_BYTES,
+  readSpecHead,
+  SPEC_BUCKET,
+  SPEC_MAX_BYTES,
+  trimToWholeLines,
+} from "@/lib/spec-storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /** Giới hạn 4MB cho stream trực tiếp từ Vercel Serverless (trần hạ tầng Vercel là 4.5MB). */
@@ -31,6 +37,8 @@ export interface AssignmentSpecFile {
   isMain: boolean;
   kind: "text" | "image" | "pdf" | "download";
   content?: string;
+  /** Có khi `content` chỉ là PHẦN ĐẦU của file lớn: kích thước thật (byte). */
+  totalBytes?: number;
   url?: string;
   shortPath?: string;
 }
@@ -198,41 +206,51 @@ async function loadFileContent(
   const fileName = getDisplayFileName(path);
   const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
 
-  const needsContent = TEXT_EXTENSIONS.includes(ext) || ext === "docx";
-  if (needsContent) {
-    const { data: blob, error } = await admin.storage
-      .from(SPEC_BUCKET)
-      .download(path);
+  const isText = TEXT_EXTENSIONS.includes(ext);
+  if (isText || ext === "docx") {
+    // Chỉ đọc PHẦN ĐẦU: file dữ liệu CSV có thể vài chục MB, nhúng trọn vào
+    // trang là vượt trần response 4.5MB của Vercel.
+    const head = await readSpecHead(
+      admin,
+      path,
+      isText ? PREVIEW_MAX_BYTES : SPEC_MAX_BYTES
+    );
+    // Notebook/Word cắt dở không đọc được → để dạng tải về.
+    const readable =
+      head && !(head.truncated && (ext === "ipynb" || ext === "docx"));
 
-    if (!error && blob) {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (!looksEncrypted(bytes)) {
-        if (ext === "docx") {
-          const text = docxToText(bytes);
-          if (text) {
-            return {
-              path,
-              fileName,
-              isMain,
-              kind: "text",
-              content: text,
-              url: shortFilePath,
-              shortPath: shortFilePath,
-            };
-          }
-        } else {
-          const decoded = new TextDecoder().decode(bytes);
-          const content = ext === "ipynb" ? ipynbToText(decoded) : decoded;
+    if (head && readable && !looksEncrypted(head.bytes)) {
+      if (ext === "docx") {
+        const text = docxToText(head.bytes);
+        if (text) {
           return {
             path,
             fileName,
             isMain,
             kind: "text",
-            content,
+            content: text,
             url: shortFilePath,
             shortPath: shortFilePath,
           };
         }
+      } else {
+        const decoded = new TextDecoder().decode(head.bytes);
+        const content =
+          ext === "ipynb"
+            ? ipynbToText(decoded)
+            : head.truncated
+              ? trimToWholeLines(decoded)
+              : decoded;
+        return {
+          path,
+          fileName,
+          isMain,
+          kind: "text",
+          content,
+          totalBytes: head.truncated ? head.totalBytes : undefined,
+          url: shortFilePath,
+          shortPath: shortFilePath,
+        };
       }
     }
   }
@@ -561,16 +579,16 @@ export async function resolveShortSpecRequest(
   const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
   const { contentType, inlineSafe } = getSafeContentTypeAndInlineMode(ext);
 
-  const { data: blob, error } = await admin.storage
-    .from(SPEC_BUCKET)
-    .download(targetPath);
+  // Chỉ đọc tối đa 4MB đầu: file lớn hơn thì chuyển sang link ký của Storage
+  // (tránh vượt trần response 4.5MB của Vercel và không kéo cả file dữ liệu
+  // vài chục MB về server chỉ để biết nó lớn).
+  const head = await readSpecHead(admin, targetPath, DIRECT_STREAM_MAX_BYTES);
 
-  if (error || !blob) {
+  if (!head) {
     return { kind: "not_found" };
   }
 
-  // Dự phòng an toàn cho file > 4MB (tránh vượt trần response 4.5MB của Vercel Serverless)
-  if (blob.size > DIRECT_STREAM_MAX_BYTES) {
+  if (head.truncated) {
     const { data: signed } = await admin.storage
       .from(SPEC_BUCKET)
       .createSignedUrl(
@@ -584,7 +602,7 @@ export async function resolveShortSpecRequest(
     return { kind: "redirect", targetPathOrUrl: signed.signedUrl };
   }
 
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const bytes = head.bytes;
   if (looksEncrypted(bytes)) {
     return { kind: "encrypted", fileName };
   }
