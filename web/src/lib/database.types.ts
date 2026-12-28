@@ -47,6 +47,7 @@ export type Database = {
           id: string
           instructions: string | null
           max_score: number
+          quiz_answer_key: string | null
           session_number: number
           spec_file_path: string | null
           title: string
@@ -58,6 +59,7 @@ export type Database = {
           id?: string
           instructions?: string | null
           max_score?: number
+          quiz_answer_key?: string | null
           session_number: number
           spec_file_path?: string | null
           title: string
@@ -69,6 +71,7 @@ export type Database = {
           id?: string
           instructions?: string | null
           max_score?: number
+          quiz_answer_key?: string | null
           session_number?: number
           spec_file_path?: string | null
           title?: string

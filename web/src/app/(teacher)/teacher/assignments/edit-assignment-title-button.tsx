@@ -16,16 +16,20 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { updateAssignment } from "@/lib/actions/grading";
+import { isCheckpointAssignment } from "@/lib/assignment-utils";
 import type { ActionResult } from "@/lib/types";
 
 export function EditAssignmentTitleButton({
   assignmentId,
   title,
   specFileName,
+  quizAnswerKey,
 }: {
   assignmentId: string;
   title: string;
   specFileName?: string;
+  /** Đáp án trắc nghiệm đã lưu (chỉ GV của khóa đọc được — RLS). */
+  quizAnswerKey?: string | null;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult, FormData>(
     updateAssignment,
@@ -34,6 +38,8 @@ export function EditAssignmentTitleButton({
   const [open, setOpen] = useState(false);
   const [selectedFileName, setSelectedFileName] = useState("");
   const [removeFile, setRemoveFile] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(title);
+  const showQuizKey = isCheckpointAssignment(draftTitle) || Boolean(quizAnswerKey);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -105,9 +111,28 @@ export function EditAssignmentTitleButton({
               id={`edit-assignment-title-${assignmentId}`}
               name="title"
               defaultValue={title}
+              onChange={(e) => setDraftTitle(e.target.value)}
               required
             />
           </div>
+
+          {showQuizKey && (
+            <div className="space-y-1.5">
+              <Label htmlFor={`edit-assignment-quiz-key-${assignmentId}`}>
+                Đáp án trắc nghiệm
+              </Label>
+              <Input
+                id={`edit-assignment-quiz-key-${assignmentId}`}
+                name="quiz_answer_key"
+                defaultValue={quizAnswerKey ?? ""}
+                placeholder="VD: 1B 2A 3C 4D 5A 6B 7A 8B 9C 10D"
+                autoComplete="off"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Chỉ giáo viên thấy — không hiện trên link đề công khai. Xóa trống thì AI tự giải từ đề khi chấm.
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
             <div className="flex items-center justify-between">

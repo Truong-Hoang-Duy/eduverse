@@ -311,6 +311,10 @@ class GradeSubmissionRequest(AiRequest):
     # tự câu/bài cần chấm (VD "1", "2") để AI chấm thang 100 trọn vẹn trên câu đó
     # và không báo thiếu các câu còn lại. Mặc định None = chấm toàn bộ đề.
     target_task: str | None = None
+    # Đáp án trắc nghiệm chuẩn hóa "1B 2A 3C" (cột assignments.quiz_answer_key).
+    # File đề PDF KHÔNG in đáp án → có đáp án thì mọi em chấm cùng một chuẩn;
+    # None thì AI tự giải từng câu từ nội dung đề.
+    quiz_answer_key: str | None = Field(default=None, max_length=2000)
 
 
 class QuizAnswer(BaseModel):
@@ -342,6 +346,11 @@ class GradeSubmissionResponse(BaseModel):
     score: int | None = Field(default=None, ge=0, le=100)
     bullets: list[str] = Field(default_factory=list)
     quiz: QuizResult | None = None
+    # Chấm cả hai phần mà bài nộp không có phần thực hành → score None (không
+    # phải 0) để LMS bỏ trống ô Practice score thay vì điền 0/5.
+    practice_missing: bool = False
+    # GV có chọn chấm trắc nghiệm nhưng không tìm thấy bài làm trắc nghiệm.
+    quiz_missing: bool = False
 
 
 # ---------- /review-project ----------

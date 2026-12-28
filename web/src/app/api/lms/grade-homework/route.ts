@@ -6,7 +6,11 @@ import {
   type GradingMode,
 } from "@/lib/actions/grading";
 import { sortCoursesByRoadmap } from "@/lib/course-sort";
-import { looksEncrypted, unsupportedSubmissionReason } from "@/lib/file-check";
+import {
+  looksEncrypted,
+  unsupportedSubmissionReason,
+  withSniffedExtension,
+} from "@/lib/file-check";
 import {
   cleanSubmissionAttachmentName,
   formatGradeForLmsSubmission,
@@ -65,7 +69,11 @@ function unpackSubmissionFilesInRam(rawFiles: LmsHomeworkFetchedFile[]): {
     if (!item || typeof item.contentB64 !== "string" || !item.contentB64) {
       continue;
     }
-    const cleanName = cleanSubmissionAttachmentName(item.name);
+    const cleanName = withSniffedExtension(
+      cleanSubmissionAttachmentName(item.name),
+      item.mimeType || "",
+      Buffer.from(item.contentB64, "base64")
+    );
     const blockedReason = unsupportedSubmissionReason(cleanName);
     if (blockedReason) {
       return { error: blockedReason };

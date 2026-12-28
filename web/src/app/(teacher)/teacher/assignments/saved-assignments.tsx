@@ -32,6 +32,7 @@ export interface SavedAssignment {
   specFileName?: string;
   attachmentCount?: number;
   attachmentNames?: string[];
+  quizAnswerKey?: string | null;
 }
 
 function CopyCheckpointButton({
@@ -250,6 +251,7 @@ export function SavedAssignments({
                           assignmentId={a.id}
                           title={a.title}
                           specFileName={a.specFileName}
+                          quizAnswerKey={a.quizAnswerKey}
                         />
                         <DeleteAssignmentButton
                           assignmentId={a.id}

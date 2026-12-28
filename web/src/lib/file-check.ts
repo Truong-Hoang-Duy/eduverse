@@ -67,6 +67,87 @@ export function unsupportedSubmissionReason(name: string): string | null {
   return null;
 }
 
+/** Đuôi file "thật" — 1–8 ký tự chữ/số sau dấu chấm cuối. */
+export function hasFileExtension(name: string): boolean {
+  return /\.[a-z0-9]{1,8}$/i.test(name.trim());
+}
+
+function startsWithBytes(bytes: Uint8Array, sig: number[], offset = 0): boolean {
+  return sig.every((b, i) => bytes[offset + i] === b);
+}
+
+/** Đuôi theo Content-Type khi bytes không tự nói lên được. */
+const EXTENSION_BY_MIME: Record<string, string> = {
+  "application/zip": ".zip",
+  "application/x-zip-compressed": ".zip",
+  "application/pdf": ".pdf",
+  [DOCX_MIME]: ".docx",
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "application/x-ipynb+json": ".ipynb",
+};
+
+/**
+ * Gắn đuôi cho file bài nộp KHÔNG có đuôi, dựa vào nội dung.
+ *
+ * LMS đôi khi lưu file học viên nộp dưới tên là một UUID trần
+ * (`1f0a3dbf-8d9e-...`). Mọi khâu phía sau đều nhận dạng file theo đuôi — giải
+ * nén `.zip`, trích chữ `.docx`, đọc `.ipynb`, gửi PDF/ảnh dạng nhị phân — nên
+ * thiếu đuôi thì file ZIP bị gửi thô cho AI như văn bản rác và chấm hỏng.
+ *
+ * `bytes` nên là TOÀN BỘ file: phân biệt .docx với .zip cần tìm tên
+ * `word/document.xml` trong mục lục ZIP (nằm cuối file). Tên đã có đuôi thì giữ
+ * nguyên; không nhận ra được gì thì cũng giữ nguyên.
+ */
+export function withSniffedExtension(
+  name: string,
+  mimeType: string,
+  bytes: Uint8Array
+): string {
+  if (hasFileExtension(name)) return name;
+
+  let ext = "";
+  if (
+    startsWithBytes(bytes, [0x50, 0x4b, 0x03, 0x04]) ||
+    startsWithBytes(bytes, [0x50, 0x4b, 0x05, 0x06])
+  ) {
+    const listing = new TextDecoder("latin1").decode(bytes);
+    ext = listing.includes("word/document.xml") ? ".docx" : ".zip";
+  } else if (startsWithBytes(bytes, [0x25, 0x50, 0x44, 0x46])) {
+    ext = ".pdf";
+  } else if (startsWithBytes(bytes, [0x89, 0x50, 0x4e, 0x47])) {
+    ext = ".png";
+  } else if (startsWithBytes(bytes, [0xff, 0xd8, 0xff])) {
+    ext = ".jpg";
+  } else if (startsWithBytes(bytes, [0x47, 0x49, 0x46, 0x38])) {
+    ext = ".gif";
+  } else if (
+    startsWithBytes(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+    startsWithBytes(bytes, [0x57, 0x45, 0x42, 0x50], 8)
+  ) {
+    ext = ".webp";
+  } else {
+    const head = bytes.slice(0, 4096);
+    const isText = !head.includes(0);
+    if (isText) {
+      const text = new TextDecoder("utf-8")
+        .decode(head)
+        .replace(/^\uFEFF+/, "")
+        .trimStart();
+      // Jupyter/VS Code ghi "cells" đầu tiên, Colab ghi "nbformat" đầu tiên.
+      const isNotebook =
+        text.startsWith("{") && /"(?:cells|nbformat)"\s*:/.test(text);
+      ext = isNotebook ? ".ipynb" : ".txt";
+    } else {
+      ext = EXTENSION_BY_MIME[mimeType.split(";")[0].trim().toLowerCase()] ?? "";
+    }
+  }
+
+  return ext ? `${name.trim()}${ext}` : name;
+}
+
 /**
  * Nhận diện dấu vết DLP trong vài trăm byte đầu. Tách riêng khỏi
  * `checkFileReadable` để phía server (đọc file từ Storage, không có object File)

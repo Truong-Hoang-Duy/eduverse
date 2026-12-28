@@ -134,6 +134,23 @@ export function isCheckpointAssignment(
 }
 
 /**
+ * Phần chấm MẶC ĐỊNH theo loại đề (GV vẫn đổi được mỗi lần chấm — quyết định
+ * 2026-07-31 "chọn mỗi lần chấm, không lưu vào đề" vẫn giữ):
+ * - Checkpoint (Buổi 5, 9...): đề luôn có TRẮC NGHIỆM + THỰC HÀNH → tick cả hai,
+ *   phạm vi "Cả đề" (phần thực hành checkpoint chỉ có 1 đề bài; các ý 1, 2, 3
+ *   bên trong là ý nhỏ của cùng bài, KHÔNG phải ô nộp riêng).
+ * - Homework: chỉ có thực hành (soát 35 đề 2026-12-28, không đề nào có trắc nghiệm).
+ */
+export function defaultGradingParts(title: string | null | undefined): {
+  gradePractice: boolean;
+  gradeQuiz: boolean;
+} {
+  return isCheckpointAssignment(title)
+    ? { gradePractice: true, gradeQuiz: true }
+    : { gradePractice: true, gradeQuiz: false };
+}
+
+/**
  * Tạo mã định danh đề bài ngắn nhất có thể để học viên nhìn và gõ tay lên Chrome:
  * - Mã khóa toàn chữ cái (VD: PTB, CSA, JSB) + Buổi 5 -> "ptb5", "csa10", "jsb1" (không cần dấu gạch nối).
  * - Mã khóa có chứa chữ số (VD: C4K) + Buổi 5 -> "c4k-5" (tách rõ phần số của mã khóa và số buổi).
