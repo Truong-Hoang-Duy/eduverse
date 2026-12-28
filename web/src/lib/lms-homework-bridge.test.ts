@@ -198,6 +198,37 @@ describe("matchLmsHomeworkAssignment", () => {
   });
 });
 
+describe("formatGradeForLmsSubmission — phần em không nộp", () => {
+  it("should note the missing practice part and score from the quiz only", () => {
+    const res = formatGradeForLmsSubmission({
+      score: null,
+      bullets: [],
+      practice_missing: true,
+      quiz: {
+        tong_so: 2,
+        so_dung: 2,
+        cau_hoi: [
+          { cau: 1, dung: true, em_chon: "A", dap_an_dung: "A", giai_thich: "" },
+          { cau: 2, dung: true, em_chon: "B", dap_an_dung: "B", giai_thich: "" },
+        ],
+      },
+    });
+    expect(res.score).toBe(100);
+    expect(res.noteText).toContain("chưa thấy bài làm phần thực hành");
+  });
+
+  it("should note the missing quiz part", () => {
+    const res = formatGradeForLmsSubmission({
+      score: 90,
+      bullets: ["Code chạy đúng"],
+      quiz: null,
+      quiz_missing: true,
+    });
+    expect(res.score).toBe(90);
+    expect(res.noteText).toContain("chưa thấy bài làm trắc nghiệm");
+  });
+});
+
 describe("formatGradeForLmsSubmission", () => {
   it("should keep 0-100 score and format clean bullets without repeating score or title", () => {
     const res = formatGradeForLmsSubmission({

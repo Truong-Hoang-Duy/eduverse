@@ -15,6 +15,7 @@ import { buildSignedSpecShortPath } from "@/lib/checkpoint-data";
 import { docxToText } from "@/lib/docx-text";
 import { looksEncrypted } from "@/lib/file-check";
 import { ipynbToText } from "@/lib/ipynb-text";
+import { parseQuizAnswerKey } from "@/lib/quiz-answer-key";
 import {
   removeSpecFiles,
   sanitizeFileName,
@@ -38,6 +39,48 @@ import { unzipSubmission } from "@/lib/zip-submission";
  * trong bucket mà không ai xóa. Ở đây file chỉ lên Storage sau khi đã kiểm xong,
  * và tạo dòng hỏng thì dọn lại ngay.
  */
+function isMissingQuizAnswerKeyColumn(
+  error: { code?: string; message?: string } | null
+): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("quiz_answer_key") &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      msg.includes("does not exist") ||
+      msg.includes("schema cache"))
+  );
+}
+
+const QUIZ_KEY_COLUMN_MISSING_NOTE =
+  " (Chưa lưu được đáp án trắc nghiệm: DB chưa áp migration 20261228010000_assignments_quiz_answer_key.sql.)";
+
+/**
+ * Ghi đáp án trắc nghiệm bằng một lệnh update RIÊNG sau khi lưu đề — đường
+ * insert/update chính giữ nguyên, và DB chưa có cột thì chỉ mất đáp án (kèm
+ * lời nhắc), không làm hỏng việc lưu đề.
+ */
+async function writeQuizAnswerKey(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  match: { id: string } | { courseId: string; sessionNumber: number },
+  key: string | null
+): Promise<{ note: string; error?: string }> {
+  let query = supabase.from("assignments").update({ quiz_answer_key: key });
+  query =
+    "id" in match
+      ? query.eq("id", match.id)
+      : query
+          .eq("course_id", match.courseId)
+          .eq("session_number", match.sessionNumber);
+  const { error } = await query;
+  if (!error) return { note: "" };
+  if (isMissingQuizAnswerKeyColumn(error)) {
+    return { note: key ? QUIZ_KEY_COLUMN_MISSING_NOTE : "" };
+  }
+  return { note: "", error: `Không lưu được đáp án trắc nghiệm: ${error.message}` };
+}
+
 export async function createAssignment(
   _prev: ActionResult,
   formData: FormData
@@ -48,9 +91,13 @@ export async function createAssignment(
   const instructions = String(formData.get("instructions") ?? "").trim();
   const file = formData.get("spec_file");
   const attachmentFilesRaw = formData.getAll("attachment_files");
+  const quizKey = parseQuizAnswerKey(String(formData.get("quiz_answer_key") ?? ""));
 
   if (!courseId || !sessionNumber || !title) {
     return { error: "Vui lòng chọn khóa, số buổi và nhập tiêu đề." };
+  }
+  if (!quizKey.ok) {
+    return { error: quizKey.error };
   }
   if (!(file instanceof File) || file.size === 0) {
     return { error: "Chưa chọn file đề bài." };
@@ -175,8 +222,22 @@ export async function createAssignment(
     }
   }
 
+  let quizNote = "";
+  if (quizKey.key) {
+    const saved = await writeQuizAnswerKey(
+      supabase,
+      { courseId, sessionNumber },
+      quizKey.key
+    );
+    if (saved.error) {
+      revalidatePath("/teacher/assignments");
+      return { error: `Đã tạo đề nhưng ${saved.error.charAt(0).toLowerCase()}${saved.error.slice(1)}` };
+    }
+    quizNote = saved.note;
+  }
+
   revalidatePath("/teacher/assignments");
-  return { success: `Đã tạo đề cho buổi ${sessionNumber}.` };
+  return { success: `Đã tạo đề cho buổi ${sessionNumber}.${quizNote}` };
 }
 
 /** Chỉ đổi tiêu đề — không đụng file đề, số buổi, hay khóa học. */
@@ -216,9 +277,15 @@ export async function updateAssignment(
   const title = String(formData.get("title") ?? "").trim();
   const file = formData.get("spec_file");
   const removeFile = formData.get("remove_file") === "true";
+  // Field vắng trong form (dialog cũ) → giữ nguyên đáp án đang lưu.
+  const hasQuizKeyField = formData.has("quiz_answer_key");
+  const quizKey = parseQuizAnswerKey(String(formData.get("quiz_answer_key") ?? ""));
 
   if (!id || !title) {
     return { error: "Vui lòng nhập tiêu đề." };
+  }
+  if (hasQuizKeyField && !quizKey.ok) {
+    return { error: quizKey.error };
   }
 
   const supabase = await createClient();
@@ -310,8 +377,18 @@ export async function updateAssignment(
     await removeSpecFiles(supabase, [oldSpecPath]);
   }
 
+  let quizNote = "";
+  if (hasQuizKeyField && quizKey.ok) {
+    const saved = await writeQuizAnswerKey(supabase, { id }, quizKey.key);
+    if (saved.error) {
+      revalidatePath("/teacher/assignments");
+      return { error: saved.error };
+    }
+    quizNote = saved.note;
+  }
+
   revalidatePath("/teacher/assignments");
-  return { success: "Đã cập nhật đề bài thành công." };
+  return { success: `Đã cập nhật đề bài thành công.${quizNote}` };
 }
 
 /**
@@ -982,6 +1059,10 @@ export interface GradeResult {
   score: number | null;
   bullets: string[];
   quiz: QuizResult | null;
+  /** Chấm cả hai phần nhưng bài nộp KHÔNG có phần thực hành → `score` null (không phải 0). */
+  practice_missing?: boolean;
+  /** Chấm trắc nghiệm nhưng không tìm thấy bài làm trắc nghiệm → `quiz` null. */
+  quiz_missing?: boolean;
 }
 
 /**
@@ -1109,6 +1190,20 @@ export async function gradeFiles(input: {
     return { error: aiConfig.error };
   }
 
+  const mode: GradingMode = input.mode ?? "practice";
+  // Đáp án trắc nghiệm đọc RIÊNG: DB chưa áp migration thì lỗi cột → bỏ qua,
+  // AI tự giải từ đề như trước (không chặn việc chấm).
+  let quizAnswerKey: string | null = null;
+  if (mode !== "practice") {
+    const { data: keyRow } = await supabase
+      .from("assignments")
+      .select("quiz_answer_key")
+      .eq("id", input.assignmentId)
+      .maybeSingle();
+    const parsedKey = parseQuizAnswerKey(keyRow?.quiz_answer_key ?? "");
+    quizAnswerKey = parsedKey.ok ? parsedKey.key : null;
+  }
+
   try {
     const grade = await callAiService<GradeResult>("/grade-submission", {
       api_key: aiConfig.api_key,
@@ -1124,8 +1219,9 @@ export async function gradeFiles(input: {
         (assignment.courses as unknown as { name: string } | null)?.name ?? "",
       assignment_title: assignment.title,
       instructions: cleanInstructionsForDisplay(assignment.instructions),
-      mode: input.mode ?? "practice",
+      mode,
       target_task: input.targetTask?.trim() || null,
+      quiz_answer_key: quizAnswerKey,
     });
     return { grade };
   } catch (err) {

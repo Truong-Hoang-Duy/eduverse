@@ -1820,12 +1820,14 @@ def build_grading_prompt(
     instructions: str | None,
     mode: str = "practice",
     target_task: str | None = None,
+    quiz_answer_key: str | None = None,
 ) -> str:
     """Chấm bài tập. `mode` = practice | quiz | both.
 
-    Buổi 5/9 (lâu lâu 14) có cả lý thuyết trắc nghiệm lẫn thực hành. Đáp án
-    trắc nghiệm IN SẴN TRONG ĐỀ BÀI nên không cần bảng đáp án riêng — nhưng phải
-    nói rõ cho model biết, nếu không nó sẽ tự nghĩ ra đáp án.
+    Buổi 5/9 (lâu lâu 14) có cả lý thuyết trắc nghiệm lẫn thực hành. File đề
+    Checkpoint KHÔNG in đáp án (đã soát 2026-12-28) → ưu tiên `quiz_answer_key`
+    GV lưu ở đề; không có thì model TỰ GIẢI từng câu từ nội dung đề (user chốt
+    2026-12-28: không gắn nhãn cảnh báo). Cấm duy nhất là bịa BÀI LÀM của em.
     """
     grade_quiz = mode in ("quiz", "both")
     grade_practice = mode in ("practice", "both")
@@ -1843,16 +1845,36 @@ def build_grading_prompt(
         parts.append(f"Hướng dẫn chấm của giáo viên (ưu tiên tuân theo): {instructions}")
 
     if grade_quiz:
+        clean_key = (quiz_answer_key or "").strip()
+        if clean_key:
+            parts.append(
+                "PHẦN TRẮC NGHIỆM — ĐÁP ÁN CHUẨN DO GIÁO VIÊN CUNG CẤP (số câu + "
+                f"đáp án đúng): {clean_key}. Dùng CHÍNH bảng này để chấm, kể cả khi "
+                "em nghĩ đáp án khác hợp lý hơn — bảng của giáo viên là chuẩn duy nhất. "
+                "Câu nào không có trong bảng thì tự giải từ nội dung câu hỏi trong đề."
+            )
+        else:
+            parts.append(
+                "PHẦN TRẮC NGHIỆM — đề bài KHÔNG kèm bảng đáp án. Nếu đề có ghi/đánh "
+                "dấu đáp án thì dùng đáp án đó; nếu không, hãy TỰ GIẢI từng câu trắc "
+                "nghiệm trong phần TRẮC NGHIỆM của đề (đọc kỹ câu hỏi, các phương án "
+                "A/B/C/D và mọi đoạn code minh họa, chạy nhẩm code nếu có) để xác định "
+                "đáp án đúng nhất theo kiến thức chuẩn của khóa học, rồi chấm theo đáp "
+                "án đó. Ghi thẳng đáp án vào `dap_an_dung`, không kèm lời rào đón."
+            )
         parts.append(
-            "PHẦN TRẮC NGHIỆM — **ĐÁP ÁN ĐÚNG ĐÃ IN SẴN TRONG ĐỀ BÀI**. Hãy tìm "
-            "bảng đáp án đó trong đề và dùng CHÍNH NÓ để chấm. TUYỆT ĐỐI KHÔNG tự "
-            "suy ra đáp án theo hiểu biết của mình: đề của giáo viên là chuẩn duy nhất."
+            "Đề thường chia hai phần có tiêu đề in hoa TRẮC NGHIỆM (các 'CÂU HỎI 1', "
+            "'CÂU HỎI 2'...) và THỰC HÀNH. Số câu trắc nghiệm = số 'CÂU HỎI' trong "
+            "phần TRẮC NGHIỆM; không lẫn với các ý/câu đánh số trong phần THỰC HÀNH."
         )
         parts.append(
-            "Bài làm trắc nghiệm của em có thể nằm ở BẤT KỲ file đính kèm nào: một "
-            "file Word/text ghi đáp án, một ẢNH CHỤP bài làm trên giấy, hoặc một "
-            "file nằm lẫn trong thư mục code của phần thực hành. Hãy tìm khắp các "
-            "file trước khi kết luận."
+            "Bài làm trắc nghiệm của em có thể nằm ở BẤT KỲ file đính kèm nào — "
+            "thường nhất là NGAY TRONG FILE CODE: comment Python (# Câu 1: B), ô "
+            "markdown hoặc chuỗi print trong notebook .ipynb, docstring; cũng có thể "
+            "là một file Word/text ghi đáp án, một ẢNH CHỤP bài làm trên giấy, hoặc "
+            "một file nằm lẫn trong thư mục code của phần thực hành. Hãy tìm khắp các "
+            "file trước khi kết luận. Chấp nhận mọi cách ghi: '1B', '1. B', 'Câu 1: "
+            "b', '1 - B', hoặc dãy 'B A C D...' theo thứ tự câu."
         )
         parts.append(
             "Với MỖI câu: số thứ tự câu, em chọn đáp án nào, đúng hay sai, đáp án "
@@ -1862,8 +1884,9 @@ def build_grading_prompt(
         )
         parts.append(
             "🔴 Nếu KHÔNG tìm thấy bài làm trắc nghiệm của em trong các file đính "
-            "kèm, hãy trả `tong_so: 0` và `cau_hoi: []`. TUYỆT ĐỐI KHÔNG bịa ra câu "
-            "hỏi hay đáp án — chấm sai còn tệ hơn không chấm."
+            "kèm, hãy trả `quiz_found: false`, `tong_so: 0` và `cau_hoi: []`. "
+            "TUYỆT ĐỐI KHÔNG bịa ra lựa chọn của em (`em_chon`) — chấm sai còn tệ "
+            "hơn không chấm."
         )
 
     if grade_practice:
@@ -1912,6 +1935,11 @@ def build_grading_prompt(
                 "Điểm thực hành CHỈ tính phần thực hành — KHÔNG cộng/trừ theo số câu "
                 "trắc nghiệm đúng. Hai phần được chấm và hiển thị tách bạch."
             )
+            parts.append(
+                "Nếu các file nộp CHỈ có đáp án trắc nghiệm mà hoàn toàn không có bài "
+                "làm phần THỰC HÀNH (không có code/notebook giải đề thực hành), trả "
+                "`practice_found: false` — KHÔNG chấm 0 điểm thay cho phần em không nộp."
+            )
 
     # Luôn đòi đủ 3 khóa: model hay bỏ trống khóa không dùng rồi làm hỏng JSON.
     # Khóa thừa sẽ bị chính route xóa theo `mode` (xem `_keep_requested_parts`).
@@ -1920,7 +1948,9 @@ def build_grading_prompt(
         '"bullets": ["<ý nhận xét thực hành>", ...], '
         '"quiz": {"tong_so": <số câu trắc nghiệm>, "so_dung": <số câu đúng>, '
         '"cau_hoi": [{"cau": <số>, "dung": <true|false>, "em_chon": "<A/B/C/D>", '
-        '"dap_an_dung": "<A/B/C/D>", "giai_thich": "<1 câu, chỉ khi sai>"}]}}'
+        '"dap_an_dung": "<A/B/C/D>", "giai_thich": "<1 câu, chỉ khi sai>"}]}, '
+        '"practice_found": <true nếu file nộp có bài làm phần thực hành>, '
+        '"quiz_found": <true nếu file nộp có bài làm trắc nghiệm>}'
     )
     if not grade_quiz:
         parts.append('Bài này KHÔNG có trắc nghiệm: trả "quiz": {"tong_so": 0, "so_dung": 0, "cau_hoi": []}.')

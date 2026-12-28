@@ -20,7 +20,12 @@ import {
   type GradingMode,
   type QuizResult,
 } from "@/lib/actions/grading";
-import { toGradeCopyText } from "@/lib/grading-copy-text";
+import { defaultGradingParts } from "@/lib/assignment-utils";
+import {
+  MISSING_PRACTICE_TEXT,
+  MISSING_QUIZ_TEXT,
+  toGradeCopyText,
+} from "@/lib/grading-copy-text";
 import { LMS_TASK_SCOPE_OPTIONS } from "@/lib/lms-homework-bridge";
 import {
   attachmentFromZipEntry,
@@ -113,6 +118,17 @@ export function GradingTool({
   const courseAssignments = assignments.filter((a) => a.courseId === courseId);
   const selectedAssignment = assignments.find((a) => a.id === assignmentId);
   const warning = budgetWarning(picker.items, GRADING_BUDGET);
+
+  function handleAssignmentChange(id: string) {
+    setAssignmentId(id);
+    const parts = defaultGradingParts(
+      assignments.find((a) => a.id === id)?.title
+    );
+    setGradePractice(parts.gradePractice);
+    setGradeQuiz(parts.gradeQuiz);
+    setTargetTask("all");
+    setGrade(null);
+  }
 
   function handleCourseChange(id: string) {
     setCourseId(id);
@@ -215,7 +231,7 @@ export function GradingTool({
           </div>
           <Select
             value={assignmentId}
-            onValueChange={setAssignmentId}
+            onValueChange={handleAssignmentChange}
             disabled={!courseId}
           >
             <SelectTrigger className="w-full">
@@ -278,7 +294,7 @@ export function GradingTool({
           {mode === null
             ? "Hãy tick ít nhất một phần để chấm."
             : gradeQuiz
-              ? "Đáp án trắc nghiệm lấy từ chính file đề bài, không cần nhập thêm. Bài làm của em nằm ở file nào cũng được (Word, ảnh chụp giấy, hoặc lẫn trong thư mục code)."
+              ? "Đáp án trắc nghiệm lấy từ ô “Đáp án trắc nghiệm” của đề (chưa nhập thì AI tự giải từ đề). Bài làm của em nằm ở đâu cũng được: comment trong file code, Word/text, hoặc ảnh chụp giấy. Phần em không nộp sẽ để trống, không chấm 0."
               : targetTask !== "all"
                 ? `Chỉ chấm riêng Câu / Bài ${targetTask} trên thang 100 (dùng khi LMS tách đề thành nhiều bài nộp riêng).`
                 : "Chấm code như bình thường — dùng cho hầu hết các buổi."}
@@ -357,6 +373,16 @@ export function GradingTool({
           </div>
 
           {grade.quiz && <QuizReport quiz={grade.quiz} />}
+          {grade.quiz_missing && !grade.quiz?.cau_hoi.length && (
+            <p className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+              ⚠️ {MISSING_QUIZ_TEXT}
+            </p>
+          )}
+          {grade.practice_missing && (
+            <p className="rounded-md bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+              ⚠️ {MISSING_PRACTICE_TEXT}
+            </p>
+          )}
 
           {grade.bullets.length > 0 && (
             <section className="space-y-1">

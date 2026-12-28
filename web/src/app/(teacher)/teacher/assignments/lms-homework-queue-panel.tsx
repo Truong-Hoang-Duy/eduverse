@@ -29,6 +29,7 @@ import {
   type GradeInputFile,
   type GradingMode,
 } from "@/lib/actions/grading";
+import { isCheckpointAssignment } from "@/lib/assignment-utils";
 import { looksEncrypted, unsupportedSubmissionReason } from "@/lib/file-check";
 import {
   cleanSubmissionAttachmentName,
@@ -262,15 +263,6 @@ export function LmsHomeworkQueuePanel({
         const siblingTaskTitles = batch.items
           .filter((other) => other.sessionNumber === item.sessionNumber)
           .map((other) => other.taskTitle);
-        const inferredTargetTask =
-          typeof item.targetTask === "string"
-            ? item.targetTask.trim()
-            : inferLmsTargetTask({
-                taskTitle: item.taskTitle,
-                totalTasks: item.totalTasks,
-                siblingTaskTitles,
-              });
-
         const matched = matchLmsHomeworkAssignment({
           classCode: item.classCode || batch.classCode,
           courseShortName: item.courseShortName || batch.courseShortName,
@@ -279,6 +271,22 @@ export function LmsHomeworkQueuePanel({
           courses,
           assignments,
         });
+        // Checkpoint: thực hành chỉ có 1 đề bài → luôn "Cả đề", kể cả khi ô LMS
+        // hiện "(2/2)" (trắc nghiệm + thực hành), tránh chọn nhầm "Câu 2".
+        const isCheckpointRow = isCheckpointAssignment(
+          assignments.find((a) => a.id === matched.assignmentId)?.title ??
+            item.taskTitle ??
+            item.rawTitle
+        );
+        const inferredTargetTask = isCheckpointRow
+          ? ""
+          : typeof item.targetTask === "string"
+            ? item.targetTask.trim()
+            : inferLmsTargetTask({
+                taskTitle: item.taskTitle,
+                totalTasks: item.totalTasks,
+                siblingTaskTitles,
+              });
 
         const hasFiles = files.length > 0;
         const attachmentNames =
@@ -335,10 +343,18 @@ export function LmsHomeworkQueuePanel({
       // Giữ nguyên gói bài tạm trong bộ nhớ phiên (chrome.storage.session) của Extension
       // để chống mất file khi tab chuyển URL hoặc người dùng bấm F5; chỉ xóa khi bấm Đẩy sang LMS hoặc Xóa tạm.
 
-      const restoredMode =
+      // Lô mới: đề Checkpoint → chấm cả trắc nghiệm + thực hành; homework → thực hành.
+      const batchHasCheckpoint = nextRows.some((r) =>
+        isCheckpointAssignment(
+          assignments.find((a) => a.id === r.assignmentId)?.title ?? r.taskTitle
+        )
+      );
+      const restoredMode: GradingMode =
         existingDraft && existingDraft.batchId === batch.batchId
           ? existingDraft.mode
-          : "practice";
+          : batchHasCheckpoint
+            ? "both"
+            : "practice";
       setGradeQuiz(restoredMode === "quiz" || restoredMode === "both");
       setGradePractice(restoredMode === "practice" || restoredMode === "both");
       setBatchId(batch.batchId);

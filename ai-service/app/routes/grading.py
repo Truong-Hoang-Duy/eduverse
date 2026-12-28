@@ -59,8 +59,12 @@ GRADING_SCHEMA = {
             },
             "required": ["tong_so", "so_dung", "cau_hoi"],
         },
+        # Bài nộp CÓ phần đó không — để phân biệt "em làm sai hết" với "em không
+        # nộp phần này" (chấm cả hai phần ở buổi Checkpoint).
+        "practice_found": {"type": "boolean"},
+        "quiz_found": {"type": "boolean"},
     },
-    "required": ["score", "bullets", "quiz"],
+    "required": ["score", "bullets", "quiz", "practice_found", "quiz_found"],
 }
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
@@ -157,13 +161,32 @@ def _keep_requested_parts(data: dict, mode: str) -> dict:
     chứ không phải do model đoán. Chấm "chỉ thực hành" mà lòi ra bảng trắc
     nghiệm bịa là sai nghiêm trọng — em sẽ tin đó là điểm thật.
     """
+    practice_found = data.pop("practice_found", True) is not False
+    quiz_found = data.pop("quiz_found", True) is not False
+
     if mode not in ("quiz", "both"):
         data["quiz"] = None
     if mode not in ("practice", "both"):
         data["score"] = None
         data["bullets"] = []
 
+    # Chấm CẢ HAI mà thiếu hẳn phần thực hành → để trống, KHÔNG cho 0: LMS sẽ bỏ
+    # trống ô Practice score thay vì điền 0/5 cho em chỉ nộp trắc nghiệm. Chấm
+    # MỖI thực hành (homework) thì giữ 0 điểm + lời nhắc nộp lại như cũ.
+    if mode == "both" and not practice_found:
+        data["score"] = None
+        data["bullets"] = []
+        data["practice_missing"] = True
+
     quiz = data.get("quiz")
+    if mode in ("quiz", "both") and (
+        not quiz_found or not quiz or not (quiz.get("cau_hoi") or [])
+    ):
+        data["quiz_missing"] = True
+        if mode == "both":
+            # Cùng lý do với phần thực hành: không nộp ≠ sai hết.
+            data["quiz"] = None
+            quiz = None
     if quiz:
         # Model đếm `so_dung` không phải lúc nào cũng khớp danh sách câu — lấy
         # danh sách làm chuẩn, đó mới là thứ GV và học viên đọc.
@@ -190,6 +213,7 @@ def grade_submission(body: GradeSubmissionRequest) -> GradeSubmissionResponse:
         instructions=body.instructions,
         mode=body.mode,
         target_task=body.target_task,
+        quiz_answer_key=body.quiz_answer_key,
     )
     data = generate_json(
         prompt,

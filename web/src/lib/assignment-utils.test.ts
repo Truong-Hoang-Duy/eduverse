@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   cleanInstructionsForDisplay,
+  defaultGradingParts,
   encodeInstructionsWithAttachments,
   extractAttachmentPaths,
   formatTitleFromFileName,
@@ -190,5 +191,25 @@ describe("isCheckpointAssignment", () => {
     expect(isCheckpointAssignment("   ")).toBe(false);
     expect(isCheckpointAssignment(null)).toBe(false);
     expect(isCheckpointAssignment(undefined)).toBe(false);
+  });
+});
+
+describe("defaultGradingParts", () => {
+  it("should grade both quiz and practice for checkpoint specs", () => {
+    // Soát 2026-12-28: cả 6 đề Checkpoint đều có TRẮC NGHIỆM + THỰC HÀNH.
+    for (const title of [
+      "[CSI - Checkpoints] Buổi 9 Đề bài",
+      "[PTB - Checkpoint] Kiểm tra định kì 1",
+    ]) {
+      expect(defaultGradingParts(title)).toEqual({ gradePractice: true, gradeQuiz: true });
+    }
+  });
+
+  it("should grade practice only for homework specs", () => {
+    expect(defaultGradingParts("[PTB - Homework] Buổi 01")).toEqual({
+      gradePractice: true,
+      gradeQuiz: false,
+    });
+    expect(defaultGradingParts(undefined)).toEqual({ gradePractice: true, gradeQuiz: false });
   });
 });

@@ -27,6 +27,7 @@ import { createAssignment } from "@/lib/actions/grading";
 import {
   formatTitleFromFileName,
   getNextSessionNumber,
+  isCheckpointAssignment,
 } from "@/lib/assignment-utils";
 import { checkFileReadable } from "@/lib/file-check";
 import type { ActionResult } from "@/lib/types";
@@ -379,6 +380,21 @@ export function AssignmentForm({
                 required
               />
             </div>
+
+            {isCheckpointAssignment(title) && (
+              <div className="space-y-1.5">
+                <Label htmlFor="quiz_answer_key">Đáp án trắc nghiệm (tùy chọn)</Label>
+                <Input
+                  id="quiz_answer_key"
+                  name="quiz_answer_key"
+                  placeholder="VD: 1B 2A 3C 4D 5A 6B 7A 8B 9C 10D"
+                  autoComplete="off"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Chỉ giáo viên thấy — không hiện trên link đề công khai. Bỏ trống thì AI tự giải từ đề khi chấm.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="instructions">Hướng dẫn chấm (tùy chọn)</Label>

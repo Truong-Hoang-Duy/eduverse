@@ -54,6 +54,15 @@ export default async function AssignmentsPage() {
   const courses = sortCoursesByRoadmap((coursesData ?? []) as CourseChoice[]);
   const assignments = (assignmentsData ?? []) as AssignmentRow[];
 
+  // Đáp án trắc nghiệm đọc RIÊNG: DB chưa áp migration 20261228010000 thì lỗi
+  // cột → bỏ qua, trang vẫn chạy (ô đáp án hiện trống).
+  const { data: quizKeyRows } = await supabase
+    .from("assignments")
+    .select("id, quiz_answer_key");
+  const quizKeyById = new Map(
+    (quizKeyRows ?? []).map((r) => [r.id, r.quiz_answer_key])
+  );
+
   const savedAssignments: SavedAssignment[] = assignments.map((a) => {
     const attPaths = extractAttachmentPaths(a.instructions, null);
     return {
@@ -67,6 +76,7 @@ export default async function AssignmentsPage() {
         : undefined,
       attachmentCount: attPaths.length,
       attachmentNames: attPaths.map(getDisplayFileName),
+      quizAnswerKey: quizKeyById.get(a.id) ?? null,
     };
   });
 

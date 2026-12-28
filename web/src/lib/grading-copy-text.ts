@@ -12,6 +12,12 @@ const HEADINGS = {
   practice: "THỰC HÀNH",
 } as const;
 
+/** Phần GV có chọn chấm nhưng em không nộp — nói rõ, đừng im lặng bỏ khối. */
+export const MISSING_PRACTICE_TEXT =
+  "Thầy chưa thấy bài làm phần thực hành trong file em nộp.";
+export const MISSING_QUIZ_TEXT =
+  "Thầy chưa thấy bài làm trắc nghiệm trong file em nộp.";
+
 /** "1, 2, 3" — dãy số câu, để em soát nhanh. */
 function numberList(numbers: number[]): string {
   return numbers.join(", ");
@@ -77,11 +83,15 @@ export function toGradeCopyText(
     // Đúng hết thì nói thẳng, đừng để em phải tự suy ra từ việc thiếu mục.
     if (wrong.length === 0) lines.push("Em làm đúng tất cả các câu.");
     blocks.push(lines.join("\n"));
+  } else if (grade.quiz_missing) {
+    blocks.push([HEADINGS.quiz, MISSING_QUIZ_TEXT].join("\n"));
   }
 
   const bullets = grade.bullets.filter((b) => b.trim());
   if (bullets.length > 0) {
     blocks.push([HEADINGS.practice, ...bullets.map((b) => `- ${b}`)].join("\n"));
+  } else if (grade.practice_missing) {
+    blocks.push([HEADINGS.practice, MISSING_PRACTICE_TEXT].join("\n"));
   }
 
   return blocks.join("\n\n");
