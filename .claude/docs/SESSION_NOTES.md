@@ -3,6 +3,13 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Điền Demo Score Sang LMS + Thang Demo Theo Khóa (2026-12-28, bởi: Claude — nhánh `fix/lms-demo-score-fill`)
+- **Sự cố:** extension không điền ô Demo Score (user tưởng do dấu phẩy — KHÔNG phải: dấu phẩy chỉ là hiển thị `type=number` theo locale vi). Kiểm tra trên LMS thật (BH-CSA06 buổi 14, chỉ đọc): `closest("div").parentElement` chỉ tới lớp bọc MUI → nhãn rỗng → bỏ qua cả 5 ô. Sửa `findDemoRowForInput`.
+- **Thang theo khóa:** đọc `courseProcess.finalSession.demoScore` của 28 khóa trên LMS → `web/src/lib/demo-rubrics.ts`; card, chia đều điểm, copy text, ai-service (`demo_rubric`) dùng thang khóa. Xem DECISIONS.md.
+- **Chưa nghiệm thu:** điền thật trên LMS sau khi Reload extension (chưa thử bấm "Điền từ CodeLuma"); ô "Điểm Hackathon" của CSB/PTB chưa thấy DOM thật (chưa có phiếu buổi 14 đang mở của lớp Hackathon).
+- **Kiểm thử:** web 738/738, ai-service 192/192, lint + typecheck sạch.
+
+---
 ## 📝 Bỏ Giới Hạn 50MB Tệp Đính Kèm (2026-12-28, bởi: Claude — nhánh `fix/unlimited-attachment-size`)
 - **Yêu cầu user:** "không giới hạn, cho upload thoải mái". Bỏ `ATTACHMENT_MAX_BYTES` (client `FileDropZone` `maxBytes` thành tùy chọn + server `prepareAttachmentUploads`); hint đổi "không giới hạn dung lượng"; lỗi 413 từ Storage → hướng dẫn nâng limit ở Supabase Dashboard hoặc nén .zip. Xem DECISIONS.md.
 - **Còn phải làm (user, ngoài code):** Supabase Dashboard → Storage → Settings → "Upload file size limit" — gói Free kẹt 50MB, cần Pro để nâng; chưa nâng thì file > 50MB vẫn lỗi lúc upload.

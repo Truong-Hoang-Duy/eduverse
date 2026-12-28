@@ -616,3 +616,89 @@ def test_teacher_clarifications_and_dnl_level_normalization(monkeypatch) -> None
 
 
 
+
+
+def test_should_score_demo_with_the_course_rubric(monkeypatch) -> None:
+    from app.routes import reviews as reviews_route
+    from app.schemas import DemoRubricInput
+
+    csa = DemoRubricInput(
+        area_name="Demo2024 | CSA",
+        max_scores={
+            "computational_thinking": 2,
+            "creative_thinking": 0.5,
+            "communication": 1,
+            "problem_solving": 0.75,
+            "computer_skills": 0.75,
+        },
+    )
+    captured: dict[str, str] = {}
+
+    def fake_review_json(prompt: str, *args: object, **kwargs: object) -> dict[str, object]:
+        captured["prompt"] = prompt
+        return {
+            "comment": "Tổng kết tốt.",
+            "demo_score": {
+                "knowledge_score": 4.0,
+                "computational_thinking": 1.6,
+                "creative_thinking": 0.4,
+                "communication": 0.8,
+                "problem_solving": 1.0,  # over CSA's 0.75
+                "computer_skills": 0.4,
+                "demo_total": 4.2,
+                "total": 8.2,
+            },
+            "dnl_evaluations": {},
+            "mindx_letter": {"learned_from_mindx": "", "suggestions_from_mindx": "", "future_direction": ""},
+        }
+
+    monkeypatch.setattr(reviews_route, "generate_json", fake_review_json)
+    resp = reviews_route.generate_final_presentation_review(
+        FinalPresentationReviewRequest(
+            student_name="Lê Minh E",
+            class_code="CSA06",
+            course_name="Computer Science Advance",
+            demo_rubric=csa,
+        )
+    )
+
+    assert "Demo2024 | CSA" in captured["prompt"]
+    assert "problem_solving (Giải quyết vấn đề): tối đa 0.75 điểm" in captured["prompt"]
+    assert "computer_skills (Kỹ năng sử dụng máy tính): tối đa 0.75 điểm" in captured["prompt"]
+    assert resp.demo_score.problem_solving == 0.75
+    assert resp.demo_score.demo_total == 3.95
+    assert resp.demo_score.total == 7.95
+
+
+def test_should_keep_csi_rubric_when_course_rubric_is_missing(monkeypatch) -> None:
+    from app.routes import reviews as reviews_route
+
+    captured: dict[str, str] = {}
+
+    def fake_review_json(prompt: str, *args: object, **kwargs: object) -> dict[str, object]:
+        captured["prompt"] = prompt
+        return {
+            "comment": "Tổng kết.",
+            "demo_score": {
+                "knowledge_score": 2.0,
+                "computational_thinking": 0.5,
+                "creative_thinking": 0.1,
+                "communication": 0.2,
+                "problem_solving": 0.2,
+                "computer_skills": 0.9,  # over CSI's 0.5
+                "demo_total": 1.9,
+                "total": 3.9,
+            },
+            "dnl_evaluations": {},
+            "mindx_letter": {"learned_from_mindx": "", "suggestions_from_mindx": "", "future_direction": ""},
+        }
+
+    monkeypatch.setattr(reviews_route, "generate_json", fake_review_json)
+    resp = reviews_route.generate_final_presentation_review(
+        FinalPresentationReviewRequest(student_name="A", class_code="X", course_name="")
+    )
+    assert "computer_skills (Kỹ năng sử dụng máy tính): tối đa 0.5 điểm" in captured["prompt"]
+    # Under the 6.0 floor → knowledge 3.0 + demo 3.0 split by CSI proportions.
+    assert resp.demo_score.total == 6.0
+    assert resp.demo_score.computational_thinking == 1.2
+    assert resp.demo_score.computer_skills == 0.3

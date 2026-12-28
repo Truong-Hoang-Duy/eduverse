@@ -192,6 +192,46 @@ class DemoScoreBreakdown(BaseModel):
 
 
 
+DemoCriterionKey = Literal[
+    "computational_thinking",
+    "creative_thinking",
+    "communication",
+    "problem_solving",
+    "computer_skills",
+]
+
+# CSI rubric — the app's historic default when the course is unknown.
+DEFAULT_DEMO_MAX_SCORES: dict[str, float] = {
+    "computational_thinking": 2.0,
+    "creative_thinking": 0.5,
+    "communication": 1.0,
+    "problem_solving": 1.0,
+    "computer_skills": 0.5,
+}
+
+
+class DemoRubricInput(BaseModel):
+    """Per-course demo rubric as configured on MindX LMS (web: demo-rubrics.ts).
+
+    Every course's 5 criteria add up to 5 points; only the per-criterion maxima
+    differ. `hackathon` courses (CSB, PTB) have a single 5-point box on LMS —
+    the 5 criteria are still scored internally and their sum fills that box.
+    """
+
+    area_name: str = Field(default="Demo2024 | CSI", max_length=80)
+    kind: Literal["criteria", "hackathon"] = "criteria"
+    max_scores: dict[DemoCriterionKey, float] = Field(
+        default_factory=lambda: dict(DEFAULT_DEMO_MAX_SCORES)
+    )
+
+    def resolved_max_scores(self) -> dict[str, float]:
+        merged = dict(DEFAULT_DEMO_MAX_SCORES)
+        for key, value in self.max_scores.items():
+            if 0 < value <= 5:
+                merged[key] = float(value)
+        return merged
+
+
 class FinalPresentationReviewRequest(AiRequest):
     student_name: str
     class_code: str = ""
@@ -216,6 +256,7 @@ class FinalPresentationReviewRequest(AiRequest):
     session_content: str | None = None
     session_context: str | None = None
     teacher_clarifications: list[str] = Field(default_factory=list, max_length=25)
+    demo_rubric: DemoRubricInput | None = None
 
 
 class MindxLetterEvaluation(BaseModel):

@@ -82,6 +82,9 @@ không trừ như vắng thường (score 4-5).
 - AI CHỈ đổi `question` + `status_reason`. Câu nào được hỏi, đáp án, mức điểm vẫn do luật trong `web/src/lib/review-clarifications.ts`; `formatClarificationsForAi` dùng câu GỐC nên bản viết lại không ảnh hưởng đáp án gửi sang `/generate-final-presentation-review`.
 - Route tự lùi về câu mặc định cho id bị thiếu/rỗng/quá dài (question > 300, reason > 400 ký tự), thêm '?' nếu thiếu. Web: cache theo chữ ký bộ câu (mở lại popup không gọi lại); lỗi → giữ câu mặc định, popup vẫn dùng được trong lúc chờ.
 
+### `demo_rubric` trong `/generate-final-presentation-review` (thêm 2026-12-28)
+`{area_name, kind: "criteria"|"hackathon", max_scores: {5 khóa tiêu chí}}` — thang Demo của khóa theo LMS (web tự dựng từ `demo-rubrics.ts`). Prompt in điểm tối đa từng tiêu chí theo thang này; route cắt từng tiêu chí về đúng mức tối đa, tổng < 6.0 thì nâng lên kiến thức 3.0 + demo 3.0 chia theo tỷ lệ thang. Thiếu field → thang CSI.
+
 ### POST /generate-student-summary — nhận xét TỔNG HỢP 1 học viên
 Input: `{student_name, class_code, course_name, total_sessions?: int, parent_friendly?: bool, reviews: [{session_number, session_title, strengths[], improvements[], comment?, is_absent?, is_makeup_done?}]}`
 — toàn bộ nhận xét & điểm danh các buổi đã ghi nhận của em đó trong lớp (kèm `total_sessions` để AI tự chọn cụm từ chỉ thời gian sắp tới khớp tiến độ lớp: `"Trong những buổi học còn lại,"` khi đang học giữa khóa vs `"Trong thời gian tới,"` khi đã hết khóa, cấm dùng cụm `"ở chặng học tới"`). Khi `parent_friendly=true`, áp `PARENT_FRIENDLY_SUMMARY_RULE` chuyển toàn bộ chi tiết chuyên môn/thuật toán/cú pháp code sang ngôn ngữ đời thường phản ánh tình hình học tập thực tế để phụ huynh không chuyên công nghệ dễ nắm bắt.
