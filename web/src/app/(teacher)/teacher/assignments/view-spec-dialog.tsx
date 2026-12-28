@@ -10,7 +10,7 @@ import {
   Paperclip,
   Plus,
 } from "lucide-react";
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +40,14 @@ import {
   SPEC_BUCKET,
 } from "@/lib/spec-storage";
 import { createClient } from "@/lib/supabase/client";
+import {
+  formatEta,
+  formatTransferRate,
+  resumableUploadEndpoint,
+  tusUpload,
+  TusUploadAbortedError,
+  TusUploadError,
+} from "@/lib/tus-upload";
 import { cn } from "@/lib/utils";
 
 import {
@@ -89,6 +97,7 @@ export function ViewSpecDialog({
   const [addPending, startAdd] = useTransition();
   const [addMsg, setAddMsg] = useState("");
   const [addProgress, setAddProgress] = useState<UploadProgress | null>(null);
+  const addAbortRef = useRef<AbortController | null>(null);
 
   // Thay file đề chính
   const [showReplaceMainForm, setShowReplaceMainForm] = useState(false);
@@ -111,7 +120,12 @@ export function ViewSpecDialog({
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
-    if (!next) return;
+    if (!next) {
+      // Closing the dialog stops an upload in progress; TUS only creates the
+      // object once the last chunk lands, so nothing half-written is left.
+      addAbortRef.current?.abort();
+      return;
+    }
     setActiveTab("main");
     setSelectedAttachmentIdx(0);
     setSpec(null);
@@ -157,26 +171,80 @@ export function ViewSpecDialog({
         }
 
         const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session) {
+          setAddMsg("Phiên đăng nhập hết hạn — hãy tải lại trang rồi thử lại.");
+          return;
+        }
+
+        // Upload in 6MB chunks (TUS) for byte-level progress, per-chunk retry
+        // and an immediate error when a file is over the project's limit.
+        const controller = new AbortController();
+        addAbortRef.current = controller;
+        const bytesTotal = picked.reduce((sum, f) => sum + f.size, 0);
+        const startedAt = Date.now();
+        let bytesBefore = 0;
+        let lastPaint = 0;
+
         for (let i = 0; i < prep.slots.length; i++) {
           const slot = prep.slots[i];
           const file = picked[i];
-          setAddProgress({
-            current: i,
-            total: prep.slots.length,
-            label: `Đang tải ${file.name}...`,
-          });
-          const { error: uploadErr } = await supabase.storage
-            .from(SPEC_BUCKET)
-            .upload(slot.path, file, {
-              contentType: file.type || "application/octet-stream",
-              upsert: false,
+          const paint = (sentInFile: number, force = false) => {
+            const now = Date.now();
+            if (!force && now - lastPaint < 250) return;
+            lastPaint = now;
+            const sent = bytesBefore + sentInFile;
+            const elapsed = (now - startedAt) / 1000;
+            const rate = elapsed > 1 ? sent / elapsed : 0;
+            const detail =
+              rate > 0
+                ? `${formatTransferRate(rate)} · còn ${formatEta((bytesTotal - sent) / rate)}`
+                : "Đang kết nối…";
+            setAddProgress({
+              current: i,
+              total: prep.slots!.length,
+              label: `Đang tải ${file.name}...`,
+              bytesSent: sent,
+              bytesTotal,
+              detail,
             });
-          if (uploadErr) {
+          };
+          paint(0, true);
+          try {
+            await tusUpload({
+              endpoint: resumableUploadEndpoint(process.env.NEXT_PUBLIC_SUPABASE_URL!),
+              // getSession() refreshes an expiring JWT, so a long upload
+              // keeps a valid token on every chunk.
+              accessToken: async () =>
+                (await supabase.auth.getSession()).data.session?.access_token ??
+                session.access_token,
+              apiKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+              bucket: SPEC_BUCKET,
+              objectName: slot.path,
+              file,
+              contentType: file.type || "application/octet-stream",
+              signal: controller.signal,
+              onProgress: (sent) => paint(sent),
+            });
+          } catch (uploadErr) {
             await discardAttachmentUploads(assignmentId, uploaded);
-            setAddMsg(describeAttachmentUploadError(file.name, uploadErr.message));
+            if (uploadErr instanceof TusUploadAbortedError) {
+              setAddMsg("Đã dừng tải lên — chưa có tệp nào được thêm vào đề.");
+              return;
+            }
+            const message =
+              uploadErr instanceof TusUploadError
+                ? uploadErr.message
+                : uploadErr instanceof Error
+                  ? uploadErr.message
+                  : String(uploadErr);
+            setAddMsg(describeAttachmentUploadError(file.name, message));
             return;
           }
           uploaded.push(slot.path);
+          bytesBefore += file.size;
         }
 
         setAddProgress({
@@ -206,6 +274,7 @@ export function ViewSpecDialog({
         }
         setAddMsg("Không tải lên được — kiểm tra kết nối mạng rồi thử lại.");
       } finally {
+        addAbortRef.current = null;
         setAddProgress(null);
       }
     });
@@ -500,6 +569,7 @@ export function ViewSpecDialog({
                     progress={addProgress}
                     error={addMsg}
                     onSubmit={handleAddFiles}
+                    onAbort={() => addAbortRef.current?.abort()}
                     onCancel={() => {
                       setShowAddForm(false);
                       setAddMsg("");
