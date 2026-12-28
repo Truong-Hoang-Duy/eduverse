@@ -30,7 +30,12 @@ import {
   type GradingMode,
 } from "@/lib/actions/grading";
 import { isCheckpointAssignment } from "@/lib/assignment-utils";
-import { looksEncrypted, unsupportedSubmissionReason } from "@/lib/file-check";
+import {
+  hasFileExtension,
+  looksEncrypted,
+  unsupportedSubmissionReason,
+  withSniffedExtension,
+} from "@/lib/file-check";
 import {
   cleanSubmissionAttachmentName,
   clearLmsBatchDraftFromLocalStorage,
@@ -107,7 +112,14 @@ async function unpackFetchedFilesInRam(
   const unpacked: GradeInputFile[] = [];
 
   for (const item of rawFiles) {
-    const cleanName = cleanSubmissionAttachmentName(item.name);
+    const rawName = cleanSubmissionAttachmentName(item.name);
+    const cleanName = hasFileExtension(rawName)
+      ? rawName
+      : withSniffedExtension(
+          rawName,
+          item.mimeType || "",
+          base64HeadBytes(item.contentB64, Infinity)
+        );
     const blockedReason = unsupportedSubmissionReason(cleanName);
     if (blockedReason) {
       return { error: blockedReason };
