@@ -11,6 +11,9 @@ from app.schemas import (
     GenerateGreetingResponse,
     GenerateReviewRequest,
     GenerateReviewResponse,
+    PersonalizeClarificationsRequest,
+    PersonalizeClarificationsResponse,
+    PersonalizedClarification,
     RefineSummarySectionRequest,
     RefineSummarySectionResponse,
     SessionReviewItem,
@@ -33,6 +36,70 @@ _AWKWARD_THE_HIEN_RE = re.compile(
     r")(\s+đã)?\s+thể hiện(\s+rõ)?(?:\s+rằng)?\s+(em|các em|học viên)\b",
     flags=re.IGNORECASE,
 )
+
+
+# The comment is written in the teacher's own voice, so citing where a fact came
+# from ("Theo xác nhận của thầy, em...", "Thầy ghi nhận em...") reads unnatural
+# (user request 2026-12-28). The prompt forbids it; these strip what slips through.
+_SOURCE_NOUN = r"(?:sự[ \t]+)?(?:xác nhận|ghi nhận|ghi chú|quan sát|thông tin|đánh giá)"
+_SOURCE_OWNER = r"[ \t]+(?:của|từ)[ \t]+(?:thầy|giáo viên)"
+# Sentence/bullet start, keeping the bullet marker and bold opener.
+_SENTENCE_LEAD = r"(?P<lead>(?:^|(?<=[.!?…]))[ \t]*(?:[-*•+][ \t]+)?(?:\*\*)?)"
+
+# "Theo xác nhận của thầy, em..." / "Dựa trên ghi chú, em..." at a sentence start.
+_SOURCE_LEAD_IN_RE = re.compile(
+    _SENTENCE_LEAD
+    + r"(?:theo|dựa[ \t]+(?:trên|vào))[ \t]+"
+    + _SOURCE_NOUN
+    + r"(?:" + _SOURCE_OWNER + r"[ \t]*,?|[ \t]*,)[ \t]*"
+    + r"(?P<next>\w)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+
+# "Thầy ghi nhận em..." / "Giáo viên xác nhận rằng em..." at a sentence start
+# or right after a comma ("Trong bài kiểm tra, thầy ghi nhận em...").
+_SOURCE_VERB_RE = re.compile(
+    r"(?P<lead>(?:^|(?<=[.!?…]))[ \t]*(?:[-*•+][ \t]+)?(?:\*\*)?|,[ \t]+)"
+    r"(?:thầy|giáo viên)[ \t]+(?:đã[ \t]+|cũng[ \t]+)?"
+    r"(?:xác nhận|ghi nhận|cho biết)(?:[ \t]+(?:rằng|là))?[ \t]+"
+    r"(?P<next>em\b)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+
+# Parenthetical mid-sentence: "Em, theo xác nhận của thầy, chưa..." /
+# "...bài tập về nhà, theo xác nhận của thầy."
+_SOURCE_ASIDE_RE = re.compile(
+    r"[ \t]*,[ \t]*(?:theo|như)[ \t]+" + _SOURCE_NOUN + _SOURCE_OWNER
+    + r"[ \t]*(?P<after>,[ \t]*|[.;!?]|$)",
+    flags=re.IGNORECASE | re.MULTILINE,
+)
+
+
+def strip_source_citations(text: str) -> str:
+    """Remove phrases that cite the teacher's confirmation/notes as a source.
+
+    - 'Theo xác nhận của thầy, em chưa làm bài.' -> 'Em chưa làm bài.'
+    - 'Thầy ghi nhận em chủ động tra cứu.' -> 'Em chủ động tra cứu.'
+    - 'Khi làm bài, thầy ghi nhận em...' -> 'Khi làm bài, em...'
+    """
+    if not text:
+        return text
+
+    def _drop_lead_in(match: re.Match[str]) -> str:
+        lead = match.group("lead")
+        nxt = match.group("next")
+        # After a comma the clause continues the sentence: keep it lowercase.
+        if lead.startswith(","):
+            return f"{lead}{nxt}"
+        return f"{lead}{nxt[0].upper()}{nxt[1:]}"
+
+    def _drop_aside(match: re.Match[str]) -> str:
+        after = match.group("after")
+        return " " if after.startswith(",") else after
+
+    cleaned = _SOURCE_LEAD_IN_RE.sub(_drop_lead_in, text)
+    cleaned = _SOURCE_VERB_RE.sub(_drop_lead_in, cleaned)
+    return _SOURCE_ASIDE_RE.sub(_drop_aside, cleaned)
 
 
 _MID_SENTENCE_COMMON_NOUN_RE = re.compile(
@@ -146,7 +213,8 @@ def polish_review_phrasing(text: str) -> str:
         phrase = match.group(2)
         return f"{prefix}{phrase[0].lower()}{phrase[1:]}"
 
-    polished = _AWKWARD_THE_HIEN_RE.sub(_replace_the_hien, text)
+    polished = strip_source_citations(text)
+    polished = _AWKWARD_THE_HIEN_RE.sub(_replace_the_hien, polished)
     return _MID_SENTENCE_COMMON_NOUN_RE.sub(_lowercase_mid_sentence, polished)
 
 
@@ -314,6 +382,91 @@ def refine_student_summary_section(
     if isinstance(data, dict) and isinstance(data.get("refined_text"), str):
         refined = polish_review_phrasing(data["refined_text"]).strip()
     return RefineSummarySectionResponse(refined_text=refined)
+
+
+_MAX_CLARIFICATION_QUESTION_CHARS = 300
+_MAX_CLARIFICATION_REASON_CHARS = 400
+
+
+@router.post(
+    "/personalize-clarification-questions",
+    response_model=PersonalizeClarificationsResponse,
+)
+def personalize_clarification_questions(
+    body: PersonalizeClarificationsRequest,
+) -> PersonalizeClarificationsResponse:
+    """Rewrite the wording of the pre-evaluation clarification questions for one student.
+
+    Which questions are asked, their options and the score each option maps to
+    stay decided by the web's fixed rules — only the question/reason text changes.
+    Any id the model drops or returns empty falls back to the default wording.
+    """
+    prompt = prompts.build_personalize_clarifications_prompt(
+        course_name=body.course_name,
+        is_final_presentation=body.is_final_presentation,
+        session_number=body.session_number,
+        academic_level=body.academic_level,
+        observations=body.observations,
+        grading_summary=body.grading_summary,
+        project_name=body.project_name,
+        project_description=body.project_description,
+        prior_highlights=body.prior_highlights,
+        questions=[q.model_dump() for q in body.questions],
+    )
+    data = generate_json(
+        prompt,
+        response_schema={
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "question": {"type": "string"},
+                            "status_reason": {"type": "string"},
+                        },
+                        "required": ["id", "question", "status_reason"],
+                    },
+                }
+            },
+            "required": ["questions"],
+        },
+        api_key=body.api_key,
+        provider=body.provider,
+    )
+
+    rewritten: dict[str, dict[str, object]] = {}
+    raw_items = data.get("questions") if isinstance(data, dict) else None
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            if isinstance(item, dict) and isinstance(item.get("id"), str):
+                rewritten.setdefault(item["id"], item)
+
+    result: list[PersonalizedClarification] = []
+    for q in body.questions:
+        item = rewritten.get(q.id, {})
+        question = item.get("question")
+        question_text = question.strip() if isinstance(question, str) else ""
+        if not question_text or len(question_text) > _MAX_CLARIFICATION_QUESTION_CHARS:
+            question_text = q.question
+        elif not question_text.endswith("?"):
+            question_text = question_text.rstrip(".…!") + "?"
+
+        reason = item.get("status_reason")
+        reason_text = reason.strip() if isinstance(reason, str) else ""
+        if not reason_text or len(reason_text) > _MAX_CLARIFICATION_REASON_CHARS:
+            reason_text = q.status_reason or ""
+
+        result.append(
+            PersonalizedClarification(
+                id=q.id,
+                question=question_text,
+                status_reason=reason_text or None,
+            )
+        )
+    return PersonalizeClarificationsResponse(questions=result)
 
 
 def _join_sessions(numbers: list[int]) -> str:

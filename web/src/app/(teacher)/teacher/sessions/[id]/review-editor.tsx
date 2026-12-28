@@ -2970,6 +2970,15 @@ export function ReviewEditor({
           isFinalPresentation={Boolean(isFinalPresentation)}
           projectName={project?.name}
           coreQuestions={coreClarificationQuestions}
+          personalizationContext={{
+            courseName: courseName ?? "",
+            sessionNumber,
+            academicLevel: academicLevelLabel(effectiveAcademicLevel) ?? null,
+            observations: selectedObservations,
+            gradingSummary,
+            projectDescription: project?.description ?? null,
+            priorReviews: allPriorReviews ?? [],
+          }}
           savedState={savedClarifications}
           isGeneratingReview={aiPending}
           onConfirmGenerate={(directives, nextState) => {
