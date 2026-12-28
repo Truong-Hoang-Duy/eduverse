@@ -104,9 +104,9 @@ def test_schema_requires_every_key_of_a_question() -> None:
     }
 
 
-def test_quiz_prompt_points_at_the_answer_key_inside_the_spec() -> None:
-    # Đáp án in sẵn trong đề. Không nói rõ thì model tự suy ra đáp án theo hiểu
-    # biết của nó — và đề của giáo viên mới là chuẩn.
+def test_quiz_prompt_solves_questions_itself_when_no_key_is_given() -> None:
+    # Soát 2026-12-28: file đề Checkpoint KHÔNG in đáp án. User chốt cho AI tự
+    # giải từng câu (không gắn nhãn cảnh báo) — nhưng vẫn cấm bịa BÀI LÀM của em.
     prompt = prompts.build_grading_prompt(
         course_name="JavaScript Basic",
         assignment_title="Buổi 5",
@@ -114,12 +114,79 @@ def test_quiz_prompt_points_at_the_answer_key_inside_the_spec() -> None:
         mode="quiz",
     )
 
-    assert "ĐÁP ÁN ĐÚNG ĐÃ IN SẴN TRONG ĐỀ BÀI" in prompt
-    assert "KHÔNG tự suy ra đáp án" in prompt
+    assert "TỰ GIẢI từng câu" in prompt
     assert "KHÔNG bịa" in prompt
-    # Bài làm trắc nghiệm có thể nằm lẫn trong thư mục code của phần thực hành.
+    assert "kiểm tra lại" not in prompt
+    # Bài làm trắc nghiệm thường nằm ngay trong file code, có khi Word/ảnh.
+    assert "NGAY TRONG FILE CODE" in prompt
     assert "ẢNH CHỤP" in prompt
     assert "lẫn trong thư mục code" in prompt
+
+
+def test_quiz_prompt_uses_the_teacher_answer_key_as_the_only_truth() -> None:
+    prompt = prompts.build_grading_prompt(
+        course_name="Python Basic",
+        assignment_title="[PTB - Checkpoint] Kiểm tra định kì 1",
+        instructions=None,
+        mode="both",
+        quiz_answer_key="1B 2C 3C 4B 5A",
+    )
+
+    assert "1B 2C 3C 4B 5A" in prompt
+    assert "chuẩn duy nhất" in prompt
+    assert "TỰ GIẢI từng câu trắc nghiệm" not in prompt
+
+
+def test_practice_only_prompt_ignores_the_answer_key() -> None:
+    prompt = prompts.build_grading_prompt(
+        course_name="",
+        assignment_title="Buổi 3",
+        instructions=None,
+        mode="practice",
+        quiz_answer_key="1B 2C",
+    )
+
+    assert "1B 2C" not in prompt
+
+
+# ---------- Phần em KHÔNG nộp ≠ phần em làm sai ----------
+
+
+def test_both_mode_leaves_practice_empty_when_student_only_sent_quiz() -> None:
+    # Checkpoint: em chỉ nộp file đáp án trắc nghiệm. Chấm 0 thực hành là điền
+    # 0/5 vào LMS cho phần em chưa nộp — phải để TRỐNG.
+    answer = {**full_answer(), "score": 0, "practice_found": False, "quiz_found": True}
+
+    out = _keep_requested_parts(answer, "both")
+
+    assert out["score"] is None
+    assert out["bullets"] == []
+    assert out["practice_missing"] is True
+    assert out["quiz"]["cau_hoi"]
+
+
+def test_both_mode_leaves_quiz_empty_when_student_only_sent_code() -> None:
+    answer = {**full_answer(), "practice_found": True, "quiz_found": False}
+
+    out = _keep_requested_parts(answer, "both")
+
+    assert out["quiz"] is None
+    assert out["quiz_missing"] is True
+    assert out["score"] == 80
+
+
+def test_practice_only_mode_still_gives_zero_for_a_wrong_submission() -> None:
+    # Homework: em nộp nhầm file → vẫn 0 điểm + lời nhắc nộp lại như trước.
+    answer = {"score": 0, "bullets": ["Ô này dành cho Câu 2"], "quiz": None, "practice_found": False}
+
+    out = _keep_requested_parts(answer, "practice")
+
+    assert out["score"] == 0
+    assert out.get("practice_missing") is not True
+
+
+def test_schema_requires_found_flags() -> None:
+    assert {"practice_found", "quiz_found"} <= set(GRADING_SCHEMA["required"])
 
 
 def test_quiz_only_prompt_does_not_ask_for_a_practice_score() -> None:

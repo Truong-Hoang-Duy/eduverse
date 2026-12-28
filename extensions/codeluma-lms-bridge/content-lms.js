@@ -2058,6 +2058,15 @@
   const HW_TASK_LABEL_RE =
     /^(?:practice|homework|task|exercise|lab|checkpoint|quiz|assignment|project|bai\s*tap|thuc\s*hanh|phan|cau)\b/i;
 
+  /**
+   * Đề Checkpoint (Buổi 5, 9...) luôn có TRẮC NGHIỆM + THỰC HÀNH và phần thực hành
+   * chỉ có 1 đề bài → mặc định tick cả hai phần, phạm vi "Cả đề". Khớp
+   * `isCheckpointAssignment` bên web (`web/src/lib/assignment-utils.ts`).
+   */
+  function isCheckpointHwTitle(...titles) {
+    return titles.some((t) => /check\s*points?/i.test(String(t || "")));
+  }
+
   function parseHwTaskIndex(taskTitle) {
     const ascii = stripDiacritics(String(taskTitle || ""))
       .toLowerCase()
@@ -3200,8 +3209,29 @@
 
     const taskIndex = parseHwTaskIndex(meta.taskTitle);
     const totalTasks = detectLmsSessionTotalTasks(dialog, meta);
+    const catalogMatchForDefaults = matchCatalogAssignmentForHw(
+      meta.classCode,
+      meta.courseShortName,
+      meta.courseName,
+      meta.sessionNumber
+    );
+    const catalogTitleById = (id) =>
+      (Array.isArray(assignmentCatalog?.assignments)
+        ? assignmentCatalog.assignments
+        : []
+      ).find((a) => a.id === id)?.title || "";
+    const isCheckpointHw = isCheckpointHwTitle(
+      catalogTitleById(catalogMatchForDefaults.assignmentId),
+      meta.taskTitle,
+      rawTitle
+    );
+    // Checkpoint: luôn "Cả đề" — ô LMS "(2/2)" có thể là trắc nghiệm + thực hành,
+    // không phải 2 câu thực hành riêng.
     const defaultTargetTask =
-      taskIndex && taskIndex >= 1 && (taskIndex >= 2 || totalTasks >= 2)
+      !isCheckpointHw &&
+      taskIndex &&
+      taskIndex >= 1 &&
+      (taskIndex >= 2 || totalTasks >= 2)
         ? String(taskIndex)
         : "";
 
@@ -3322,7 +3352,7 @@
     };
 
     const practiceCheck = makeModeCheck("Thực hành", true);
-    const quizCheck = makeModeCheck("Trắc nghiệm", false);
+    const quizCheck = makeModeCheck("Trắc nghiệm", isCheckpointHw);
     modeWrap.appendChild(practiceCheck.lbl);
     modeWrap.appendChild(quizCheck.lbl);
     topRow.appendChild(modeWrap);
@@ -3435,6 +3465,20 @@
       taskScopeSelect.style.display = practiceCheck.cb.checked
         ? "inline-block"
         : "none";
+    });
+    // Đổi đề trong dropdown → đặt lại phần chấm mặc định theo loại đề mới.
+    assignmentSelect.addEventListener("change", () => {
+      if (!assignmentSelect.value) return;
+      const pickedIsCheckpoint = isCheckpointHwTitle(
+        catalogTitleById(assignmentSelect.value)
+      );
+      practiceCheck.cb.checked = true;
+      quizCheck.cb.checked = pickedIsCheckpoint;
+      taskScopeSelect.style.display = "inline-block";
+      if (pickedIsCheckpoint) {
+        taskScopeSelect.value = "";
+        applyTaskScopeStyle(false);
+      }
     });
     actionRow.appendChild(taskScopeSelect);
 

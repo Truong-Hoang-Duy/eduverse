@@ -11,6 +11,10 @@
 import type { GradeResult, GradingMode } from "@/lib/actions/grading";
 import { isLmsBridgeInstalled } from "@/lib/lms-bridge";
 import {
+  MISSING_PRACTICE_TEXT,
+  MISSING_QUIZ_TEXT,
+} from "@/lib/grading-copy-text";
+import {
   extractShortClassCodeFromLms,
   stripVietnameseDiacritics,
 } from "@/lib/lms-class-import";
@@ -546,11 +550,18 @@ export function formatGradeForLmsSubmission(grade: GradeResult): {
     }
   }
 
+  if (grade.quiz_missing && !(grade.quiz && grade.quiz.cau_hoi.length > 0)) {
+    lines.push(`- ${MISSING_QUIZ_TEXT}`);
+  }
+
   for (const bullet of grade.bullets) {
     const formatted = normalizeBulletLine(bullet);
     if (formatted) {
       lines.push(formatted);
     }
+  }
+  if (grade.practice_missing && grade.bullets.length === 0) {
+    lines.push(`- ${MISSING_PRACTICE_TEXT}`);
   }
 
   const requestRedo = score < LMS_REDO_SCORE_THRESHOLD;

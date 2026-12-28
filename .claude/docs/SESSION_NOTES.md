@@ -3,6 +3,18 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Chấm Checkpoint: Lưu Đáp Án Trắc Nghiệm Ở Đề, AI Tự Giải Khi Thiếu, Tự Tick Phần Chấm Theo Loại Đề (2026-12-28, bởi: Claude — nhánh `feature/checkpoint-quiz-grading`, CHƯA commit, migration MỚI `20261228010000_assignments_quiz_answer_key.sql` ĐÃ áp DB (user chạy 2026-12-28), đáp án 6 đề Checkpoint ĐÃ ghi, extension `v1.4.5`, 0 dep mới)
+- **Soát 35 đề thật (Storage):** homework CSA (7, 1 đề/nhiều ý nhỏ), PTB (11, phần lớn CÂU 1 + CÂU 2 → LMS tách ô nộp), Checkpoint CSA/CSI/PTB B5/B9 (6: 10 câu TRẮC NGHIỆM + 1 đề THỰC HÀNH, heading đỏ in hoa); **11 đề CSB là file giữ chỗ 785 byte** (cần upload đề thật). **Không đề nào in đáp án trắc nghiệm** (đã soi định dạng chữ) → prompt cũ "đáp án in sẵn trong đề" sai.
+- **Đã làm:** cột `assignments.quiz_answer_key` (RLS GV-only, KHÔNG để trong `instructions` vì trang công khai hiện `instructions`) + ô "Đáp án trắc nghiệm" ở form tạo/sửa đề Checkpoint (`quiz-answer-key.ts` chuẩn hóa `1B 2A`); `gradeFiles` gửi `quiz_answer_key`; prompt: dùng đáp án GV, thiếu thì AI tự giải (không nhãn cảnh báo), tìm bài trắc nghiệm trong comment/markdown file code → Word/text → ảnh; schema `practice_found`/`quiz_found` → chấm cả hai mà thiếu phần nào thì để trống (`practice_missing`/`quiz_missing`) thay vì 0; mặc định tick theo tên đề (`defaultGradingParts`, extension `isCheckpointHwTitle`), Checkpoint khóa "Cả đề".
+- **Đáp án 6 đề Checkpoint do Claude giải** — script ghi sẵn (chạy sau khi áp migration): `node --env-file=.env.local <scratchpad>/write-keys.mjs write`. Câu cần GV soát: CSA B5 câu 7 (A/D đều chạy được), CSI B9 câu 1, PTB B5 câu 7, PTB B9 câu 4 (code thiếu dấu `:` → chọn D "lỗi").
+- **Kiểm thử:** ai-service pytest **177/177**; web lint 0, typecheck 0, `pnpm test` **690/690** (61 files); `node --check` extension OK. Test `test_quiz_prompt_points_at_the_answer_key_inside_the_spec` được VIẾT LẠI theo luật mới (user chốt AI tự giải).
+- **E2E:** `e2e/quiz-answer-key.e2e.ts` **6/6 PASS** trên Supabase thật (lưu dạng chuẩn, từ chối đáp án hỏng, giữ nguyên khi form không gửi, HV lớp + GV khóa khác không đọc được, trang công khai không chứa đáp án).
+- **Fix kèm — file nộp LMS không có đuôi:** LMS đôi khi lưu bài nộp dưới tên UUID trần (`1f0a3dbf-...`) → web không nhận ra `.zip` (không giải nén), AI nhận bytes thô → chấm hỏng. `withSniffedExtension` (`lib/file-check.ts`) đoán đuôi theo magic bytes (ZIP/docx qua `word/document.xml`, PDF, ảnh, ipynb, text; cuối cùng theo Content-Type), dùng ở `api/lms/grade-homework/route.ts` + `lms-homework-queue-panel.tsx`. Chỉ sửa web, extension không đổi. Kèm khai tiền tố `qk.` vào `test-user-prefixes.json` (thiếu từ bộ e2e mới). `pnpm test` **699/699**.
+- **Việc tiếp:** commit/merge → Reload extension v1.4.5 → GV soát 4 câu đáng bàn.
+
+Cập nhật bởi: Claude
+
+---
 ## 💾 Lưu Bảng Đánh Giá Năng Lực (9 ĐNL + Điểm Demo + Thư MindX) Vào DB (2026-12-28, bởi: Claude — nhánh `fix/persist-final-evaluation`, CHƯA commit/merge, migration MỚI `20261228000000_student_reviews_final_evaluation.sql` ĐÃ áp lên DB (user chạy 2026-12-28), 0 dep mới)
 - **Triệu chứng user báo:** AI tổng kết Buổi 14 điền đủ bảng ĐNL, nhưng mở lại popup thấy bảng mặc định (Tổng 7.0, Demo 3.5, Kiến thức 3.5, 0/9 nhận xét).
 - **Gốc:** bảng ĐNL CHỈ nằm ở localStorage `eduverse_rubric_<session>_<student>` — không có cột DB, `saveReview` không đọc. Đổi trình duyệt/máy/địa chỉ (localhost ↔ production) hay xóa dữ liệu trình duyệt là mất; editor dựng `createDefaultFinalEvaluation()`.

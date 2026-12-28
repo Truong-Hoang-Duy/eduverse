@@ -160,3 +160,32 @@ describe("toGradeCopyText — dữ liệu thiếu", () => {
     expect(text).toContain("Thực hành: 75/100");
   });
 });
+
+describe("toGradeCopyText — phần em không nộp", () => {
+  it("should say the practice part is missing instead of hiding it", () => {
+    const text = toGradeCopyText(
+      {
+        score: null,
+        bullets: [],
+        practice_missing: true,
+        quiz: {
+          tong_so: 1,
+          so_dung: 1,
+          cau_hoi: [{ cau: 1, dung: true, em_chon: "B", dap_an_dung: "B", giai_thich: "" }],
+        },
+      },
+      "Checkpoint 1"
+    );
+    expect(text).toContain("THỰC HÀNH\nThầy chưa thấy bài làm phần thực hành");
+    expect(text).not.toContain("Thực hành: ");
+  });
+
+  it("should say the quiz part is missing when only code was submitted", () => {
+    const text = toGradeCopyText(
+      { score: 80, bullets: ["Đúng yêu cầu"], quiz: null, quiz_missing: true },
+      "Checkpoint 1"
+    );
+    expect(text).toContain("TRẮC NGHIỆM\nThầy chưa thấy bài làm trắc nghiệm");
+    expect(text).toContain("Thực hành: 80/100");
+  });
+});

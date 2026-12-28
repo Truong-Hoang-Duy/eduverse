@@ -985,16 +985,10 @@
 - **Nhận xét AI giai đoạn làm sản phẩm cuối khóa (`is_project_period`) chuyển sang cấu trúc 3 phần gạch đầu dòng khoa học & tự kiểm tra link slide/GitHub/demo** (user chốt 2026-12-13 — đảo ngược luật cũ 2026-08-28 "hòa vào 1 đoạn văn, không tách mục"):
   - Cấu trúc cố định: dòng đầu `Sản phẩm: <Tên gọn>` (BỎ HẲN nếu HV chưa nhập SPCK, cấm ghi `"Chưa có"`) → `Những phần em đã thực hiện:` (2–4 gạch đầu dòng cụ thể, chuyển hóa thuật ngữ kỹ thuật sang ngôn ngữ phụ huynh qua `SPCK_PLAIN_LANGUAGE_RULE`) → `Điểm cần lưu ý & cải thiện:` (1–2 gạch đầu dòng sát sản phẩm + nhắc khéo nếu chưa nhập hồ sơ/thiếu chức năng/thiếu slide từ buổi ≥11/dán nhầm link Google Drive, slide, localhost vào mục GitHub hoặc Demo; CHỈ nhắc BTVN nếu chính buổi đó có ghi nhận, cấm lôi từ `prior_comments`) → `Hướng thực hiện tiếp theo:` (1 gạch đầu dòng).
   - Tự động gửi thêm `project_repo_url`, `project_demo_url`, `project_extra_notes`, `project_image_count` sang `/generate-review` và `/generate-final-presentation-review`, đồng thời hiển thị badge trạng thái hồ sơ SPCK ngay trên thẻ học viên trong `review-editor.tsx`.
-
-
-
-
-
-
-
-
-
-
-
-
-
+- **Chấm Checkpoint: đáp án trắc nghiệm lưu ở đề, AI tự giải khi chưa có; tự tick phần chấm theo loại đề**
+  (user chốt 2026-12-28, migration `20261228010000_assignments_quiz_answer_key.sql`):
+  - Soát 35 đề: file đề Checkpoint KHÔNG in đáp án → bỏ luật cũ "đáp án in sẵn trong đề, cấm tự suy ra". Ưu tiên `assignments.quiz_answer_key` (dạng chuẩn `1B 2A ...`, `web/src/lib/quiz-answer-key.ts`); trống thì AI TỰ GIẢI từ đề, **không gắn nhãn cảnh báo** (user chốt). Vẫn cấm bịa lựa chọn của em.
+  - Đáp án ở CỘT RIÊNG, KHÔNG nhét vào `instructions` — trang công khai `/checkpoints/[id]`, `/d/<slug>` hiển thị `instructions` cho học viên. Trang công khai phải chọn cột tường minh, không bao giờ thêm `quiz_answer_key`.
+  - Bài làm trắc nghiệm của em thường nằm NGAY TRONG FILE CODE (comment/markdown), đôi khi Word/text/ảnh.
+  - Phần chấm vẫn chọn mỗi lần chấm (giữ quyết định 2026-07-31) nhưng MẶC ĐỊNH theo tên đề: `Checkpoint` → tick cả hai + phạm vi "Cả đề"; homework → chỉ thực hành (`defaultGradingParts`, extension `isCheckpointHwTitle`).
+  - Chấm cả hai mà em không nộp một phần → phần đó để TRỐNG (`practice_missing`/`quiz_missing`), KHÔNG chấm 0 (tránh điền 0/5 vào LMS). Chấm riêng thực hành (homework) vẫn 0 điểm + nhắc nộp lại như cũ.
