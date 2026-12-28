@@ -17,10 +17,16 @@ import { looksEncrypted } from "@/lib/file-check";
 import { ipynbToText } from "@/lib/ipynb-text";
 import { parseQuizAnswerKey } from "@/lib/quiz-answer-key";
 import {
+  ATTACHMENT_MAX_BYTES,
+  buildAttachmentPath,
+  isAttachmentPathOfCourse,
+  PREVIEW_MAX_BYTES,
+  readSpecHead,
   removeSpecFiles,
   sanitizeFileName,
   SPEC_BUCKET,
   SPEC_MAX_BYTES,
+  trimToWholeLines,
 } from "@/lib/spec-storage";
 import {
   emptyTally,
@@ -554,20 +560,81 @@ export async function deleteAssignment(formData: FormData): Promise<void> {
   revalidatePath("/teacher/assignments");
 }
 
-/**
- * Đính kèm thêm file dữ liệu vào một đề bài ĐÃ CÓ SẴN mà không cần tạo lại đề.
- */
-export async function attachAssignmentFiles(
-  assignmentId: string,
-  formData: FormData
-): Promise<ActionResult> {
-  const filesRaw = formData.getAll("attachment_files");
-  const files = filesRaw.filter(
-    (f): f is File => f instanceof File && f.size > 0
-  );
+interface AttachmentState {
+  courseId: string;
+  instructions: string | null;
+  paths: string[];
+}
 
+/** Khóa học + danh sách tệp đính kèm hiện có của đề (RLS: GV của khóa). */
+async function loadAttachmentState(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  assignmentId: string
+): Promise<AttachmentState | null> {
+  const { data: assignment, error } = await supabase
+    .from("assignments")
+    .select("course_id, instructions, attachment_file_paths")
+    .eq("id", assignmentId)
+    .single();
+  if (!error && assignment) {
+    return {
+      courseId: assignment.course_id,
+      instructions: assignment.instructions,
+      paths: extractAttachmentPaths(
+        assignment.instructions,
+        assignment.attachment_file_paths
+      ),
+    };
+  }
+  // Fallback khi cột attachment_file_paths chưa có trong DB.
+  const { data: fallback } = await supabase
+    .from("assignments")
+    .select("course_id, instructions")
+    .eq("id", assignmentId)
+    .single();
+  if (!fallback) return null;
+  return {
+    courseId: fallback.course_id,
+    instructions: fallback.instructions,
+    paths: extractAttachmentPaths(fallback.instructions, null),
+  };
+}
+
+export interface AttachmentUploadSlot {
+  name: string;
+  path: string;
+}
+
+/**
+ * Bước 1/3 đính kèm tệp: kiểm tra và CẤP path cho từng file.
+ *
+ * Tệp đính kèm KHÔNG đi qua Server Action: Vercel chặn body > 4.5MB (file dữ
+ * liệu 100MB từng làm sập cả trang). Trình duyệt upload thẳng lên Storage bằng
+ * phiên của GV (policy `storage_teacher_all`) theo path do server cấp ở đây,
+ * rồi gọi `finalizeAttachmentUploads`.
+ */
+export async function prepareAttachmentUploads(
+  assignmentId: string,
+  files: Array<{ name: string; size: number }>
+): Promise<{ error?: string; slots?: AttachmentUploadSlot[] }> {
   if (files.length === 0) {
     return { error: "Vui lòng chọn ít nhất một file để đính kèm." };
+  }
+  for (const f of files) {
+    if (f.size <= 0) {
+      return { error: `File "${f.name}" rỗng (0 byte).` };
+    }
+    if (f.size > ATTACHMENT_MAX_BYTES) {
+      const mb = (f.size / 1024 / 1024).toFixed(0);
+      return {
+        error: `File "${f.name}" nặng ${mb}MB, vượt giới hạn 50MB mỗi file. Hãy nén thành .zip (CSV thường nhỏ đi 5–10 lần) rồi tải lên lại.`,
+      };
+    }
+    if (/\.(doc|xls|ppt)$/i.test(f.name)) {
+      return {
+        error: `File "${f.name}" là định dạng Office đời cũ, hệ thống không đọc được chữ.`,
+      };
+    }
   }
 
   const supabase = await createClient();
@@ -578,88 +645,77 @@ export async function attachAssignmentFiles(
     return { error: "Phiên đăng nhập hết hạn." };
   }
 
-  // Đọc thông tin đề bài hiện tại
-  let courseId = "";
-  let currentInstructions: string | null = null;
-  let currentAttPaths: string[] | null = null;
-
-  const { data: assignment, error: fetchErr } = await supabase
-    .from("assignments")
-    .select("course_id, spec_file_path, instructions, attachment_file_paths")
-    .eq("id", assignmentId)
-    .single();
-
-  if (!fetchErr && assignment) {
-    courseId = assignment.course_id;
-    currentInstructions = assignment.instructions;
-    currentAttPaths = assignment.attachment_file_paths;
-  } else {
-    const { data: fallback, error: fbErr } = await supabase
-      .from("assignments")
-      .select("course_id, spec_file_path, instructions")
-      .eq("id", assignmentId)
-      .single();
-    if (fbErr || !fallback) {
-      return { error: "Không tìm thấy đề bài." };
-    }
-    courseId = fallback.course_id;
-    currentInstructions = fallback.instructions;
-    currentAttPaths = null;
+  const state = await loadAttachmentState(supabase, assignmentId);
+  if (!state) {
+    return { error: "Không tìm thấy đề bài." };
   }
 
-  const existingPaths = extractAttachmentPaths(
-    currentInstructions,
-    currentAttPaths
-  );
+  const now = Date.now();
+  return {
+    slots: files.map((f, i) => ({
+      name: f.name,
+      path: buildAttachmentPath(state.courseId, f.name, i, now),
+    })),
+  };
+}
 
-  for (const f of files) {
-    if (f.size > SPEC_MAX_BYTES) {
-      return {
-        error: `File "${f.name}" nặng quá 8MB — hãy nén lại hoặc giảm bớt dung lượng.`,
-      };
-    }
-    if (/\.(doc|xls|ppt)$/i.test(f.name)) {
-      return {
-        error: `File "${f.name}" là định dạng Office đời cũ, hệ thống không đọc được chữ.`,
-      };
-    }
+/**
+ * Bước 2/3: ghi các tệp trình duyệt ĐÃ upload xong vào đề. Chỉ nhận path đúng
+ * định dạng của khóa này và thật sự có trên Storage.
+ */
+export async function finalizeAttachmentUploads(
+  assignmentId: string,
+  paths: string[]
+): Promise<ActionResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Phiên đăng nhập hết hạn." };
   }
 
-  const newUploadedPaths: string[] = [];
-  for (const f of files) {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    if (looksEncrypted(bytes)) {
-      await removeSpecFiles(supabase, newUploadedPaths);
-      return {
-        error: `File "${f.name}" bị phần mềm bảo mật mã hóa, không thể tải lên.`,
-      };
-    }
-    const attPath = `${courseId}/${Date.now()}-att-${sanitizeFileName(f.name)}`;
-    const { error: uploadErr } = await supabase.storage
+  const state = await loadAttachmentState(supabase, assignmentId);
+  if (!state) {
+    return { error: "Không tìm thấy đề bài." };
+  }
+
+  const newPaths = [...new Set(paths)].filter((p) => !state.paths.includes(p));
+  if (newPaths.some((p) => !isAttachmentPathOfCourse(p, state.courseId))) {
+    return { error: "Đường dẫn tệp đính kèm không hợp lệ." };
+  }
+  if (newPaths.length === 0) {
+    return { error: "Không có tệp mới nào để đính kèm." };
+  }
+
+  const missing: string[] = [];
+  for (const p of newPaths) {
+    const fileName = p.slice(state.courseId.length + 1);
+    const { data: listed, error: listErr } = await supabase.storage
       .from(SPEC_BUCKET)
-      .upload(attPath, bytes, {
-        contentType: f.type || "application/octet-stream",
-      });
-    if (uploadErr) {
-      await removeSpecFiles(supabase, newUploadedPaths);
-      return {
-        error: `Upload file "${f.name}" thất bại: ${uploadErr.message}`,
-      };
+      .list(state.courseId, { limit: 10, search: fileName });
+    if (listErr) {
+      return { error: `Không kiểm tra được tệp vừa tải lên: ${listErr.message}` };
     }
-    newUploadedPaths.push(attPath);
+    if (!(listed ?? []).some((o) => o.name === fileName)) missing.push(p);
+  }
+  if (missing.length > 0) {
+    await removeSpecFiles(supabase, newPaths);
+    return {
+      error: "Tệp chưa tải lên xong — hãy thử tải lên lại.",
+    };
   }
 
-  const allAttachmentPaths = [...existingPaths, ...newUploadedPaths];
+  const allPaths = [...state.paths, ...newPaths];
   const updatedInstructions = encodeInstructionsWithAttachments(
-    currentInstructions,
-    allAttachmentPaths
+    state.instructions,
+    allPaths
   );
 
-  // Thử cập nhật cả attachment_file_paths và instructions
   const { error: updateErr } = await supabase
     .from("assignments")
     .update({
-      attachment_file_paths: allAttachmentPaths,
+      attachment_file_paths: allPaths,
       instructions: updatedInstructions,
     })
     .eq("id", assignmentId);
@@ -668,23 +724,49 @@ export async function attachAssignmentFiles(
     // Fallback nếu cột attachment_file_paths chưa có trong DB
     const { error: fbUpdateErr } = await supabase
       .from("assignments")
-      .update({
-        instructions: updatedInstructions,
-      })
+      .update({ instructions: updatedInstructions })
       .eq("id", assignmentId);
 
     if (fbUpdateErr) {
-      await removeSpecFiles(supabase, newUploadedPaths);
-      return {
-        error: `Không thể cập nhật đề bài: ${fbUpdateErr.message}`,
-      };
+      await removeSpecFiles(supabase, newPaths);
+      return { error: `Không thể cập nhật đề bài: ${fbUpdateErr.message}` };
     }
   }
 
   revalidatePath("/teacher/assignments");
   return {
-    success: `Đã đính kèm thêm ${newUploadedPaths.length} tệp dữ liệu vào đề bài.`,
+    success: `Đã đính kèm thêm ${newPaths.length} tệp dữ liệu vào đề bài.`,
   };
+}
+
+/**
+ * Bước 3/3 (chỉ khi lỗi): xóa các file trình duyệt đã upload nhưng chưa được
+ * ghi vào đề — không để file mồ côi trong bucket. Không bao giờ xóa tệp đang
+ * thuộc đề.
+ */
+export async function discardAttachmentUploads(
+  assignmentId: string,
+  paths: string[]
+): Promise<ActionResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "Phiên đăng nhập hết hạn." };
+  }
+
+  const state = await loadAttachmentState(supabase, assignmentId);
+  if (!state) {
+    return { error: "Không tìm thấy đề bài." };
+  }
+
+  const orphans = paths.filter(
+    (p) =>
+      isAttachmentPathOfCourse(p, state.courseId) && !state.paths.includes(p)
+  );
+  await removeSpecFiles(supabase, orphans);
+  return { success: "Đã dọn tệp tải lên dở." };
 }
 
 /**
@@ -773,6 +855,8 @@ export interface AssignmentSpecFile {
   isMain: boolean;
   kind: "text" | "image" | "pdf" | "download";
   content?: string;
+  /** Có khi `content` chỉ là PHẦN ĐẦU của file lớn: kích thước thật (byte). */
+  totalBytes?: number;
   url?: string;
   shortPath?: string;
 }
@@ -807,18 +891,21 @@ async function loadSpecFile(
   const downloadUrl = signed?.signedUrl;
 
   if (TEXT_EXTENSIONS.includes(ext)) {
-    const { data: blob, error } = await supabase.storage
-      .from(SPEC_BUCKET)
-      .download(path);
-    if (!error && blob) {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (looksEncrypted(bytes)) {
+    const head = await readSpecHead(supabase, path, PREVIEW_MAX_BYTES);
+    // Notebook cắt dở không còn là JSON hợp lệ → để dạng tải về.
+    if (head && !(head.truncated && ext === "ipynb")) {
+      if (looksEncrypted(head.bytes)) {
         return {
           error: `File "${fileName}" bị phần mềm bảo mật mã hóa nên không đọc được nội dung thật.`,
         };
       }
-      const decoded = new TextDecoder().decode(bytes);
-      const content = ext === "ipynb" ? ipynbToText(decoded) : decoded;
+      const decoded = new TextDecoder().decode(head.bytes);
+      const content =
+        ext === "ipynb"
+          ? ipynbToText(decoded)
+          : head.truncated
+            ? trimToWholeLines(decoded)
+            : decoded;
       return {
         file: {
           path,
@@ -826,6 +913,7 @@ async function loadSpecFile(
           isMain,
           kind: "text",
           content,
+          totalBytes: head.truncated ? head.totalBytes : undefined,
           url: downloadUrl,
         },
       };
@@ -833,17 +921,14 @@ async function loadSpecFile(
   }
 
   if (ext === "docx") {
-    const { data: blob, error } = await supabase.storage
-      .from(SPEC_BUCKET)
-      .download(path);
-    if (!error && blob) {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (looksEncrypted(bytes)) {
+    const head = await readSpecHead(supabase, path, SPEC_MAX_BYTES);
+    if (head && !head.truncated) {
+      if (looksEncrypted(head.bytes)) {
         return {
           error: `File "${fileName}" bị phần mềm bảo mật mã hóa nên không đọc được nội dung thật.`,
         };
       }
-      const text = docxToText(bytes);
+      const text = docxToText(head.bytes);
       if (text) {
         return {
           file: {

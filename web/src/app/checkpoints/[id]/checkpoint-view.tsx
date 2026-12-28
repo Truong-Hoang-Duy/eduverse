@@ -10,6 +10,7 @@ import type {
   AssignmentSpecFile,
   PublicCheckpointPayload,
 } from "@/lib/checkpoint-data";
+import { formatBytes } from "@/lib/spec-storage";
 import { cn } from "@/lib/utils";
 
 import { CopyLinkButton } from "./copy-link-button";
@@ -408,6 +409,14 @@ export function PublicCheckpointView({
                         </a>
                       </div>
                     </div>
+                  )}
+
+                  {/* File lớn: chỉ nhúng phần đầu, nhắc HV tải file đầy đủ */}
+                  {activeFile.kind === "text" && activeFile.totalBytes && (
+                    <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                      Đây chỉ là phần đầu của file ({formatBytes(activeFile.totalBytes)}) — hãy bấm
+                      tải file về máy để có đủ dữ liệu khi làm bài.
+                    </p>
                   )}
 
                   {/* 2. Nhúng xem bảng dữ liệu CSV */}

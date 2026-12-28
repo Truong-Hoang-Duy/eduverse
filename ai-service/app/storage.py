@@ -5,6 +5,8 @@ import base64
 import io
 import json
 import mimetypes
+import urllib.parse
+import urllib.request
 import zipfile
 from typing import Literal
 from xml.etree import ElementTree
@@ -311,6 +313,122 @@ def _clean_spec_filename(path: str) -> str:
             return "-".join(parts[2:])
         return "-".join(parts[1:])
     return raw_name
+
+
+# File đính kèm (dữ liệu CSV/JSON...) có thể nặng hàng chục MB: chỉ lấy phần đầu
+# đủ để AI nắm cấu trúc dữ liệu, không kéo cả file về mỗi lần chấm (tốn băng
+# thông Supabase) và không nhồi quá giới hạn đầu vào của model.
+ATTACHMENT_HEAD_BYTES = 256 * 1024
+
+_ARCHIVE_EXTENSIONS = (".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz")
+
+
+def _format_size(n: int) -> str:
+    if n >= 1024 * 1024:
+        return f"{n / (1024 * 1024):.1f} MB"
+    return f"{max(1, round(n / 1024))} KB"
+
+
+def _total_size(content_range: str | None, content_length: str | None) -> int | None:
+    """Kích thước THẬT của file: lấy từ `Content-Range: bytes 0-N/TOTAL` (206),
+    hoặc `Content-Length` khi server bỏ qua Range và trả cả file (200)."""
+    if content_range and "/" in content_range:
+        tail = content_range.rsplit("/", 1)[1].strip()
+        if tail.isdigit():
+            return int(tail)
+    if content_length and content_length.isdigit():
+        return int(content_length)
+    return None
+
+
+def _download_head(bucket: str, path: str, max_bytes: int) -> tuple[bytes, bool, int | None]:
+    """Tải tối đa `max_bytes` đầu file qua HTTP Range.
+
+    Trả (bytes, truncated, total_size). Dùng urllib của stdlib thay vì client
+    supabase-py vì client đó không hỗ trợ Range.
+    """
+    settings = get_settings()
+    key = settings.supabase_service_key
+    url = (
+        f"{settings.supabase_url.rstrip('/')}/storage/v1/object/"
+        f"{bucket}/{urllib.parse.quote(path, safe='/')}"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Range": f"bytes=0-{max_bytes - 1}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = resp.read(max_bytes + 1)
+            total = _total_size(
+                resp.headers.get("Content-Range"), resp.headers.get("Content-Length")
+            )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=404, detail=f"Không tải được file: {bucket}/{path}"
+        ) from exc
+    truncated = len(data) > max_bytes or (total is not None and total > len(data))
+    return data[:max_bytes], truncated, total
+
+
+def oversized_attachment_text(
+    name: str, data: bytes, truncated: bool, total: int | None
+) -> str | None:
+    """Nội dung chữ thay thế cho file đính kèm AI không nên/không thể đọc trọn.
+
+    None = file bình thường, cứ đi đường `bytes_to_part` như cũ.
+    """
+    lowered = name.lower()
+    size_label = _format_size(total if total is not None else len(data))
+
+    if lowered.endswith(_ARCHIVE_EXTENSIONS):
+        return (
+            f"--- File đính kèm: {name} ({size_label}) ---\n"
+            "[File nén — AI không đọc nội dung bên trong; dựa vào mô tả dữ liệu "
+            "trong đề bài.]"
+        )
+    if not truncated:
+        return None
+
+    looks_text = _is_code_file(name) or lowered.endswith(".tsv")
+    if looks_text and b"\x00" not in data[:4096]:
+        text = data.decode("utf-8", errors="replace")
+        # Bỏ dòng cuối bị cắt dở để AI không đọc một bản ghi CSV hỏng.
+        if "\n" in text:
+            text = text[: text.rfind("\n")]
+        return (
+            f"--- File: {name} (CHỈ PHẦN ĐẦU {_format_size(len(data))} / {size_label}) ---\n"
+            f"{text}\n"
+            "[... file gốc còn dài hơn — phần trên chỉ để nắm cấu trúc dữ liệu]"
+        )
+    return (
+        f"--- File đính kèm: {name} ({size_label}) ---\n"
+        "[File quá lớn nên không gửi nội dung cho AI; dựa vào mô tả trong đề bài.]"
+    )
+
+
+def download_attachment_as_part(bucket: str, path: str) -> types.Part:
+    """Như `download_as_part` nhưng chỉ đọc phần đầu file đính kèm lớn."""
+    name = _clean_spec_filename(path)
+    data, truncated, total = _download_head(bucket, path, ATTACHMENT_HEAD_BYTES)
+    note = oversized_attachment_text(name, data, truncated, total)
+    if note is not None:
+        return types.Part.from_text(text=note)
+    return bytes_to_part(name, data)
+
+
+def download_attachment_as_openai_content(bucket: str, path: str) -> dict:
+    """Bản OpenAI của `download_attachment_as_part`."""
+    name = _clean_spec_filename(path)
+    data, truncated, total = _download_head(bucket, path, ATTACHMENT_HEAD_BYTES)
+    note = oversized_attachment_text(name, data, truncated, total)
+    if note is not None:
+        return {"type": "text", "text": note}
+    return bytes_to_openai_content(name, data)
 
 
 def download_as_part(bucket: str, path: str) -> types.Part:

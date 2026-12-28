@@ -1,75 +1,64 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import {
+  AlertCircle,
+  BookOpen,
+  Check,
+  ExternalLink,
+  FileText,
+  Link2,
+  Paperclip,
+  Plus,
+} from "lucide-react";
+import { useState, useTransition, type ReactNode } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  attachAssignmentFiles,
+  discardAttachmentUploads,
+  finalizeAttachmentUploads,
   getAssignmentSpec,
+  prepareAttachmentUploads,
   removeAssignmentAttachment,
   removeAssignmentMainFile,
   replaceAssignmentSpecFile,
   type AssignmentSpec,
   type AssignmentSpecFile,
 } from "@/lib/actions/grading";
-import { CsvTableView } from "@/components/csv-table-view";
 import { isCheckpointAssignment } from "@/lib/assignment-utils";
+import { checkFileReadable } from "@/lib/file-check";
+import {
+  ATTACHMENT_MAX_BYTES,
+  CREATE_FORM_MAX_BYTES,
+  describeAttachmentUploadError,
+  SPEC_BUCKET,
+} from "@/lib/spec-storage";
+import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-function getFileFormatBadge(
-  fileName: string,
-  kind?: AssignmentSpecFile["kind"]
-) {
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  if (kind === "pdf" || ext === "pdf") {
-    return (
-      <span className="rounded bg-rose-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-600 dark:bg-rose-500/20 dark:text-rose-400">
-        PDF
-      </span>
-    );
-  }
-  if (ext === "csv") {
-    return (
-      <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
-        CSV Data
-      </span>
-    );
-  }
-  if (ext === "docx") {
-    return (
-      <span className="rounded bg-blue-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">
-        Word DOCX
-      </span>
-    );
-  }
-  if (["py", "sql", "js", "ts", "json", "html", "css"].includes(ext)) {
-    return (
-      <span className="rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-600 dark:bg-amber-500/20 dark:text-amber-400">
-        {ext.toUpperCase()} Code
-      </span>
-    );
-  }
-  if (kind === "image") {
-    return (
-      <span className="rounded bg-purple-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-purple-600 dark:bg-purple-500/20 dark:text-purple-400">
-        Ảnh
-      </span>
-    );
-  }
-  return (
-    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-      {ext ? ext.toUpperCase() : "File"}
-    </span>
-  );
-}
+import {
+  EmptyState,
+  FileDropZone,
+  FilePreview,
+  FileToolbar,
+  FileTypeTile,
+  fileTypeMeta,
+  type UploadProgress,
+  type ViewFile,
+} from "./spec-file-parts";
+
+const ATTACHMENT_ACCEPT =
+  ".csv,.tsv,.json,.sql,.py,.ipynb,.txt,.md,.pdf,.png,.jpg,.jpeg,.docx,.xlsx,.pptx,.zip";
+const SPEC_ACCEPT = ".txt,.md,.pdf,.png,.jpg,.jpeg,.docx,.ipynb";
+
+type Tab = "main" | "attachments";
 
 export function ViewSpecDialog({
   assignmentId,
@@ -84,7 +73,7 @@ export function ViewSpecDialog({
   variant?: "icon" | "link";
 }) {
   const [open, setOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"main" | "attachments">("main");
+  const [activeTab, setActiveTab] = useState<Tab>("main");
   const [selectedAttachmentIdx, setSelectedAttachmentIdx] = useState(0);
 
   const [spec, setSpec] = useState<AssignmentSpec | null>(null);
@@ -93,23 +82,19 @@ export function ViewSpecDialog({
   const [error, setError] = useState("");
   const [pending, startLoad] = useTransition();
 
-  const [copiedMainContent, setCopiedMainContent] = useState(false);
-  const [copiedAttachmentContent, setCopiedAttachmentContent] = useState(false);
+  const [copiedContent, setCopiedContent] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [confirmDeleteMain, setConfirmDeleteMain] = useState(false);
-  const [confirmDeleteAttPath, setConfirmDeleteAttPath] = useState<string | null>(null);
-
-  // Form đính kèm thêm file
+  // Thêm tệp đính kèm
   const [showAddForm, setShowAddForm] = useState(false);
   const [addPending, startAdd] = useTransition();
   const [addMsg, setAddMsg] = useState("");
-  const addFileInputRef = useRef<HTMLInputElement>(null);
+  const [addProgress, setAddProgress] = useState<UploadProgress | null>(null);
 
-  // Form thay thế file đề chính
+  // Thay file đề chính
   const [showReplaceMainForm, setShowReplaceMainForm] = useState(false);
   const [replacePending, startReplace] = useTransition();
-  const replaceFileInputRef = useRef<HTMLInputElement>(null);
+  const [replaceMsg, setReplaceMsg] = useState("");
 
   function loadSpecData() {
     startLoad(async () => {
@@ -117,6 +102,7 @@ export function ViewSpecDialog({
       if (res.error) {
         setError(res.error);
       } else {
+        setError("");
         setSpec(res.spec ?? null);
         setFiles(res.files ?? []);
         setAssignmentShortPath(res.assignmentShortPath ?? "");
@@ -135,119 +121,189 @@ export function ViewSpecDialog({
     setError("");
     setShowAddForm(false);
     setShowReplaceMainForm(false);
-    setConfirmDeleteMain(false);
-    setConfirmDeleteAttPath(null);
     setAddMsg("");
+    setReplaceMsg("");
     setCopiedLink(false);
-    setCopiedMainContent(false);
-    setCopiedAttachmentContent(false);
+    setCopiedContent(false);
     loadSpecData();
   }
 
-  // Upload thêm tệp dữ liệu vào đề hiện tại
-  function handleAddFiles(formData: FormData) {
+  function switchTab(tab: Tab) {
+    setActiveTab(tab);
+    setCopiedContent(false);
+  }
+
+  // Upload thêm tệp dữ liệu vào đề hiện tại: trình duyệt đẩy THẲNG lên Storage
+  // (không qua Server Action — Vercel chặn body > 4.5MB và làm sập cả trang).
+  function handleAddFiles(picked: File[]) {
     setAddMsg("");
     startAdd(async () => {
-      const res = await attachAssignmentFiles(assignmentId, formData);
-      if (res.error) {
-        setAddMsg(`Lỗi: ${res.error}`);
-      } else {
-        setAddMsg("");
+      const uploaded: string[] = [];
+      try {
+        for (const f of picked) {
+          const unreadable = await checkFileReadable(f);
+          if (unreadable) {
+            setAddMsg(unreadable);
+            return;
+          }
+        }
+
+        const prep = await prepareAttachmentUploads(
+          assignmentId,
+          picked.map((f) => ({ name: f.name, size: f.size }))
+        );
+        if (prep.error || !prep.slots) {
+          setAddMsg(prep.error ?? "Không chuẩn bị được việc tải lên.");
+          return;
+        }
+
+        const supabase = createClient();
+        for (let i = 0; i < prep.slots.length; i++) {
+          const slot = prep.slots[i];
+          const file = picked[i];
+          setAddProgress({
+            current: i,
+            total: prep.slots.length,
+            label: `Đang tải ${file.name}...`,
+          });
+          const { error: uploadErr } = await supabase.storage
+            .from(SPEC_BUCKET)
+            .upload(slot.path, file, {
+              contentType: file.type || "application/octet-stream",
+              upsert: false,
+            });
+          if (uploadErr) {
+            await discardAttachmentUploads(assignmentId, uploaded);
+            setAddMsg(describeAttachmentUploadError(file.name, uploadErr.message));
+            return;
+          }
+          uploaded.push(slot.path);
+        }
+
+        setAddProgress({
+          current: prep.slots.length,
+          total: prep.slots.length,
+          label: "Đang lưu vào đề bài...",
+        });
+        const res = await finalizeAttachmentUploads(assignmentId, uploaded);
+        if (res.error) {
+          await discardAttachmentUploads(assignmentId, uploaded);
+          setAddMsg(res.error);
+          return;
+        }
+
         setShowAddForm(false);
-        if (addFileInputRef.current) addFileInputRef.current.value = "";
+        // Chọn sẵn tệp vừa thêm (nằm cuối danh sách).
+        setSelectedAttachmentIdx(attachmentFiles.length);
         loadSpecData();
         setActiveTab("attachments");
+      } catch (err) {
+        console.error("Tải tệp đính kèm thất bại:", err);
+        if (uploaded.length > 0) {
+          await discardAttachmentUploads(assignmentId, uploaded).catch(
+            (cleanupErr: unknown) =>
+              console.error("Không dọn được tệp tải dở:", cleanupErr)
+          );
+        }
+        setAddMsg("Không tải lên được — kiểm tra kết nối mạng rồi thử lại.");
+      } finally {
+        setAddProgress(null);
       }
     });
   }
 
-  // Thay thế file đề chính
-  function handleReplaceMainFile(formData: FormData) {
-    setAddMsg("");
-    setError("");
+  // Thay thế file đề chính (đi qua Server Action nên giới hạn ~4MB).
+  function handleReplaceMainFile(picked: File[]) {
+    const file = picked[0];
+    if (!file) return;
+    setReplaceMsg("");
     startReplace(async () => {
-      const res = await replaceAssignmentSpecFile(assignmentId, formData);
-      if (res.error) {
-        setError(res.error);
-      } else {
-        setShowReplaceMainForm(false);
-        if (replaceFileInputRef.current) replaceFileInputRef.current.value = "";
-        loadSpecData();
+      try {
+        const formData = new FormData();
+        formData.set("spec_file", file);
+        const res = await replaceAssignmentSpecFile(assignmentId, formData);
+        if (res.error) {
+          setReplaceMsg(res.error);
+        } else {
+          setShowReplaceMainForm(false);
+          loadSpecData();
+        }
+      } catch (err) {
+        // File quá lớn bị Vercel chặn trước khi tới Server Action → báo lỗi
+        // thay vì để cả trang sập.
+        console.error("Thay file đề thất bại:", err);
+        setReplaceMsg(
+          "Không tải lên được file đề — file có thể quá lớn (tối đa khoảng 4MB) hoặc mất kết nối mạng."
+        );
       }
     });
   }
 
-  // Xóa file đề chính
   function handleRemoveMainFile() {
     startLoad(async () => {
       const res = await removeAssignmentMainFile(assignmentId);
       if (res.error) {
         setError(res.error);
       } else {
-        setConfirmDeleteMain(false);
         loadSpecData();
       }
     });
   }
 
-  // Xóa một tệp đính kèm
   function handleRemoveAttachment(filePath: string) {
     startLoad(async () => {
       const res = await removeAssignmentAttachment(assignmentId, filePath);
       if (res.error) {
         setError(res.error);
       } else {
-        setConfirmDeleteAttPath(null);
         setSelectedAttachmentIdx(0);
         loadSpecData();
       }
     });
   }
 
-  // Copy link ngắn gọn nhất (`/d/ptb5`...) để học viên dễ nhìn & gõ tay lên Chrome
+  const mainFile: ViewFile | null =
+    files.find((f) => f.isMain) ?? (spec ? { ...spec, path: "" } : null);
+  const attachmentFiles = files.filter((f) => !f.isMain);
+  const activeAttachment =
+    attachmentFiles[selectedAttachmentIdx] ?? attachmentFiles[0] ?? null;
+  const activeFile = activeTab === "main" ? mainFile : activeAttachment;
+  const isCheckpoint = isCheckpointAssignment(title);
+
+  // Link ngắn nhất (`/d/ptb5`...) để học viên dễ nhìn & gõ tay lên Chrome.
+  const shareShortPath =
+    activeTab === "main"
+      ? assignmentShortPath || mainFile?.shortPath
+      : activeAttachment?.shortPath;
+  const shareUrl =
+    shareShortPath ||
+    activeFile?.url ||
+    (isCheckpoint ? assignmentShortPath || `/checkpoints/${assignmentId}` : "");
+
   function handleCopyFileLink() {
-    const shortTarget =
-      activeTab === "main"
-        ? assignmentShortPath || mainFile?.shortPath
-        : activeAttachment?.shortPath;
-    const rawFallback =
-      activeTab === "main" ? mainFile?.url : activeAttachment?.url;
-    const resolved = shortTarget
-      ? `${window.location.origin}${shortTarget}`
-      : rawFallback || `${window.location.origin}/checkpoints/${assignmentId}`;
+    const resolved = shareShortPath
+      ? `${window.location.origin}${shareShortPath}`
+      : activeFile?.url || `${window.location.origin}/checkpoints/${assignmentId}`;
     navigator.clipboard.writeText(resolved);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   }
 
-  function handleCopyText(text: string, isMain: boolean) {
+  function handleCopyContent(text: string) {
     navigator.clipboard.writeText(text);
-    if (isMain) {
-      setCopiedMainContent(true);
-      setTimeout(() => setCopiedMainContent(false), 2000);
-    } else {
-      setCopiedAttachmentContent(true);
-      setTimeout(() => setCopiedAttachmentContent(false), 2000);
-    }
+    setCopiedContent(true);
+    setTimeout(() => setCopiedContent(false), 2000);
   }
 
-  const mainFile =
-    files.find((f) => f.isMain) ??
-    (spec ? { ...spec, isMain: true, path: "" } : null);
-  const attachmentFiles = files.filter((f) => !f.isMain);
-  const activeAttachment =
-    attachmentFiles[selectedAttachmentIdx] ?? attachmentFiles[0] ?? null;
+  function canCopyText(file: ViewFile): boolean {
+    return (
+      file.kind === "text" &&
+      Boolean(file.content) &&
+      !file.fileName.toLowerCase().endsWith(".csv")
+    );
+  }
 
-  const isCheckpoint = isCheckpointAssignment(title);
-  const isMainCsv =
-    mainFile?.fileName.toLowerCase().endsWith(".csv") &&
-    mainFile.kind === "text" &&
-    typeof mainFile.content === "string";
-
-  const isAttCsv =
-    activeAttachment?.fileName.toLowerCase().endsWith(".csv") &&
-    activeAttachment.kind === "text" &&
-    typeof activeAttachment.content === "string";
+  const totalFiles = (mainFile ? 1 : 0) + attachmentFiles.length;
 
   return (
     <>
@@ -272,637 +328,322 @@ export function ViewSpecDialog({
       )}
 
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl p-5">
-          {/* Header gọn gàng */}
-          <DialogHeader className="gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
-              <div>
-                <DialogTitle className="text-base sm:text-lg font-bold">
+        <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+          {/* ---------- Header ---------- */}
+          <DialogHeader className="gap-0 border-b bg-gradient-to-b from-primary/[0.06] to-transparent px-6 pt-5 text-left">
+            <div className="flex items-start gap-3 pr-8">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <BookOpen className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-lg font-semibold leading-snug">
                   {title}
                 </DialogTitle>
-                <p className="text-xs text-muted-foreground">Buổi {sessionNumber}</p>
-              </div>
-
-              {/* Action trên header */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(() => {
-                  const shortTarget =
-                    activeTab === "main"
-                      ? assignmentShortPath || mainFile?.shortPath
-                      : activeAttachment?.shortPath;
-                  const targetUrl =
-                    shortTarget ||
-                    (activeTab === "main"
-                      ? mainFile?.url
-                      : activeAttachment?.url);
-
-                  return (
-                    <>
-                      {targetUrl && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className={cn(
-                            "h-7 gap-1 px-2 text-xs font-medium transition-colors",
-                            copiedLink
-                              ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                              : "text-primary hover:bg-primary/10"
-                          )}
-                          onClick={handleCopyFileLink}
-                          title={
-                            shortTarget
-                              ? `Copy link ngắn gửi học sinh (${shortTarget})`
-                              : "Copy link file đề trực tiếp để gửi học sinh"
-                          }
-                        >
-                          <span>{copiedLink ? "✓" : "🔗"}</span>
-                          <span>
-                            {copiedLink
-                              ? shortTarget
-                                ? `Đã chép: ${shortTarget}`
-                                : "Đã chép link!"
-                              : "Copy link gửi học sinh"}
-                          </span>
-                        </Button>
-                      )}
-
-                      {targetUrl ? (
-                        <a
-                          href={targetUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground hover:bg-accent"
-                          title="Mở link rút gọn này trên tab mới"
-                        >
-                          <span>↗ Mở xem</span>
-                        </a>
-                      ) : isCheckpoint ? (
-                        <a
-                          href={
-                            assignmentShortPath || `/checkpoints/${assignmentId}`
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-                          title="Mở trang đề bài học viên"
-                        >
-                          <span>↗ Mở xem</span>
-                        </a>
-                      ) : null}
-                    </>
-                  );
-                })()}
+                <DialogDescription asChild>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-foreground/80">
+                      Buổi {sessionNumber}
+                    </span>
+                    {isCheckpoint && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-400">
+                        Checkpoint
+                      </span>
+                    )}
+                    {!pending && totalFiles > 0 && (
+                      <span className="text-muted-foreground">· {totalFiles} tệp</span>
+                    )}
+                  </div>
+                </DialogDescription>
               </div>
             </div>
 
-            {/* Thanh chuyển 2 TAB tối giản */}
-            <div className="flex items-center gap-1 rounded-xl bg-muted/60 p-1 mt-1 w-fit border border-border/40">
-              <button
-                type="button"
-                onClick={() => setActiveTab("main")}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                  activeTab === "main"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>📋</span>
-                <span>Đề bài chính</span>
-                {mainFile && (
-                  <Badge variant="outline" className="h-4 px-1 text-[9px]">
-                    1
-                  </Badge>
-                )}
-              </button>
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+              <div className="-mb-px flex gap-1" role="tablist">
+                <TabButton
+                  active={activeTab === "main"}
+                  onClick={() => switchTab("main")}
+                  icon={<FileText className="size-4" />}
+                  label="Đề bài chính"
+                />
+                <TabButton
+                  active={activeTab === "attachments"}
+                  onClick={() => switchTab("attachments")}
+                  icon={<Paperclip className="size-4" />}
+                  label="Tệp đính kèm"
+                  count={attachmentFiles.length}
+                />
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab("attachments")}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                  activeTab === "attachments"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <span>📎</span>
-                <span>Tệp đính kèm</span>
-                {attachmentFiles.length > 0 && (
-                  <Badge className="h-4 px-1 text-[9px] bg-primary/15 text-primary hover:bg-primary/20 border-none font-bold">
-                    {attachmentFiles.length}
-                  </Badge>
-                )}
-              </button>
+              {shareUrl && (
+                <div className="flex items-center gap-1.5 pb-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCopyFileLink}
+                    className={cn(
+                      "h-8 gap-1.5 text-xs",
+                      copiedLink &&
+                        "border-emerald-500/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    )}
+                    title={
+                      shareShortPath
+                        ? `Copy link ngắn gửi học viên (${shareShortPath})`
+                        : "Copy link file để gửi học viên"
+                    }
+                  >
+                    {copiedLink ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
+                    {copiedLink
+                      ? shareShortPath
+                        ? `Đã chép ${shareShortPath}`
+                        : "Đã chép link"
+                      : "Copy link gửi học viên"}
+                  </Button>
+                  <a
+                    href={shareUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                    title="Mở trang học viên sẽ thấy trên tab mới"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    Xem như học viên
+                  </a>
+                </div>
+              )}
             </div>
           </DialogHeader>
 
-          {/* Form thay thế file đề chính */}
-          {showReplaceMainForm && activeTab === "main" && (
-            <form
-              action={handleReplaceMainFile}
-              className="space-y-2 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3 text-xs"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-foreground">
-                  Chọn file đề bài mới để ghi đè:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowReplaceMainForm(false)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  ✕ Đóng
-                </button>
+          {/* ---------- Body ---------- */}
+          <div className="flex-1 overflow-y-auto px-6 py-5">
+            {pending ? (
+              <div className="space-y-3">
+                <Skeleton className="h-14 w-full rounded-xl" />
+                <Skeleton className="h-[45vh] w-full rounded-xl" />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  ref={replaceFileInputRef}
-                  name="spec_file"
-                  type="file"
-                  accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.docx,.ipynb"
-                  className="h-8 text-xs file:text-xs"
-                  required
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={replacePending}
-                  className="h-8 shrink-0 text-xs font-medium"
-                >
-                  {replacePending ? "Đang tải..." : "Tải lên & Ghi đè"}
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {/* Form thêm tệp đính kèm */}
-          {showAddForm && activeTab === "attachments" && (
-            <form
-              action={handleAddFiles}
-              className="space-y-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-3 text-xs"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-foreground">
-                  Chọn file đính kèm (CSV, JSON, Python, Slide...):
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowAddForm(false)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  ✕ Đóng
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  ref={addFileInputRef}
-                  name="attachment_files"
-                  type="file"
-                  multiple
-                  accept=".csv,.json,.sql,.py,.ipynb,.txt,.md,.pdf,.png,.jpg,.jpeg,.docx"
-                  className="h-8 text-xs file:text-xs"
-                  required
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={addPending}
-                  className="h-8 shrink-0 text-xs font-medium"
-                >
-                  {addPending ? "Đang tải..." : "Tải lên"}
-                </Button>
-              </div>
-              {addMsg && (
-                <p className="text-xs font-medium text-destructive">{addMsg}</p>
-              )}
-            </form>
-          )}
-
-          {pending && (
-            <p className="py-12 text-center text-xs text-muted-foreground">
-              Đang tải tài liệu...
-            </p>
-          )}
-
-          {error && (
-            <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-              {error}
-            </p>
-          )}
-
-          {/* NỘI DUNG 2 TAB */}
-          {!pending && !error && (
-            <div className="pt-1">
-              {/* TAB 1: ĐỀ BÀI CHÍNH */}
-              {activeTab === "main" && (
-                <div className="space-y-3">
-                  {mainFile ? (
-                    <>
-                      {/* Toolbar Đề chính */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/30 px-3 py-2 text-xs border border-border/60">
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="truncate font-semibold text-foreground text-xs sm:text-sm">
-                            {mainFile.fileName}
-                          </span>
-                          {getFileFormatBadge(mainFile.fileName, mainFile.kind)}
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {!isMainCsv &&
-                            mainFile.kind === "text" &&
-                            mainFile.content && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() =>
-                                  handleCopyText(mainFile.content ?? "", true)
-                                }
-                                className="h-7 px-2 text-xs gap-1"
-                              >
-                                <span>{copiedMainContent ? "✓" : "📋"}</span>
-                                <span>{copiedMainContent ? "Đã chép" : "Sao chép"}</span>
-                              </Button>
-                            )}
-
-                          {(mainFile.shortPath || mainFile.url) && (
-                            <a
-                              href={mainFile.shortPath || mainFile.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground hover:bg-accent"
-                              title="Mở xem bằng link ngắn trên tab mới"
-                            >
-                              <span>↗ Mở xem</span>
-                            </a>
-                          )}
-
-                          {mainFile.url && (
-                            <a
-                              href={mainFile.url}
-                              download={mainFile.fileName}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                            >
-                              <span>⬇ Tải</span>
-                            </a>
-                          )}
-
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setShowReplaceMainForm(!showReplaceMainForm);
-                              setShowAddForm(false);
-                            }}
-                            className="h-7 px-2 text-xs"
-                          >
-                            🔄 Thay file
-                          </Button>
-
-                          {confirmDeleteMain ? (
-                            <div className="inline-flex items-center gap-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs">
-                              <span className="text-[11px] font-medium text-destructive">
-                                Xóa?
-                              </span>
-                              <button
-                                type="button"
-                                onClick={handleRemoveMainFile}
-                                className="font-bold text-destructive hover:underline cursor-pointer"
-                              >
-                                Có
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteMain(false)}
-                                className="text-muted-foreground hover:text-foreground cursor-pointer ml-1"
-                              >
-                                Hủy
-                              </button>
-                            </div>
-                          ) : (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirmDeleteMain(true)}
-                              className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            >
-                              ✕ Xóa
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Khung xem đề chính */}
-                      {mainFile.kind === "pdf" && (
-                        mainFile.url ? (
-                          <div className="overflow-hidden rounded-xl border border-border/80 shadow-inner bg-card">
-                            <iframe
-                              src={`${mainFile.url}#view=FitH`}
-                              title={mainFile.fileName}
-                              className="h-[68vh] min-h-[500px] w-full border-none"
-                            />
-                          </div>
-                        ) : (
-                          <div className="rounded-xl border border-dashed p-8 text-center bg-muted/10 space-y-2">
-                            <p className="text-xs font-semibold text-muted-foreground">
-                              Đang chuẩn bị đường dẫn xem file PDF...
-                            </p>
-                          </div>
-                        )
-                      )}
-
-                      {isMainCsv && (
-                        <CsvTableView
-                          content={
-                            (mainFile as AssignmentSpecFile & { content: string })
-                              .content
-                          }
-                          fileName={mainFile.fileName}
-                          downloadUrl={mainFile.url}
-                          hideGuide={true}
-                        />
-                      )}
-
-                      {!isMainCsv && mainFile.kind === "text" && (
-                        <pre className="max-h-[68vh] overflow-auto rounded-xl border bg-muted/20 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
-                          {mainFile.content}
-                        </pre>
-                      )}
-
-                      {mainFile.kind === "image" && mainFile.url && (
-                        <div className="overflow-hidden rounded-xl border bg-muted/20 p-2 text-center">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={mainFile.url}
-                            alt={mainFile.fileName}
-                            className="max-h-[68vh] w-full rounded-lg object-contain mx-auto"
-                          />
-                        </div>
-                      )}
-
-                      {mainFile.kind === "download" && (
-                        <div className="rounded-xl border border-dashed p-8 text-center bg-muted/10 space-y-2">
-                          <span className="text-3xl">📦</span>
-                          <p className="text-xs font-semibold text-foreground">
-                            {mainFile.fileName}
-                          </p>
-                          {mainFile.url && (
-                            <a
-                              href={mainFile.url}
-                              download={mainFile.fileName}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                            >
-                              ⬇ Tải file về máy
-                            </a>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="rounded-xl border border-dashed p-8 text-center bg-muted/10 space-y-2">
-                      <p className="text-xs font-semibold text-foreground">
-                        Chưa có file đề bài chính
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setShowReplaceMainForm(true)}
-                        className="h-8 text-xs font-medium"
-                      >
-                        + Tải file đề lên
-                      </Button>
-                    </div>
-                  )}
+            ) : error ? (
+              <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <div className="space-y-2">
+                  <p>{error}</p>
+                  <Button variant="outline" size="sm" onClick={loadSpecData}>
+                    Thử lại
+                  </Button>
                 </div>
-              )}
+              </div>
+            ) : activeTab === "main" ? (
+              <div className="space-y-4">
+                {showReplaceMainForm && (
+                  <FileDropZone
+                    title={mainFile ? "Thay file đề bài chính" : "Tải file đề bài lên"}
+                    hint="PDF, Word, ảnh, .txt/.md, .ipynb · tối đa 4MB"
+                    accept={SPEC_ACCEPT}
+                    multiple={false}
+                    maxBytes={CREATE_FORM_MAX_BYTES}
+                    submitLabel={() => (mainFile ? "Tải lên & ghi đè" : "Tải lên")}
+                    pending={replacePending}
+                    progress={
+                      replacePending
+                        ? { current: 0, total: 1, label: "Đang tải file đề..." }
+                        : null
+                    }
+                    error={replaceMsg}
+                    onSubmit={handleReplaceMainFile}
+                    onCancel={() => {
+                      setShowReplaceMainForm(false);
+                      setReplaceMsg("");
+                    }}
+                  />
+                )}
 
-              {/* TAB 2: TỆP ĐÍNH KÈM */}
-              {activeTab === "attachments" && (
-                <div className="space-y-3">
-                  {attachmentFiles.length === 0 ? (
-                    !showAddForm && (
-                      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 p-10 text-center">
-                        <span className="text-3xl">📎</span>
-                        <p className="mt-2 text-xs sm:text-sm font-semibold text-foreground">
-                          Chưa có tệp đính kèm nào
-                        </p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="mt-3 h-8 text-xs font-medium gap-1"
-                          onClick={() => setShowAddForm(true)}
-                        >
-                          + Đính kèm file ngay
+                {mainFile ? (
+                  <>
+                    <FileToolbar
+                      file={mainFile}
+                      canCopy={canCopyText(mainFile)}
+                      copied={copiedContent}
+                      onCopy={() => handleCopyContent(mainFile.content ?? "")}
+                      onReplace={() => {
+                        setShowReplaceMainForm((v) => !v);
+                        setReplaceMsg("");
+                      }}
+                      deleteTitle="Xóa file đề bài chính?"
+                      deleteDescription={`File "${mainFile.fileName}" sẽ bị xóa khỏi đề và kho lưu trữ. Tệp đính kèm vẫn giữ nguyên.`}
+                      onDelete={handleRemoveMainFile}
+                    />
+                    <FilePreview file={mainFile} />
+                  </>
+                ) : (
+                  !showReplaceMainForm && (
+                    <EmptyState
+                      icon={<FileText className="size-8 text-muted-foreground/60" />}
+                      title="Chưa có file đề bài chính"
+                      description="Tải file đề lên để học viên xem và AI dùng khi chấm bài."
+                      action={
+                        <Button size="sm" onClick={() => setShowReplaceMainForm(true)} className="gap-1.5">
+                          <Plus className="size-3.5" />
+                          Tải file đề lên
                         </Button>
-                      </div>
-                    )
-                  ) : (
-                    <>
-                      {/* Thanh chọn tệp đính kèm nếu có từ 2 file trở lên */}
-                      {attachmentFiles.length > 1 && (
-                        <div className="flex flex-wrap items-center gap-1.5 pb-1">
-                          {attachmentFiles.map((file, idx) => {
-                            const isSelected = idx === selectedAttachmentIdx;
-                            return (
+                      }
+                    />
+                  )
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {showAddForm && (
+                  <FileDropZone
+                    title="Thêm tệp đính kèm"
+                    hint="CSV, JSON, Python, PDF, Slide, ZIP… · tối đa 50MB mỗi file"
+                    accept={ATTACHMENT_ACCEPT}
+                    multiple
+                    maxBytes={ATTACHMENT_MAX_BYTES}
+                    submitLabel={(n) => (n > 1 ? `Tải lên ${n} tệp` : "Tải lên")}
+                    pending={addPending}
+                    progress={addProgress}
+                    error={addMsg}
+                    onSubmit={handleAddFiles}
+                    onCancel={() => {
+                      setShowAddForm(false);
+                      setAddMsg("");
+                    }}
+                  />
+                )}
+
+                {attachmentFiles.length === 0 ? (
+                  !showAddForm && (
+                    <EmptyState
+                      icon={<Paperclip className="size-8 text-muted-foreground/60" />}
+                      title="Chưa có tệp đính kèm nào"
+                      description="Thêm file dữ liệu (CSV, JSON, code mẫu…) để học viên tải về và AI đối chiếu khi chấm."
+                      action={
+                        <Button size="sm" onClick={() => setShowAddForm(true)} className="gap-1.5">
+                          <Plus className="size-3.5" />
+                          Thêm tệp đính kèm
+                        </Button>
+                      }
+                    />
+                  )
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-[230px_minmax(0,1fr)]">
+                    {/* Danh sách tệp */}
+                    <aside className="space-y-2">
+                      <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {attachmentFiles.length} tệp
+                      </p>
+                      <ul className="space-y-1">
+                        {attachmentFiles.map((file, idx) => {
+                          const selected = file === activeAttachment;
+                          return (
+                            <li key={`${file.path}-${idx}`}>
                               <button
-                                key={`${file.path}-${idx}`}
                                 type="button"
-                                onClick={() => setSelectedAttachmentIdx(idx)}
+                                onClick={() => {
+                                  setSelectedAttachmentIdx(idx);
+                                  setCopiedContent(false);
+                                }}
                                 className={cn(
-                                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
-                                  isSelected
-                                    ? "bg-primary text-primary-foreground font-semibold shadow-xs"
-                                    : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  "flex w-full items-center gap-2.5 rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer",
+                                  selected
+                                    ? "border-primary/40 bg-primary/5 shadow-xs"
+                                    : "border-transparent hover:bg-muted/60"
                                 )}
                               >
-                                <span>{file.fileName}</span>
-                                {getFileFormatBadge(file.fileName, file.kind)}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Toolbar tệp đính kèm hiển thị đồng bộ như phần trên */}
-                      {activeAttachment && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/30 px-3 py-2 text-xs border border-border/60">
-                          <div className="flex items-center gap-2 truncate">
-                            <span className="truncate font-semibold text-foreground text-xs sm:text-sm">
-                              {activeAttachment.fileName}
-                            </span>
-                            {getFileFormatBadge(
-                              activeAttachment.fileName,
-                              activeAttachment.kind
-                            )}
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {!isAttCsv &&
-                              activeAttachment.kind === "text" &&
-                              activeAttachment.content && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() =>
-                                    handleCopyText(
-                                      activeAttachment.content ?? "",
-                                      false
-                                    )
-                                  }
-                                  className="h-7 px-2 text-xs gap-1"
-                                >
-                                  <span>
-                                    {copiedAttachmentContent ? "✓" : "📋"}
+                                <FileTypeTile fileName={file.fileName} kind={file.kind} size="sm" />
+                                <span className="min-w-0 flex-1">
+                                  <span
+                                    className={cn(
+                                      "block truncate text-xs",
+                                      selected ? "font-semibold text-foreground" : "font-medium text-foreground/80"
+                                    )}
+                                    title={file.fileName}
+                                  >
+                                    {file.fileName}
                                   </span>
-                                  <span>
-                                    {copiedAttachmentContent ? "Đã chép" : "Sao chép"}
+                                  <span className="block text-[10px] text-muted-foreground">
+                                    {fileTypeMeta(file.fileName, file.kind).label}
                                   </span>
-                                </Button>
-                              )}
-
-                            {(activeAttachment.shortPath ||
-                              activeAttachment.url) && (
-                              <a
-                                href={
-                                  activeAttachment.shortPath ||
-                                  activeAttachment.url
-                                }
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground hover:bg-accent"
-                                title="Mở xem bằng link ngắn trên tab mới"
-                              >
-                                <span>↗ Mở xem</span>
-                              </a>
-                            )}
-
-                            {activeAttachment.url && (
-                              <a
-                                href={activeAttachment.url}
-                                download={activeAttachment.fileName}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                              >
-                                <span>⬇ Tải</span>
-                              </a>
-                            )}
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2 text-xs"
-                              onClick={() => setShowAddForm(!showAddForm)}
-                            >
-                              <span>{showAddForm ? "✕ Đóng" : "+ Thêm tệp"}</span>
-                            </Button>
-
-                            {confirmDeleteAttPath === activeAttachment.path ? (
-                              <div className="inline-flex items-center gap-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs">
-                                <span className="text-[11px] font-medium text-destructive">
-                                  Xóa?
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleRemoveAttachment(activeAttachment.path)
-                                  }
-                                  className="font-bold text-destructive hover:underline cursor-pointer"
-                                >
-                                  Có
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteAttPath(null)}
-                                  className="text-muted-foreground hover:text-foreground cursor-pointer ml-1"
-                                >
-                                  Hủy
-                                </button>
-                              </div>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  setConfirmDeleteAttPath(activeAttachment.path)
-                                }
-                                className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                              >
-                                ✕ Xóa
-                              </Button>
-                            )}
-                          </div>
-                        </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {!showAddForm && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAddForm(true)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed px-2 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary cursor-pointer"
+                        >
+                          <Plus className="size-3.5" />
+                          Thêm tệp
+                        </button>
                       )}
+                    </aside>
 
-                      {/* Khung hiển thị nội dung tệp đính kèm đang chọn */}
-                      {activeAttachment && (
-                        <div className="pt-1">
-                          {isAttCsv && (
-                            <CsvTableView
-                              content={activeAttachment.content as string}
-                              fileName={activeAttachment.fileName}
-                              downloadUrl={activeAttachment.url}
-                              hideGuide={true}
-                            />
-                          )}
-
-                          {!isAttCsv && activeAttachment.kind === "text" && (
-                            <pre className="max-h-[68vh] overflow-auto rounded-xl border bg-muted/20 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
-                              {activeAttachment.content}
-                            </pre>
-                          )}
-
-                          {activeAttachment.kind === "pdf" && activeAttachment.url && (
-                            <div className="overflow-hidden rounded-xl border border-border/80 shadow-inner">
-                              <iframe
-                                src={`${activeAttachment.url}#view=FitH`}
-                                title={activeAttachment.fileName}
-                                className="h-[68vh] min-h-[500px] w-full border-none"
-                              />
-                            </div>
-                          )}
-
-                          {activeAttachment.kind === "image" && activeAttachment.url && (
-                            <div className="overflow-hidden rounded-xl border bg-muted/20 p-2 text-center">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={activeAttachment.url}
-                                alt={activeAttachment.fileName}
-                                className="max-h-[68vh] w-full rounded-lg object-contain mx-auto"
-                              />
-                            </div>
-                          )}
-
-                          {activeAttachment.kind === "download" && (
-                            <div className="rounded-xl border border-dashed p-8 text-center bg-muted/10 space-y-2">
-                              <span className="text-3xl">📦</span>
-                              <p className="text-xs font-semibold text-foreground">
-                                {activeAttachment.fileName}
-                              </p>
-                              {activeAttachment.url && (
-                                <a
-                                  href={activeAttachment.url}
-                                  download={activeAttachment.fileName}
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                                >
-                                  ⬇ Tải file về máy
-                                </a>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                    {/* Nội dung tệp đang chọn */}
+                    {activeAttachment && (
+                      <section className="min-w-0 space-y-3">
+                        <FileToolbar
+                          file={activeAttachment}
+                          canCopy={canCopyText(activeAttachment)}
+                          copied={copiedContent}
+                          onCopy={() => handleCopyContent(activeAttachment.content ?? "")}
+                          deleteTitle="Xóa tệp đính kèm?"
+                          deleteDescription={`Tệp "${activeAttachment.fileName}" sẽ bị xóa khỏi đề và kho lưu trữ.`}
+                          onDelete={() => handleRemoveAttachment(activeAttachment.path)}
+                        />
+                        <FilePreview file={activeAttachment} />
+                      </section>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  label,
+  count,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: ReactNode;
+  label: string;
+  count?: number;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-1.5 border-b-2 px-3 pb-2.5 pt-1 text-sm font-medium transition-colors cursor-pointer",
+        active
+          ? "border-primary text-foreground"
+          : "border-transparent text-muted-foreground hover:text-foreground"
+      )}
+    >
+      {icon}
+      {label}
+      {count ? (
+        <span
+          className={cn(
+            "rounded-full px-1.5 py-px text-[10px] font-semibold",
+            active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+          )}
+        >
+          {count}
+        </span>
+      ) : null}
+    </button>
   );
 }
