@@ -7,7 +7,7 @@
  */
 
 (function initCodeLumaBridge() {
-  const BRIDGE_VERSION = "1.4.5";
+  const BRIDGE_VERSION = "1.5.0";
 
   // Đánh dấu cho web CodeLuma biết Extension đã được cài sẵn
   document.documentElement.dataset.codelumaLmsBridge = BRIDGE_VERSION;
@@ -88,6 +88,45 @@
         };
       }
       return { handled: false };
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  /** Đọc sản phẩm cuối khóa (hoặc bình luận AI) của 1 học viên cho nút "Điền sản phẩm". */
+  async function fetchStudentProduct(payload) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 62000);
+    try {
+      const resp = await fetch("/api/lms/student-product", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (resp.status === 404) {
+        return {
+          ok: false,
+          error:
+            "Bản CodeLuma đang mở chưa hỗ trợ Điền sản phẩm — cần cập nhật (deploy) web trước.",
+        };
+      }
+      const data = await resp.json().catch(() => null);
+      if (data && typeof data.ok === "boolean") return data;
+      return {
+        ok: false,
+        error: `CodeLuma trả lỗi HTTP ${resp.status} khi đọc sản phẩm.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err?.name === "AbortError"
+            ? "CodeLuma phản hồi quá lâu — hãy thử lại."
+            : "Không kết nối được CodeLuma — hãy kiểm tra mạng rồi thử lại.",
+      };
     } finally {
       clearTimeout(timeoutId);
     }
@@ -213,6 +252,11 @@
           sendResponse({ ok: false, fallbackNeeded: true });
         }
       })();
+      return true;
+    }
+
+    if (message.type === "CODELUMA_EXEC_STUDENT_PRODUCT") {
+      fetchStudentProduct(message.payload || {}).then(sendResponse);
       return true;
     }
 

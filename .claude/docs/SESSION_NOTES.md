@@ -3,6 +3,14 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Nút "Điền Sản Phẩm" Trên LMS (2026-12-29, bởi: Claude — nhánh `feature/lms-product-fill`, 0 migration, 0 dep mới, extension `v1.5.0`)
+- **Luồng:** popup "Sản phẩm của học sinh" trên LMS → `content-lms-product.js` → `background.js` → tab CodeLuma đang đăng nhập → `POST /api/lms/student-product` (`part: product | comment`, chỉ đọc, qua RLS) → điền tiêu đề, ảnh, link, bình luận AI (`/generate-product-comment`). KHÔNG tự Save, không điền đè sản phẩm đã lưu, trùng tên/nhiều lớp khớp thì từ chối.
+- **DOM LMS:** mọi sản phẩm của 1 em nằm CHUNG một `<form>`, id ô bị lặp (`#title`, `#comment`...) → phải truy vấn trong từng thẻ. Sản phẩm đã lưu nhận ra bằng mốc `dd/mm/yyyy hh:mm` ở đầu thẻ.
+- **Ảnh:** link do học viên nhập nên tải bằng `fetchProductImage` (`credentials: "omit"`), KHÔNG dùng `fetchUrlIntoBase64` (gửi kèm cookie GV).
+- **Đã thử trên LMS thật:** các hàm điền chạy trên form chưa lưu với dữ liệu giả. **Chưa thử:** cả chuỗi qua extension thật, và chất lượng bình luận AI thật. Cần deploy web + ai-service, rồi Reload extension.
+- Đã điền tay + Save sản phẩm em Nguyễn Trung Khánh (BH-CSA06) lên LMS theo yêu cầu user.
+
+---
 ## 📝 Điền Demo Score Sang LMS + Thang Demo Theo Khóa (2026-12-28, bởi: Claude — nhánh `fix/lms-demo-score-fill`)
 - **Sự cố:** extension không điền ô Demo Score (user tưởng do dấu phẩy — KHÔNG phải: dấu phẩy chỉ là hiển thị `type=number` theo locale vi). Kiểm tra trên LMS thật (BH-CSA06 buổi 14, chỉ đọc): `closest("div").parentElement` chỉ tới lớp bọc MUI → nhãn rỗng → bỏ qua cả 5 ô. Sửa `findDemoRowForInput`.
 - **Thang theo khóa:** đọc `courseProcess.finalSession.demoScore` của 28 khóa trên LMS → `web/src/lib/demo-rubrics.ts`; card, chia đều điểm, copy text, ai-service (`demo_rubric`) dùng thang khóa. Xem DECISIONS.md.
