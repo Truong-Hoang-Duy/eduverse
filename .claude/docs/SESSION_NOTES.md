@@ -3,6 +3,13 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Tin Zalo Buổi Thuyết Trình Tự Nhiên Hơn (2026-12-29, bởi: Claude — nhánh `feature/natural-zalo-report`, 0 migration, 0 dep mới)
+- **Yêu cầu user:** gửi bản tự viết lại của tin buổi 14, thấy tự nhiên hơn. Khung 4 nhịp cũ nhét điểm yếu giữa đoạn rồi "Nhờ vậy, ..." nên gượng.
+- **Đã làm:** `narrative_style` + `final_presentation` dùng `_build_zalo_presentation_instruction` (mẫu: `ZALO_PRESENTATION_STYLE_EXAMPLE`), trả thêm `gop_y`; web ghép bằng `fillZaloTemplate`, placeholder mới `{gop_y}`; XÓA nút "⚡ Thêm bộ mẫu theo hình thức buổi học" cùng `seedDefaultTemplate` (user yêu cầu) — GV tự tạo mẫu. Buổi thường/SPCK/kiểm tra giữ nguyên.
+- **Chưa nghiệm thu:** câu văn do AI thật viết. ai-service production (Render) không phản hồi `/health` từ trước lần deploy này.
+- **Mẫu tin của user trong DB (user yêu cầu):** đổi tên "Thông báo buổi học" → "Buổi học hàng tuần", "SPCK" → "Làm sản phẩm cuối khóa", thay câu chốt (user không thích "vào xem thêm"); mẫu "Demo day" dùng `{gop_y}` tạo sau khi web deploy xong.
+
+---
 ## 📝 Nút "Điền Sản Phẩm" Trên LMS (2026-12-29, bởi: Claude — nhánh `feature/lms-product-fill`, 0 migration, 0 dep mới, extension `v1.5.0`)
 - **Luồng:** popup "Sản phẩm của học sinh" trên LMS → `content-lms-product.js` → `background.js` → tab CodeLuma đang đăng nhập → `POST /api/lms/student-product` (`part: product | comment`, chỉ đọc, qua RLS) → điền tiêu đề, ảnh, link, bình luận AI (`/generate-product-comment`). KHÔNG tự Save, không điền đè sản phẩm đã lưu, trùng tên/nhiều lớp khớp thì từ chối.
 - **DOM LMS:** mọi sản phẩm của 1 em nằm CHUNG một `<form>`, id ô bị lặp (`#title`, `#comment`...) → phải truy vấn trong từng thẻ. Sản phẩm đã lưu nhận ra bằng mốc `dd/mm/yyyy hh:mm` ở đầu thẻ.

@@ -778,11 +778,85 @@ _ZALO_NARRATIVE_SLOT2_BY_FORMAT: dict[str, str] = {
         "thái độ làm bài — tự lập, đọc kỹ đề, bình tĩnh xử lý phần khó, sử dụng "
         "thời gian hợp lý (KHÔNG viết 'phát biểu sôi nổi' vì đây là buổi kiểm tra)"
     ),
-    "final_presentation": (
-        "phần trình bày — tự tin giới thiệu sản phẩm, trả lời câu hỏi của thầy và "
-        "các bạn, lắng nghe góp ý"
-    ),
 }
+
+# Bản user tự viết lại từ tin AI của buổi 14 (2026-12-29) vì thấy tự nhiên hơn:
+# điểm tốt và điểm cần nâng cấp nằm ở hai phần riêng, câu ngắn, không "Nhờ vậy".
+ZALO_PRESENTATION_STYLE_EXAMPLE: tuple[str, str] = (
+    "Lớp duy trì nề nếp tốt và làm việc nghiêm túc. Nhiều bạn tự tin giới thiệu "
+    "sản phẩm, chạy demo các tính năng cốt lõi, tiếp thu góp ý và giải đáp câu hỏi "
+    "của giám khảo khá rõ ràng. Việc hoàn thiện sản phẩm, kiểm thử luồng dữ liệu và "
+    "chuẩn bị slide từ buổi trước đã tạo nên sự mạch lạc cho phần trình bày.",
+    "Khả năng tương tác với người nghe còn chưa nhiều. Ở các buổi thuyết trình sau, "
+    "các em có thể đặt câu hỏi gợi mở để phần trao đổi tự nhiên hơn và tăng tính "
+    "tương tác cho buổi thuyết trình.",
+)
+
+
+def _build_zalo_presentation_instruction(
+    is_one_on_one: bool,
+    absent_count: int | None,
+    has_previous_content: bool = False,
+) -> str:
+    """Hướng dẫn loi_nhan + gop_y cho buổi thuyết trình (narrative_style).
+
+    Tách điểm cần nâng cấp thành mảnh riêng: gộp chung một đoạn thì model nối
+    gượng kiểu "...còn hạn chế. Nhờ vậy, các em..." (user báo 2026-12-29)."""
+    subject = "em" if is_one_on_one else "các em"
+    if is_one_on_one:
+        who_rule = "Chỉ có 1 học viên — viết đúng về em này, gọi 'em' (không gọi tên)."
+        opening = "Em chuẩn bị bài nghiêm túc..."
+        improvement_scope = "MỘT điểm em cần cải thiện nhất"
+    else:
+        who_rule = (
+            "QUY TẮC SỐ ĐÔNG: chỉ nói chung cả lớp khi khoảng một nửa số em trở lên có "
+            "biểu hiện đó; ít hơn thì dùng 'nhiều bạn', 'nhiều em', 'một số em'. Không "
+            "nêu tên học viên, không mở 2 câu liên tiếp bằng 'Các em...'."
+        )
+        opening = "Lớp giữ nề nếp tốt..."
+        improvement_scope = "MỘT điểm nhiều em cùng cần cải thiện nhất"
+    if has_previous_content:
+        preparation = (
+            "Phần chuẩn bị ở 'Nội dung buổi trước' bên dưới đã giúp bài trình bày ra sao "
+            "(chỉ khi dữ liệu nhận xét không cho thấy điều ngược lại)"
+        )
+    else:
+        preparation = (
+            "Một điểm mạnh nữa của phần trình bày có trong dữ liệu — KHÔNG có dữ liệu "
+            "buổi trước nên TUYỆT ĐỐI KHÔNG bịa việc chuẩn bị từ buổi trước"
+        )
+    good, improve = ZALO_PRESENTATION_STYLE_EXAMPLE
+    return (
+        "2. loi_nhan và 3. gop_y — VĂN PHONG QUAN SÁT LỚP HỌC, BUỔI THUYẾT TRÌNH (phần "
+        "này ƯU TIÊN HƠN hướng dẫn 'loi_nhan' ở mục hình thức buổi học phía trên):\n"
+        "   Viết như thầy nhắn cho phụ huynh sau buổi báo cáo: ấm, rõ, câu gọn. Mỗi mảnh "
+        "là một đoạn văn xuôi, KHÔNG xuống dòng, KHÔNG gạch đầu dòng, KHÔNG tự thêm "
+        "tiêu đề (mẫu tin đã có sẵn).\n"
+        "   A. loi_nhan — CHỈ ĐIỂM TỐT, tối đa 3 câu (khoảng 50-80 từ):\n"
+        f"   (1) Nề nếp, thái độ — câu ngắn nhất, VD '{opening}'. "
+        f"{_zalo_attendance_rule(subject, absent_count)}\n"
+        "   (2) Phần trình bày: giới thiệu sản phẩm, chạy demo, tiếp thu góp ý, trả lời "
+        "câu hỏi — chỉ nêu việc có trong dữ liệu.\n"
+        f"   (3) {preparation}.\n"
+        "   TUYỆT ĐỐI KHÔNG đưa điểm yếu vào loi_nhan, kể cả vế 'nhưng...'.\n"
+        "   B. gop_y — ĐIỂM CẦN NÂNG CẤP, 2 câu (khoảng 30-50 từ): câu đầu nói thẳng mà "
+        f"nhẹ nhàng {improvement_scope}; câu sau gợi ý một việc cụ thể để làm tốt hơn ở "
+        "lần thuyết trình sau và nó giúp được gì. Dữ liệu không có điểm cần cải thiện "
+        "nào thì trả chuỗi rỗng \"\", KHÔNG bịa.\n"
+        "   C. QUY TẮC CHUNG:\n"
+        f"   - {who_rule}\n"
+        "   - Mọi nhận định phải có căn cứ trong dữ liệu bên dưới; chỉ nhắc 'giám khảo' "
+        "hay 'khán giả' khi dữ liệu có nói tới. Thiếu dữ liệu thì viết ít mà đúng.\n"
+        "   - KHÔNG dùng 'Nhờ vậy', 'Nhờ đó', 'Bên cạnh đó', 'Ngoài ra', 'Đồng thời', "
+        "'Tuy nhiên' để nối câu; để mỗi câu tự đứng được.\n"
+        "   - Giáo viên CHỈ là 'thầy' — TUYỆT ĐỐI KHÔNG 'cô', 'thầy cô', 'thầy/cô'.\n"
+        "   - CẤM mở bằng 'Trong buổi học...', 'Hôm nay...'; từ đại ngôn ('tuyệt vời', "
+        "'xuất sắc'); khẩu hiệu ('cố gắng hơn nữa'); emoji; câu cảm thán.\n"
+        "   D. MẪU CỦA GIÁO VIÊN (chỉ học GIỌNG VĂN và CÁCH TÁCH 2 PHẦN, KHÔNG chép câu "
+        "chữ, KHÔNG lấy chi tiết của mẫu làm dữ liệu):\n"
+        f"   • loi_nhan: \"{good}\"\n"
+        f"   • gop_y: \"{improve}\""
+    )
 
 
 def _build_zalo_narrative_instruction(
@@ -932,7 +1006,8 @@ def build_zalo_summary_prompt(
     2026-07-21). Lớp >1 người giữ nguyên hành vi cũ: nhận xét chung, không
     nêu tên — ĐỪNG đổi lại 2 quy tắc này khi is_one_on_one=False.
 
-    CHỈ trả về 2 mảnh nội dung động (`tom_tat`, `loi_nhan`) — KHÔNG nhận
+    CHỈ trả về các mảnh nội dung động (`tom_tat`, `loi_nhan`, và `gop_y` cho
+    buổi thuyết trình ở narrative_style) — KHÔNG nhận
     `template_text` và KHÔNG ghép vào mẫu nữa (đổi 2026-09-04). Việc ghép mẫu
     làm bằng string replace thuần ở `web/src/lib/actions/zalo.ts` để mẫu GV
     đã chọn được giữ NGUYÊN VĂN, không còn rủi ro model diễn đạt lại cấu trúc/
@@ -997,7 +1072,15 @@ def build_zalo_summary_prompt(
             "- 'loi_nhan': Đánh giá chung về mức độ tiếp thu, sự tập trung và tinh thần thực hành của học sinh."
         )
 
-    if narrative_style:
+    # Chỉ buổi thuyết trình ở văn phong mới mới có mảnh thứ ba `gop_y`.
+    has_feedback_part = narrative_style and session_format == "final_presentation"
+    if has_feedback_part:
+        loi_nhan_instruction = _build_zalo_presentation_instruction(
+            is_one_on_one=is_one_on_one,
+            absent_count=absent_count,
+            has_previous_content=bool(previous_session_content.strip()),
+        )
+    elif narrative_style:
         loi_nhan_instruction = _build_zalo_narrative_instruction(
             is_one_on_one=is_one_on_one,
             absent_count=absent_count,
@@ -1029,6 +1112,11 @@ def build_zalo_summary_prompt(
                 f"Nội dung buổi trước: {previous_session_content.strip()}"
             )
 
+    part_count_word, part_count = ("BA", 3) if has_feedback_part else ("HAI", 2)
+    feedback_json = (
+        ', "gop_y": "<điểm cần nâng cấp, hoặc chuỗi rỗng>"' if has_feedback_part else ""
+    )
+
     return "\n".join(
         [
             SYSTEM_ROLE,
@@ -1037,8 +1125,8 @@ def build_zalo_summary_prompt(
             intro_rule,
             focus_rule,
             format_guidance,
-            "Hãy viết ĐÚNG HAI mảnh nội dung sau — giáo viên sẽ tự ghép vào mẫu "
-            "tin có sẵn, bạn KHÔNG cần và KHÔNG được viết thêm gì khác ngoài 2 "
+            f"Hãy viết ĐÚNG {part_count_word} mảnh nội dung sau — giáo viên sẽ tự ghép vào "
+            f"mẫu tin có sẵn, bạn KHÔNG cần và KHÔNG được viết thêm gì khác ngoài {part_count} "
             "mảnh này (không lời chào, không tiêu đề, không phần nào khác):",
             "1. tom_tat — CHỈ liệt kê các kiến thức/khái niệm chính của buổi (dựa "
             "vào Nội dung buổi học bên dưới), MỖI KIẾN THỨC XUỐNG DÒNG RIÊNG, MỖI "
@@ -1060,7 +1148,7 @@ def build_zalo_summary_prompt(
             *narrative_context_lines,
             f"Nhận xét từng học viên:\n{reviews_text}",
             'Trả về JSON: {"tom_tat": "<danh sách kiến thức>", "loi_nhan": '
-            '"<đoạn nhận xét chung>"}',
+            f'"<đoạn nhận xét chung>"{feedback_json}}}',
         ]
     )
 

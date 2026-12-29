@@ -106,13 +106,16 @@ class ZaloSummaryRequest(AiRequest):
 
 
 class ZaloSummaryResponse(BaseModel):
-    # CHỈ 2 mảnh nội dung ĐỘNG — KHÔNG trả cả tin nhắn hoàn chỉnh. Việc ghép
+    # CHỈ các mảnh nội dung ĐỘNG — KHÔNG trả cả tin nhắn hoàn chỉnh. Việc ghép
     # vào mẫu (`{ten_lop}` `{buoi}` `{tom_tat}` `{loi_nhan}`) làm bằng string
     # replace thuần ở web (`lib/actions/zalo.ts`), không qua AI, để mẫu GV đã
     # chọn được giữ NGUYÊN VĂN — không còn rủi ro AI diễn đạt lại cấu trúc/
     # khoảng trắng của mẫu (đổi 2026-09-04, xem DECISIONS.md).
     tom_tat: str
     loi_nhan: str
+    # Điểm cần nâng cấp, tách khỏi loi_nhan — chỉ có ở buổi thuyết trình khi
+    # bật narrative_style; các trường hợp khác để rỗng.
+    gop_y: str = ""
 
 
 # ---------- /generate-student-summary ----------
