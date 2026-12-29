@@ -116,6 +116,14 @@ nối đúng tiến trình (không lặp kiến thức trừ khi ghi chú nói r
 Không áp `TONE_RULE` — đây là mô tả giáo án cho GV, không phải nhận xét gửi
 phụ huynh.
 
+### POST /generate-product-comment — bình luận GV cho sản phẩm trên MindX LMS
+Input: `{project_name, description, features[], course_name, prior_comments[]}`
+Output: `{comment}` — 1 đoạn 3–5 câu, qua `polish_review_phrasing`. Gọi từ
+`web/src/app/api/lms/student-product/route.ts` (`part: "comment"`) cho nút
+"Điền sản phẩm" của extension. `prior_comments` chỉ là bối cảnh: prompt cấm nhắc
+lại việc thiếu slide/link (nhận xét cũ có thể đã lỗi thời) và cấm nhận xét phần
+thuyết trình.
+
 ### POST /suggest-features — gợi ý tính năng cho sản phẩm học viên
 Input: `{project_name, description, existing_features[], course_code}`
 Output: `{suggestions: [{name, description, difficulty: easy|medium|hard}]}` —

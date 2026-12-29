@@ -18,6 +18,9 @@ const HW_BATCH_KEY = "codeluma_lms_hw_incoming_batch";
 /** Trần dung lượng cho 1 file bài nộp tải vào RAM (6.5 MB — khớp ngưỡng 6 MB của CodeLuma). */
 const MAX_SUBMISSION_FILE_BYTES = Math.round(6.5 * 1024 * 1024);
 
+/** Ảnh sản phẩm: CodeLuma cho tải lên tới 8 MB. */
+const MAX_PRODUCT_IMAGE_BYTES = 10 * 1024 * 1024;
+
 const PRODUCTION_CODELUMA_ORIGIN = "https://codeluma.vercel.app";
 
 const CODELUMA_URL_PATTERNS = [
@@ -767,6 +770,69 @@ async function executeSingleHomeworkGrade(payload, callerTabId = null) {
   return res;
 }
 
+/** Gọi /api/lms/student-product qua một tab CodeLuma đang đăng nhập (mở tab nền nếu chưa có). */
+async function executeStudentProductRequest(payload, callerTabId = null) {
+  const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
+  const origin = await resolvePreferredCodeLumaOrigin(tabs);
+
+  let tabId = null;
+  for (const tab of tabs) {
+    if (tab.id == null || !String(tab.url || "").startsWith(origin)) continue;
+    const path = getUrlPathname(tab.url);
+    if (isAuthLoginPathname(path) || isStudentPathname(path)) continue;
+    if ((await pingTabWorkerStatus(tab.id)).bridgeAlive) {
+      tabId = tab.id;
+      break;
+    }
+  }
+  if (tabId == null) {
+    tabId = await ensureCodeLumaGradingWorkerTab({
+      preferredOrigin: origin,
+      callerTabId,
+    });
+  }
+
+  const res = await sendMessageToTabAsync(tabId, {
+    type: "CODELUMA_EXEC_STUDENT_PRODUCT",
+    payload,
+  });
+  if (res.transportError) {
+    return {
+      ok: false,
+      error: "Mất kết nối với tab CodeLuma — hãy F5 tab CodeLuma rồi thử lại.",
+    };
+  }
+  if (res.authError) {
+    await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+  }
+  return res;
+}
+
+/**
+ * Tải ảnh sản phẩm. Link do HỌC VIÊN nhập nên KHÔNG dùng fetchUrlIntoBase64:
+ * hàm đó gửi kèm cookie của giáo viên.
+ */
+async function fetchProductImage(rawUrl) {
+  const url = String(rawUrl || "");
+  if (!/^https:\/\//i.test(url)) throw new Error("Link ảnh không hợp lệ.");
+  const resp = await fetch(url, {
+    credentials: "omit",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!resp.ok) throw new Error(`Không tải được ảnh (HTTP ${resp.status}).`);
+  const mimeType = (resp.headers.get("content-type") || "").split(";")[0].trim();
+  if (!mimeType.startsWith("image/")) {
+    throw new Error("Link không trỏ thẳng tới file ảnh.");
+  }
+  const buffer = await resp.arrayBuffer();
+  if (buffer.byteLength > MAX_PRODUCT_IMAGE_BYTES) {
+    throw new Error("Ảnh nặng quá 10MB.");
+  }
+  return { contentB64: arrayBufferToBase64(buffer), mimeType };
+}
+
 async function openOrFocusCodeLumaPath(targetPath) {
   const tabs = await chrome.tabs.query({ url: CODELUMA_URL_PATTERNS });
   const origin = await resolvePreferredCodeLumaOrigin(tabs);
@@ -1040,6 +1106,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             err instanceof Error
               ? err.message
               : "Không tải được file đính kèm.",
+        });
+      }
+    })();
+    return true;
+  }
+
+  if (
+    message.type === "CODELUMA_GET_STUDENT_PRODUCT" ||
+    message.type === "CODELUMA_FETCH_PRODUCT_IMAGE"
+  ) {
+    if (!isTrustedLmsSender(sender)) {
+      sendResponse({ ok: false, error: "Nguồn gọi không hợp lệ." });
+      return false;
+    }
+    (async () => {
+      try {
+        if (message.type === "CODELUMA_FETCH_PRODUCT_IMAGE") {
+          sendResponse({ ok: true, ...(await fetchProductImage(message.url)) });
+          return;
+        }
+        sendResponse(
+          await withServiceWorkerKeepAlive(() =>
+            executeStudentProductRequest(
+              message.payload || {},
+              sender?.tab?.id ?? null
+            )
+          )
+        );
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : "Không lấy được dữ liệu.",
         });
       }
     })();
