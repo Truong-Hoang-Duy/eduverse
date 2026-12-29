@@ -1,4 +1,4 @@
-# CodeLuma → MindX LMS Bridge (Chrome Extension v1.4.6)
+# CodeLuma → MindX LMS Bridge (Chrome Extension v1.5.0)
 
 Tiện ích mở rộng nội bộ giúp giáo viên kết nối 2 chiều giữa **CodeLuma** và giao diện **MindX LMS** (0 lưu DB phụ, tự động xóa sạch dữ liệu tạm sau khi điền xong):
 
@@ -8,6 +8,7 @@ Tiện ích mở rộng nội bộ giúp giáo viên kết nối 2 chiều giữ
 - **Buổi thường & buổi làm đồ án (1–4, 6–8, 10–13):** Điền tự động ô **Đánh giá chung** (ReactQuill).
 - **Buổi kiểm tra định kỳ (5, 9):** Điền tự động điểm & nhận xét **9 tiêu chí ĐNL** + **Khảo sát PH (`0`)** + **Đánh giá chung** + **tự động đọc điểm Thực hành (`0..5`) & tích 10 câu Trắc nghiệm (`1..10`)** từ nhận xét trong cột **`Sản phẩm của học sinh`**.
 - **Buổi tổng kết (14):** Điền tự động **9 tiêu chí ĐNL** + **Khảo sát PH (`0`)** + **Demo Score** + **Đánh giá chung** + **3 mục Thư từ MindX**.
+- **Sản phẩm cuối khóa (mới ở v1.5.0):** mở popup **`Sản phẩm của học sinh`** → bấm **`✨ Điền sản phẩm`** để điền tiêu đề, ảnh thumbnail (ảnh gần tỷ lệ 16:9 nhất), hình ảnh, link slide/demo/mã nguồn và bình luận AI từ sản phẩm em đã nhập trên CodeLuma. Cần đang đăng nhập CodeLuma bằng tài khoản Giáo viên. Không điền đè sản phẩm đã lưu.
 - **Hỗ trợ Lớp dạy thay (`📥 Dạy thay`) & Tạo lớp cố định mới ở Buổi 1 (`➕ Tạo lớp`).**
 
 > **Cam kết an toàn:** Tiện ích chỉ đọc props có sẵn trên trang, tải file bài nộp trong RAM của trình duyệt và thao tác điền ô giao diện trên trình duyệt của chính giáo viên — **KHÔNG** đụng cơ sở dữ liệu, **KHÔNG** gọi API ẩn lưu điểm của LMS và **KHÔNG tự bấm nút Save**. Giáo viên luôn soát lại toàn bộ nội dung rồi tự bấm **Save**.

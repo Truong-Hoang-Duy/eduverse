@@ -2,9 +2,12 @@ from fastapi import APIRouter
 
 from app import prompts
 from app.llm import generate_json
+from app.routes.reviews import polish_review_phrasing
 from app.schemas import (
     GenerateClassroomQuizRequest,
     GenerateClassroomQuizResponse,
+    ProductCommentRequest,
+    ProductCommentResponse,
     SuggestCodeSnippetRequest,
     SuggestCodeSnippetResponse,
     SuggestFeaturesRequest,
@@ -12,6 +15,31 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+
+@router.post("/generate-product-comment", response_model=ProductCommentResponse)
+def generate_product_comment(body: ProductCommentRequest) -> ProductCommentResponse:
+    prompt = prompts.build_product_comment_prompt(
+        project_name=body.project_name,
+        description=body.description,
+        features=body.features,
+        course_name=body.course_name,
+        prior_comments=body.prior_comments,
+    )
+    data = generate_json(
+        prompt,
+        response_schema={
+            "type": "object",
+            "properties": {"comment": {"type": "string"}},
+            "required": ["comment"],
+        },
+        api_key=body.api_key,
+        provider=body.provider,
+    )
+    response = ProductCommentResponse(**data)
+    return ProductCommentResponse(
+        comment=polish_review_phrasing(response.comment).strip()
+    )
 
 
 @router.post("/suggest-features", response_model=SuggestFeaturesResponse)

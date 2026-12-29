@@ -316,6 +316,20 @@ class SuggestFeaturesResponse(BaseModel):
     suggestions: list[FeatureSuggestion]
 
 
+# ---------- /generate-product-comment ----------
+class ProductCommentRequest(AiRequest):
+    project_name: str
+    description: str = ""
+    features: list[str] = []
+    course_name: str = ""
+    # Nhận xét các buổi làm sản phẩm trước đó — chỉ làm bối cảnh.
+    prior_comments: list[str] = []
+
+
+class ProductCommentResponse(BaseModel):
+    comment: str
+
+
 # ---------- /health ----------
 class HealthResponse(BaseModel):
     """Render dùng để health-check; người vận hành dùng để biết bản đang chạy."""
