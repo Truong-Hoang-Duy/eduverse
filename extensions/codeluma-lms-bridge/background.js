@@ -1114,7 +1114,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (
     message.type === "CODELUMA_GET_STUDENT_PRODUCT" ||
-    message.type === "CODELUMA_FETCH_PRODUCT_IMAGE"
+    message.type === "CODELUMA_FETCH_PRODUCT_IMAGE" ||
+    message.type === "CODELUMA_GET_CHECKPOINT_THUMBNAIL"
   ) {
     if (!isTrustedLmsSender(sender)) {
       sendResponse({ ok: false, error: "Nguồn gọi không hợp lệ." });
@@ -1124,6 +1125,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         if (message.type === "CODELUMA_FETCH_PRODUCT_IMAGE") {
           sendResponse({ ok: true, ...(await fetchProductImage(message.url)) });
+          return;
+        }
+        if (message.type === "CODELUMA_GET_CHECKPOINT_THUMBNAIL") {
+          const logo = await fetch(
+            chrome.runtime.getURL("icons/mindx-og-logo.png")
+          );
+          sendResponse({
+            ok: true,
+            contentB64: arrayBufferToBase64(await logo.arrayBuffer()),
+            mimeType: "image/png",
+          });
           return;
         }
         sendResponse(

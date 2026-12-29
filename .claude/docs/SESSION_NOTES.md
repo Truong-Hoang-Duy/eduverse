@@ -3,6 +3,14 @@
 > MỖI PHIÊN (hoặc khi user gõ /handoff). Giữ tối đa ~150 dòng: phiên cũ hơn 2 tuần
 > thì xóa hoặc chuyển vào docs/archive/.
 ---
+## 📝 Điền Sản Phẩm Buổi 5, 9 Từ Tab Submission (2026-12-29, bởi: Claude — nhánh `feature/lms-checkpoint-product`, extension `v1.6.0`, 0 migration)
+- **Luồng:** popup "Sản phẩm của học sinh" ở buổi 5/9 → `content-lms-product.js` hỏi `lms-page-reader.js` (`READ_CHECKPOINT_SUBMISSION`) → truy vấn CHỈ ĐỌC `findStudentSubmissionByClass` bằng Apollo Client của chính LMS → điền tiêu đề, tệp nộp, điểm + note. Không qua CodeLuma/ai-service. Buổi khác vẫn dùng luồng sản phẩm cuối khóa.
+- **Chọn bài:** lesson `type = CHECKPOINT`, buổi 5 → CP1, buổi 9 → CP2 (theo tên, KHÔNG theo `displayOrder`: CP1 có order 8).
+- **Bình luận** mở đầu bằng "Thực hành: x/100" và "Trắc nghiệm: y/z" vì `parseCheckpointScoresFromText` đọc hai dòng này để điền phiếu buổi 5/9.
+- **Tệp:** ô "Tài liệu đính kèm" không nhận `.txt` → gắn link `asset.api2.mindx.edu.vn` (link mở được không cần đăng nhập).
+- **Thumbnail:** `icons/mindx-og-logo.png` (bản sao của `mindx_og_logo.png` user đưa).
+
+---
 ## 📝 Tin Zalo Buổi Thuyết Trình Tự Nhiên Hơn (2026-12-29, bởi: Claude — nhánh `feature/natural-zalo-report`, 0 migration, 0 dep mới)
 - **Yêu cầu user:** gửi bản tự viết lại của tin buổi 14, thấy tự nhiên hơn. Khung 4 nhịp cũ nhét điểm yếu giữa đoạn rồi "Nhờ vậy, ..." nên gượng.
 - **Đã làm:** `narrative_style` + `final_presentation` dùng `_build_zalo_presentation_instruction` (mẫu: `ZALO_PRESENTATION_STYLE_EXAMPLE`), trả thêm `gop_y`; web ghép bằng `fillZaloTemplate`, placeholder mới `{gop_y}`; XÓA nút "⚡ Thêm bộ mẫu theo hình thức buổi học" cùng `seedDefaultTemplate` (user yêu cầu) — GV tự tạo mẫu. Buổi thường/SPCK/kiểm tra giữ nguyên.

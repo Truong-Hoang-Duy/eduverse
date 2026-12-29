@@ -504,6 +504,152 @@
     };
   }
 
+  // ---------- Bài kiểm tra định kỳ (CP1/CP2) trong tab Submission ----------
+
+  /** Apollo Client của LMS — dùng lại để truy vấn CHỈ ĐỌC bằng phiên đang đăng nhập. */
+  function findApolloClient() {
+    const seeds = document.querySelectorAll("table.MuiTable-root, [role=tab]");
+    for (const seed of seeds) {
+      let fiber = findReactFiber(seed);
+      while (fiber) {
+        const props = fiber.memoizedProps;
+        const client = props?.client || props?.value?.client;
+        if (typeof client?.query === "function") return client;
+        fiber = fiber.return;
+      }
+    }
+    return null;
+  }
+
+  /** Bản rút gọn của truy vấn mà chính tab Submission dùng (trang không có `gql`). */
+  function buildSubmissionsQuery() {
+    const name = (value) => ({ kind: "Name", value });
+    const payloadVar = { kind: "Variable", name: name("payload") };
+    const field = (value, children, args = []) => ({
+      kind: "Field",
+      name: name(value),
+      arguments: args,
+      directives: [],
+      ...(children
+        ? { selectionSet: { kind: "SelectionSet", selections: children } }
+        : {}),
+    });
+    const fields = (...names) => names.map((n) => field(n));
+    return {
+      kind: "Document",
+      definitions: [
+        {
+          kind: "OperationDefinition",
+          operation: "query",
+          name: name("FindStudentSubmissionByClass"),
+          directives: [],
+          variableDefinitions: [
+            {
+              kind: "VariableDefinition",
+              directives: [],
+              variable: payloadVar,
+              type: {
+                kind: "NamedType",
+                name: name("FindStudentSubmissionByClassQuery"),
+              },
+            },
+          ],
+          selectionSet: {
+            kind: "SelectionSet",
+            selections: [
+              field(
+                "findStudentSubmissionByClass",
+                [
+                  field("students", fields("displayName", "studentUid")),
+                  field("lessons", fields("id", "name", "type")),
+                  field("submissions", [
+                    ...fields(
+                      "type",
+                      "status",
+                      "note",
+                      "score",
+                      "lessonId",
+                      "studentUid"
+                    ),
+                    field(
+                      "content",
+                      fields("attachments", "totalQuiz", "correctAnswer")
+                    ),
+                  ]),
+                ],
+                [{ kind: "Argument", name: name("payload"), value: payloadVar }]
+              ),
+            ],
+          },
+        },
+      ],
+    };
+  }
+
+  /** Bài kiểm tra lần `checkpointIndex` (1 hoặc 2) của đúng 1 học viên trong lớp đang mở. */
+  async function readCheckpointSubmission(studentName, checkpointIndex) {
+    const client = findApolloClient();
+    const classId = findAnyClassDetailObject()?.id;
+    if (!client || !classId) {
+      throw new Error("Không đọc được lớp trên LMS — hãy F5 trang rồi thử lại.");
+    }
+    const res = await client.query({
+      query: buildSubmissionsQuery(),
+      variables: { payload: { classId } },
+      fetchPolicy: "no-cache",
+    });
+    const data = res?.data?.findStudentSubmissionByClass;
+    if (!data) throw new Error("LMS không trả dữ liệu tab Submission.");
+
+    const lessons = data.lessons.filter(
+      (l) =>
+        l.type === "CHECKPOINT" &&
+        Number(
+          (/\bCP\s*(\d)\b/i.exec(l.name) ||
+            /lần\s*(\d)/i.exec(String(l.name).normalize("NFC")) ||
+            [])[1]
+        ) === checkpointIndex
+    );
+    if (lessons.length !== 1) {
+      throw new Error(
+        `Không xác định được bài kiểm tra lần ${checkpointIndex} trong tab Submission.`
+      );
+    }
+    const target = normalizeText(studentName);
+    const students = data.students.filter(
+      (s) => normalizeText(s.displayName) === target
+    );
+    if (students.length !== 1) {
+      throw new Error(
+        students.length === 0
+          ? `Không thấy ${studentName} trong tab Submission.`
+          : `Lớp có ${students.length} học viên trùng tên ${studentName} — hãy điền tay để tránh nhầm em.`
+      );
+    }
+
+    const own = data.submissions.filter(
+      (s) =>
+        s.lessonId === lessons[0].id && s.studentUid === students[0].studentUid
+    );
+    const practices = own.filter((s) => s.type === "UPLOAD_FILE");
+    const practice = practices.find((s) => s.status === "MARKED");
+    const quiz = own.find((s) => s.type === "QUIZ" && s.status === "MARKED");
+    return {
+      title: lessons[0].name,
+      attachments: practices.flatMap((s) => s.content?.attachments || []),
+      practice: practice
+        ? { score: practice.score, note: toPlainText(practice.note) }
+        : null,
+      quiz:
+        quiz?.content?.totalQuiz > 0
+          ? {
+              correct: quiz.content.correctAnswer || 0,
+              total: quiz.content.totalQuiz,
+            }
+          : null,
+    };
+  }
+
   /** Gom tất cả bình luận "Sản phẩm của học sinh" theo từng dòng học viên trên bảng hiện tại. */
   function readAllStudentProductComments() {
     const result = [];
@@ -2342,6 +2488,25 @@
           "*"
         );
       }
+    } else if (data.type === "READ_CHECKPOINT_SUBMISSION") {
+      const reply = (result) =>
+        window.postMessage(
+          {
+            source: "codeluma-lms-page-reader",
+            type: "CHECKPOINT_SUBMISSION_RESULT",
+            requestId: data.requestId,
+            ...result,
+          },
+          "*"
+        );
+      readCheckpointSubmission(data.studentName, data.checkpointIndex).then(
+        (submission) => reply({ ok: true, submission }),
+        (err) =>
+          reply({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          })
+      );
     } else if (data.type === "READ_FULL_LMS_ROSTER") {
       try {
         const roster = readFullLmsClassExport({
