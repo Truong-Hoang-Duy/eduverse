@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 import {
   addZaloTemplate,
   deleteZaloTemplate,
-  seedDefaultTemplate,
   updateZaloTemplate,
 } from "@/lib/actions/settings";
 import type { ActionResult } from "@/lib/types";
@@ -24,7 +23,7 @@ export interface TemplateRow {
   template_text: string;
 }
 
-const PLACEHOLDERS = ["{ten_lop}", "{buoi}", "{tom_tat}", "{loi_nhan}"] as const;
+const PLACEHOLDERS = ["{ten_lop}", "{buoi}", "{tom_tat}", "{loi_nhan}", "{gop_y}"] as const;
 
 /** Bọc phần đang bôi đen bằng cặp ký hiệu (`**` đậm / `_` nghiêng). */
 function wrapSelection(
@@ -165,10 +164,12 @@ function TemplateFields({
           value={text}
           onChange={(e) => onTextChange(e.target.value)}
           className="font-mono text-xs"
-          placeholder={"Dùng các placeholder: {ten_lop} {buoi} {tom_tat} {loi_nhan}"}
+          placeholder={"Dùng các placeholder: {ten_lop} {buoi} {tom_tat} {loi_nhan} {gop_y}"}
         />
         <p className="text-xs text-muted-foreground">
-          AI chỉ sinh nội dung cho {"{tom_tat}"} và {"{loi_nhan}"}; {"{ten_lop}"} và{" "}
+          AI chỉ sinh nội dung cho {"{tom_tat}"}, {"{loi_nhan}"} và {"{gop_y}"} (điểm
+          cần nâng cấp — chỉ có ở buổi thuyết trình khi tick “Văn phong quan sát lớp
+          học”, không có thì đoạn chứa nó tự ẩn); {"{ten_lop}"} và{" "}
           {"{buoi}"} điền tự động — phần chữ còn lại của mẫu được giữ NGUYÊN VĂN khi
           tạo tin. Bôi đen rồi bấm <b>B</b>/<i>I</i> để in đậm/nghiêng, bấm “• Gạch
           đầu dòng” để thêm {'"- "'} cho dòng đang đứng (dùng được cho cả dòng chữ
@@ -398,16 +399,9 @@ function CreateTemplateForm() {
 export function TemplateManager({ templates }: { templates: TemplateRow[] }) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          Các mẫu tin sẽ tự động khớp theo hình thức buổi học (Tiêu chuẩn, SPCK, Kiểm tra, Demo Day) trong trang buổi học.
-        </p>
-        <form action={seedDefaultTemplate}>
-          <Button type="submit" size="sm" variant="secondary">
-            ⚡ Thêm bộ mẫu theo hình thức buổi học
-          </Button>
-        </form>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Trang buổi học tự chọn mẫu theo tên: “Buổi học hàng tuần”, “Làm sản phẩm cuối khóa”, “Demo day”.
+      </p>
 
       <ul className="space-y-2">
         {templates.map((t) => (

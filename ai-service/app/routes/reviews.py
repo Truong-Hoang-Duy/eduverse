@@ -835,19 +835,21 @@ def generate_zalo_summary(body: ZaloSummaryRequest) -> ZaloSummaryResponse:
         session_context=body.session_context,
         previous_session_content=body.previous_session_content,
     )
+    fields = ["tom_tat", "loi_nhan"]
+    if body.narrative_style and body.session_format == "final_presentation":
+        fields.append("gop_y")
     data = generate_json(
         prompt,
         response_schema={
             "type": "object",
-            "properties": {
-                "tom_tat": {"type": "string"},
-                "loi_nhan": {"type": "string"},
-            },
-            "required": ["tom_tat", "loi_nhan"],
+            "properties": {field: {"type": "string"} for field in fields},
+            "required": fields,
         },
         api_key=body.api_key,
         provider=body.provider,
     )
-    if isinstance(data, dict) and isinstance(data.get("loi_nhan"), str):
-        data["loi_nhan"] = polish_review_phrasing(data["loi_nhan"])
+    if isinstance(data, dict):
+        for field in ("loi_nhan", "gop_y"):
+            if isinstance(data.get(field), str):
+                data[field] = polish_review_phrasing(data[field])
     return ZaloSummaryResponse(**data)
