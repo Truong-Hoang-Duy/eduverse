@@ -8,6 +8,7 @@ Tiện ích mở rộng nội bộ giúp giáo viên kết nối 2 chiều giữ
 - **Buổi thường & buổi làm đồ án (1–4, 6–8, 10–13):** Điền tự động ô **Đánh giá chung** (ReactQuill).
 - **Buổi kiểm tra định kỳ (5, 9):** Điền tự động điểm & nhận xét **9 tiêu chí ĐNL** + **Khảo sát PH (`0`)** + **Đánh giá chung** + **tự động đọc điểm Thực hành (`0..5`) & tích 10 câu Trắc nghiệm (`1..10`)** từ nhận xét trong cột **`Sản phẩm của học sinh`**.
 - **Buổi tổng kết (14):** Điền tự động **9 tiêu chí ĐNL** + **Khảo sát PH (`0`)** + **Demo Score** + **Đánh giá chung** + **3 mục Thư từ MindX**.
+- **Sản phẩm buổi kiểm tra 5, 9 (mới ở v1.6.0):** mở popup **`Sản phẩm của học sinh`** → bấm **`✨ Điền bài kiểm tra`** để lấy bài CP1/CP2 từ tab **`Submission`**: tiêu đề, tệp nộp, điểm và note chấm; thumbnail là logo MindX. Loại tệp LMS không nhận (`.txt`) được gắn thành link. Không cần CodeLuma hay AI. Chấm bài trước rồi mới điền để có đánh giá.
 - **Sản phẩm cuối khóa (mới ở v1.5.0):** mở popup **`Sản phẩm của học sinh`** → bấm **`✨ Điền sản phẩm`** để điền tiêu đề, ảnh thumbnail (ảnh gần tỷ lệ 16:9 nhất), hình ảnh, link slide/demo/mã nguồn và bình luận AI từ sản phẩm em đã nhập trên CodeLuma. Cần đang đăng nhập CodeLuma bằng tài khoản Giáo viên. Không điền đè sản phẩm đã lưu.
 - **Hỗ trợ Lớp dạy thay (`📥 Dạy thay`) & Tạo lớp cố định mới ở Buổi 1 (`➕ Tạo lớp`).**
 
