@@ -5,6 +5,14 @@ import { getSubstituteClass } from "@/lib/actions/substitute-classes";
 import { AiServiceError, callAiService } from "@/lib/ai-client";
 import { resolveSessionFormat } from "@/lib/session-format";
 import { createClient } from "@/lib/supabase/server";
+import { fillZaloTemplate } from "@/lib/zalo-template-fill";
+
+interface ZaloSummaryParts {
+  tom_tat: string;
+  loi_nhan: string;
+  /** Chỉ có ở buổi thuyết trình; ai-service bản cũ không trả field này. */
+  gop_y?: string;
+}
 
 interface ReviewRow {
   strengths: string[];
@@ -113,7 +121,7 @@ export async function generateZaloSummary(input: {
   const sessionLabel = session.title ?? `Buổi ${session.session_number}`;
 
   try {
-    const data = await callAiService<{ tom_tat: string; loi_nhan: string }>(
+    const data = await callAiService<ZaloSummaryParts>(
       "/generate-zalo-summary",
       {
         api_key: aiConfig.api_key,
@@ -136,13 +144,14 @@ export async function generateZaloSummary(input: {
       }
     );
     // Ghép vào mẫu bằng string replace THUẦN (không qua AI) — mẫu GV đã chọn
-    // được giữ NGUYÊN VĂN (kể cả markup **/_ và khoảng trắng), chỉ 4
-    // placeholder cố định {ten_lop} {buoi} {tom_tat} {loi_nhan} được thay.
-    const message = template.template_text
-      .replaceAll("{ten_lop}", classCode)
-      .replaceAll("{buoi}", sessionLabel)
-      .replaceAll("{tom_tat}", data.tom_tat)
-      .replaceAll("{loi_nhan}", data.loi_nhan);
+    // được giữ NGUYÊN VĂN (kể cả markup **/_ và khoảng trắng).
+    const message = fillZaloTemplate(template.template_text, {
+      classCode: classCode,
+      sessionLabel,
+      summary: data.tom_tat,
+      comment: data.loi_nhan,
+      feedback: data.gop_y,
+    });
     return { message };
   } catch (err) {
     if (err instanceof AiServiceError) {
@@ -234,7 +243,7 @@ export async function generateSubstituteZaloSummary(input: {
   const sessionLabel = session.title ?? `Buổi ${session.sessionNumber}`;
 
   try {
-    const data = await callAiService<{ tom_tat: string; loi_nhan: string }>(
+    const data = await callAiService<ZaloSummaryParts>(
       "/generate-zalo-summary",
       {
         api_key: aiConfig.api_key,
@@ -253,11 +262,13 @@ export async function generateSubstituteZaloSummary(input: {
             ?.content ?? "",
       }
     );
-    const message = template.template_text
-      .replaceAll("{ten_lop}", cls.classCode)
-      .replaceAll("{buoi}", sessionLabel)
-      .replaceAll("{tom_tat}", data.tom_tat)
-      .replaceAll("{loi_nhan}", data.loi_nhan);
+    const message = fillZaloTemplate(template.template_text, {
+      classCode: cls.classCode,
+      sessionLabel,
+      summary: data.tom_tat,
+      comment: data.loi_nhan,
+      feedback: data.gop_y,
+    });
     return { message };
   } catch (err) {
     if (err instanceof AiServiceError) {

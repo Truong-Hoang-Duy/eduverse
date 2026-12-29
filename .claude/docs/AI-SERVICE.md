@@ -44,10 +44,13 @@ mã. **Từ 2026-08-28 nguồn của nhãn này là `enrollments.academic_level`
 tích 1 lần/lớp), không còn `student_reviews.academic_level` (cột đã DROP).
 
 ### POST /generate-zalo-summary — tin nhắn tóm tắt lớp theo mẫu
-Input: `{class_code, session_title, session_content, reviews: [{student_name, strengths[], improvements[]}], template_text}`
-Output: `{message: string}` — ghép đúng vào `template_text` (mẫu có placeholder
-như `{ten_lop}`, `{buoi}`, `{tom_tat}`, `{loi_nhan}`). GV copy dán vào nhóm
-Zalo. `{tom_tat}` có cấu trúc 2 phần cố định — xem AI-SERVICE.md phần "Nguyên
+Input: `{class_code, session_title, session_content, session_format, reviews: [{student_name, strengths[], improvements[]}]}`
+Output: `{tom_tat, loi_nhan, gop_y}` — web ghép vào mẫu GV bằng
+`fillZaloTemplate` (`web/src/lib/zalo-template-fill.ts`), placeholder `{ten_lop}`
+`{buoi}` `{tom_tat}` `{loi_nhan}` `{gop_y}`. GV copy dán vào nhóm Zalo.
+`gop_y` (điểm cần nâng cấp, thêm 2026-12-29) chỉ có khi `narrative_style` +
+`session_format = final_presentation`, còn lại rỗng. Mẫu không có `{gop_y}` →
+góp ý nối ngay sau `{loi_nhan}` thành dòng riêng; có mà góp ý rỗng → bỏ đoạn đó. `{tom_tat}` có cấu trúc 2 phần cố định — xem AI-SERVICE.md phần "Nguyên
 tắc prompt" bên dưới.
 
 Hai field tùy chọn (thêm 2026-11-29):

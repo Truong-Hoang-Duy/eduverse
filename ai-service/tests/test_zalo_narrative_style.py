@@ -153,3 +153,65 @@ def test_should_prefer_collective_opening_and_avoid_repeating_cac_em() -> None:
 
     one_on_one = _build(narrative_style=True, is_one_on_one=True)
     assert "TRÁNH LẶP TỪ 'các em'" not in one_on_one
+
+
+def test_should_split_strengths_and_feedback_for_final_presentation() -> None:
+    prompt = _build(narrative_style=True, session_format="final_presentation")
+
+    assert "CHỈ ĐIỂM TỐT" in prompt
+    assert "ĐIỂM CẦN NÂNG CẤP" in prompt
+    assert "ĐÚNG BA mảnh" in prompt
+    assert '"gop_y"' in prompt
+    for text in prompts.ZALO_PRESENTATION_STYLE_EXAMPLE:
+        assert text in prompt
+    # The four-beat flow forces "Nhờ vậy" right after a weakness.
+    assert "MẠCH 4 NHỊP" not in prompt
+
+
+def test_should_not_request_feedback_part_outside_narrative_presentation() -> None:
+    for prompt in (
+        _build(session_format="final_presentation"),
+        _build(narrative_style=True),
+    ):
+        assert "gop_y" not in prompt
+        assert "ĐÚNG HAI mảnh" in prompt
+        assert '"loi_nhan": "<đoạn nhận xét chung>"}' in prompt
+
+
+def test_should_not_invent_preparation_without_previous_session() -> None:
+    kwargs = {"narrative_style": True, "session_format": "final_presentation"}
+
+    assert "KHÔNG bịa việc chuẩn bị từ buổi trước" in _build(**kwargs)
+    assert "KHÔNG bịa việc chuẩn bị từ buổi trước" not in _build(
+        **kwargs, previous_session_content="Kiểm thử, làm slide"
+    )
+
+
+def test_zalo_route_returns_feedback_only_for_narrative_presentation(monkeypatch) -> None:
+    from app.routes import reviews as reviews_route
+    from app.schemas import ZaloSummaryRequest
+
+    required: list[list[str]] = []
+
+    def fake_generate_json(prompt: str, *args: object, **kwargs: object) -> dict[str, str]:
+        schema = kwargs["response_schema"]
+        assert isinstance(schema, dict)
+        required.append(schema["required"])
+        return {field: f"{field}." for field in schema["required"]}
+
+    monkeypatch.setattr(reviews_route, "generate_json", fake_generate_json)
+
+    def call(session_format: str) -> str:
+        return reviews_route.generate_zalo_summary(
+            ZaloSummaryRequest(
+                class_code="DSA01",
+                session_title="Buổi 14",
+                session_format=session_format,
+                narrative_style=True,
+            )
+        ).gop_y
+
+    assert call("final_presentation") == "gop_y."
+    assert call("standard") == ""
+    assert "gop_y" in required[0]
+    assert "gop_y" not in required[1]

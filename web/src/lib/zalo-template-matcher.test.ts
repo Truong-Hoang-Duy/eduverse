@@ -49,3 +49,25 @@ describe("zalo-template-matcher", () => {
   });
 });
 
+describe("teacher template names", () => {
+  const templates = [
+    { id: "weekly", name: "Buổi học hàng tuần" },
+    { id: "project", name: "Làm sản phẩm cuối khóa" },
+    { id: "demo", name: "Demo day" },
+  ];
+
+  it.each([
+    ["standard", "weekly"],
+    ["periodic_test", "weekly"],
+    ["project_period", "project"],
+    ["final_presentation", "demo"],
+  ] as const)("should pick the right template for %s sessions", (format, id) => {
+    expect(findBestMatchingZaloTemplate(templates, format)?.id).toBe(id);
+  });
+
+  it("should fall back to the project template when there is no demo template", () => {
+    expect(
+      findBestMatchingZaloTemplate(templates.slice(0, 2), "final_presentation")?.id
+    ).toBe("project");
+  });
+});

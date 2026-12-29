@@ -187,7 +187,7 @@ export function ZaloPanel({
         </Button>
         <label
           className="flex h-8 items-center gap-2 text-sm"
-          title="Lời nhận xét kể theo mạch: nề nếp & thái độ → tương tác với thầy → nhờ vậy nắm được gì → liên hệ kiến thức cũ. Bỏ tick để dùng kiểu cũ."
+          title="Lời nhận xét kể theo mạch: nề nếp & thái độ → tương tác với thầy → nhờ vậy nắm được gì → liên hệ kiến thức cũ. Buổi thuyết trình: điểm tốt và điểm cần nâng cấp tách riêng. Bỏ tick để dùng kiểu cũ."
         >
           <input
             type="checkbox"
